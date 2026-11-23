@@ -1,0 +1,274 @@
+export type Ratio = '4:5' | '1:1';
+export type Texture = 'cotton' | 'recycled' | 'linen' | 'grain' | 'plaster' | 'watercolor' | 'steel' | 'concrete';
+
+export interface Photo {
+  id: string;
+  path: string;
+  name: string;
+  modified: number;
+}
+
+export interface Fill {
+  color: string;
+  texture?: Texture;
+  intensity?: number;
+}
+
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+interface Placement extends Rect {
+  visibleWidth?: number;
+}
+
+export interface Frame extends Placement {
+  id: string;
+  kind: 'frame';
+  photoId?: string;
+  fill?: Fill;
+  border?: string;
+  borderWidth?: number;
+  crop: { x: number; y: number; zoom: number };
+}
+
+export interface Caption extends Placement {
+  id: string;
+  kind: 'text';
+  text: string;
+  color: string;
+  size: number;
+  serif: boolean;
+}
+
+export type Layer = Frame | Caption;
+
+export interface Composition {
+  template: string;
+  ratio: Ratio;
+  count: number;
+  background: Fill;
+  slides: Record<number, Fill>;
+  layers: Layer[];
+}
+
+export interface Project {
+  id: string;
+  name: string;
+  updated: number;
+  selected: string[];
+  composition: Composition;
+  previous?: Composition;
+  editorSlide?: number;
+}
+
+export interface Library {
+  version: 1;
+  photos: Photo[];
+  projects: Project[];
+  favorites: string[];
+  albums: { id: string; name: string; photos: string[] }[];
+  active?: string;
+  zoom: number;
+}
+
+export interface Template {
+  id: string;
+  name: string;
+  ratio: Ratio;
+  count: number;
+  layers: Layer[];
+  background: Fill;
+}
+
+export const slideWidth = 360;
+export const slideHeight = (ratio: Ratio) => ratio === '4:5' ? 450 : 360;
+export const slideSize = (composition: Composition) => ({ width: 1080, height: slideHeight(composition.ratio) * 3 });
+export const defaultCrop = () => ({ x: 0.5, y: 0.5, zoom: 1 });
+export const palette = ['#efebe1', '#fbfaf6', '#242a2f', '#afbdb2', '#c9ad91', '#b7c7d9', '#c68e7b', '#675c70'];
+export const textureNames: Record<Texture, string> = {
+  cotton: 'Cotton paper', recycled: 'Recycled paper', linen: 'Linen', grain: 'Film grain',
+  plaster: 'Matte plaster', watercolor: 'Light watercolor', steel: 'Matte brushed steel', concrete: 'Brutalist concrete',
+};
+
+const frame = (slide: number, x: number, y: number, w: number, h: number, borderWidth = 0): Frame => ({
+  id: '', kind: 'frame', x: slide * slideWidth + x, y, w, h, crop: defaultCrop(), borderWidth, border: '#f9f4e8',
+});
+
+const text = (slide: number, x: number, y: number, title: string, size: number, serif = false): Caption => ({
+  id: '', kind: 'text', x: slide * slideWidth + x, y, w: 360 - x * 2, h: size * 1.25, text: title, size, serif, color: '#263235',
+});
+
+const repeat = (count: number, make: (slide: number) => Layer[]) => Array.from({ length: count }, (_, slide) => make(slide)).flat();
+
+const template = (id: string, name: string, count: number, layers: Layer[], background: Fill, ratio: Ratio = '4:5'): Template => ({
+  id, name, count, layers: layers.map((layer, index) => ({ ...layer, id: `${id}-${index}` })), background, ratio,
+});
+
+export const templates: Template[] = [
+  template('portrait', 'Portrait', 4, repeat(4, (i) => [frame(i, i % 2 ? 46 : 24, 32, 290, 386)]), { color: '#efebe1' }),
+  template('magazine', 'Magazine', 5, [
+    text(0, 24, 25, 'Field notes', 48, true), frame(0, 24, 105, 312, 313),
+    frame(1, 0, 32, 405, 310),
+    frame(2, 58, 67, 133, 280), frame(2, 202, 120, 133, 280),
+    frame(3, 24, 30, 312, 390),
+    frame(4, 56, 74, 248, 270), text(4, 56, 365, 'The last frame', 25, true),
+  ], { color: '#fbf6ed' }),
+  template('diptychs', 'Diptychs', 4, repeat(4, (i) => i % 2 === 0
+    ? [frame(i, 19, 32, 158, 296), frame(i, 183, 32, 158, 296)]
+    : [frame(i, 32, 19, 296, 158), frame(i, 32, 183, 296, 158)]), { color: '#dce0da' }, '1:1'),
+  template('travel', 'Travel Journal', 6, [
+    text(0, 26, 24, 'Somewhere new', 36, true), text(0, 27, 74, 'Place / Date', 14), frame(0, 26, 115, 309, 310),
+    frame(1, 0, 50, 423, 310),
+    frame(2, 81, 42, 254, 173, 4), frame(2, 111, 230, 224, 170, 4),
+    frame(3, 35, 22, 290, 406),
+    frame(4, 28, 49, 187, 275), frame(4, 225, 185, 107, 205),
+    frame(5, 28, 75, 304, 269), text(5, 28, 360, 'Until next time', 26, true),
+  ], { color: '#e2e6db', texture: 'linen', intensity: 0.35 }),
+  template('contact', 'Contact Sheet', 5, repeat(5, (i) => i % 2 === 0
+    ? [frame(i, 23, 65, 151, 290, 7), frame(i, 186, 65, 151, 290, 7)]
+    : [frame(i, 23, 39, 308, 234, 7), frame(i, 178, 286, 153, 133, 7)]), { color: '#c8cdc9', texture: 'grain', intensity: 0.4 }),
+  template('paper', 'Paper Album', 5, [
+    frame(0, 25, 43, 233, 292, 8), frame(0, 174, 212, 161, 166, 8), text(0, 25, 391, 'A few favorites', 21, true),
+    frame(1, 42, 104, 306, 238, 9), text(1, 42, 356, 'From the album', 19, true),
+    frame(2, 24, 46, 234, 225, 8), frame(2, 142, 180, 195, 211, 8),
+    frame(3, 48, 54, 243, 278, 8), frame(3, 189, 255, 139, 143, 8),
+    frame(4, 25, 97, 180, 241, 8), frame(4, 166, 62, 169, 213, 8), text(4, 32, 361, 'Keep this one', 20, true),
+  ], { color: '#e7dccc', texture: 'recycled', intensity: 0.65 }),
+  template('wide', 'Wide to Detail', 5, [
+    frame(0, 22, 90, 445, 276),
+    frame(1, 124, 33, 213, 381),
+    frame(2, 26, 44, 308, 362),
+    frame(3, 26, 58, 242, 223), frame(3, 150, 292, 184, 113),
+    frame(4, 46, 76, 268, 147), frame(4, 110, 235, 140, 140),
+  ], { color: '#e1ddd4' }),
+  template('dump', 'Photo Dump', 7, repeat(7, (i) => i % 3 === 0
+    ? [frame(i, 17, 31, i < 6 ? 376 : 326, 229), frame(i, 80, 271, 255, 156, 4)]
+    : i % 3 === 1
+      ? [frame(i, 60, 56, 283, 202, 4), frame(i, 16, 268, 198, 162)]
+      : [frame(i, 18, 24, 190, 340), frame(i, 217, 123, 136, 289, 4)]),
+  { color: '#d6c4b6', texture: 'plaster', intensity: 0.55 }),
+  template('monthly', 'Monthly', 8, repeat(4, (week) => {
+    const first = week * 2;
+    const top = week ? 21 : 78;
+    return [
+      ...(week ? [] : [text(first, 22, 16, 'The month', 42, true)]),
+      text(first, 22, top, `Week ${String(week + 1).padStart(2, '0')}`, 16),
+      frame(first, 22, top + 32, 154, 405 - top - 32),
+      frame(first, 184, top + 48, 170, 423 - top - 48),
+      frame(first + 1, 22, 23, 316, 195),
+      frame(first + 1, 22, 227, 154, 201),
+      frame(first + 1, 184, 227, 154, 201),
+    ];
+  }), { color: '#eae7e0', texture: 'cotton', intensity: 0.5 }),
+];
+
+export function emptyLibrary(): Library {
+  return { version: 1, photos: [], projects: [], favorites: [], albums: [], zoom: 170 };
+}
+
+function instantiate(template: Template): Composition {
+  return {
+    template: template.id, ratio: template.ratio, count: template.count,
+    background: { ...template.background }, slides: {}, layers: structuredClone(template.layers),
+  };
+}
+
+export function newProject(template: Template, name = 'Untitled carousel'): Project {
+  return { id: crypto.randomUUID(), name, updated: Date.now(), selected: [], composition: instantiate(template) };
+}
+
+export function applyTemplate(project: Project, template: Template) {
+  project.previous = project.composition;
+  project.composition = instantiate(template);
+}
+
+export function restoreComposition(project: Project) {
+  if (!project.previous) return;
+  [project.composition, project.previous] = [project.previous, project.composition];
+}
+
+export function setSlideCount(composition: Composition, count: number) {
+  const previous = composition.count;
+  composition.count = Math.max(1, Math.trunc(count));
+  const edge = Math.min(previous, composition.count) * slideWidth;
+  composition.layers = composition.layers.filter((layer) => layer.x < edge);
+  for (const layer of composition.layers) {
+    if (layer.x + layerWidth(layer) > edge) layer.visibleWidth = edge - layer.x;
+  }
+  for (const index of Object.keys(composition.slides)) {
+    if (Number(index) >= composition.count) delete composition.slides[Number(index)];
+  }
+}
+
+export const layerWidth = (layer: Layer) => Math.min(layer.w, layer.visibleWidth ?? layer.w);
+
+export function assignPhoto(layer: Frame, photoId: string) {
+  layer.photoId = photoId;
+  layer.crop = defaultCrop();
+}
+
+export function exportIssues(composition: Composition, unavailable: ReadonlySet<string>) {
+  let empty = 0;
+  const missing = new Set<string>();
+  for (const layer of composition.layers) {
+    if (layer.kind !== 'frame') continue;
+    if (layer.photoId && unavailable.has(layer.photoId)) missing.add(layer.photoId);
+    if (!layer.photoId && !layer.fill) empty++;
+  }
+  return { empty, missing: [...missing] };
+}
+
+export function projectPhotoIds(project: Project): Set<string> {
+  const ids = new Set(project.selected);
+  for (const layer of [...project.composition.layers, ...project.previous?.layers ?? []]) {
+    if (layer.kind === 'frame' && layer.photoId) ids.add(layer.photoId);
+  }
+  return ids;
+}
+
+export function makeTransfer(project: Project, photos: Photo[]) {
+  const refs = projectPhotoIds(project);
+  return { version: 1, project, photos: photos.filter((photo) => refs.has(photo.id)) };
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object';
+const number = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+const string = (value: unknown): value is string => typeof value === 'string';
+const fill = (value: unknown): value is Fill => isObject(value) && string(value.color) &&
+  (value.texture === undefined || (string(value.texture) && Object.hasOwn(textureNames, value.texture))) &&
+  (value.intensity === undefined || number(value.intensity));
+
+function validComposition(value: unknown): value is Composition {
+  return isObject(value) && string(value.template) && (value.ratio === '4:5' || value.ratio === '1:1') &&
+    number(value.count) && Number.isInteger(value.count) && value.count > 0 && fill(value.background) &&
+    isObject(value.slides) && Object.values(value.slides).every(fill) && Array.isArray(value.layers) &&
+    value.layers.every((layer) => {
+      if (!isObject(layer) || !string(layer.id) || !number(layer.x) || !number(layer.y) ||
+          !number(layer.w) || !number(layer.h) || layer.w <= 0 || layer.h <= 0 ||
+          (layer.visibleWidth !== undefined && (!number(layer.visibleWidth) || layer.visibleWidth <= 0))) return false;
+      if (layer.kind === 'text') return string(layer.text) && string(layer.color) && number(layer.size) && typeof layer.serif === 'boolean';
+      return layer.kind === 'frame' && isObject(layer.crop) && number(layer.crop.x) && number(layer.crop.y) &&
+        number(layer.crop.zoom) && layer.crop.zoom >= 1 && (layer.photoId === undefined || string(layer.photoId)) &&
+        (layer.fill === undefined || fill(layer.fill)) && (layer.border === undefined || string(layer.border)) &&
+        (layer.borderWidth === undefined || number(layer.borderWidth));
+    });
+}
+
+export function readTransfer(value: unknown): ReturnType<typeof makeTransfer> {
+  if (!isObject(value) || value.version !== 1 || !isObject(value.project) ||
+      !Array.isArray(value.photos) || !value.photos.every((photo) => isObject(photo) &&
+        string(photo.id) && string(photo.name) && string(photo.path) && number(photo.modified))) {
+    throw new Error('This is not a supported Contact Sheet project file.');
+  }
+  const project = value.project;
+  if (!string(project.id) || !string(project.name) || !number(project.updated) ||
+      !Array.isArray(project.selected) || !project.selected.every(string) ||
+      !validComposition(project.composition) || (project.previous !== undefined && !validComposition(project.previous))) {
+    throw new Error('The project file contains invalid edits.');
+  }
+  return { version: 1, project: project as unknown as Project, photos: value.photos as Photo[] };
+}

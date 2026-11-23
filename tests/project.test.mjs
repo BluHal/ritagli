@@ -1,0 +1,72 @@
+import { test } from 'node:test';
+import { strict as assert } from 'node:assert';
+import { newProject, templates, applyTemplate, restoreComposition, slideSize, exportIssues, setSlideCount, assignPhoto, readTransfer, makeTransfer } from '../src/project.ts';
+
+test('a new Portrait project has four 1080 × 1350 slides and starts with four empty slots', () => {
+  const project = newProject(templates[0]);
+  assert.equal(project.composition.count, 4);
+  assert.deepEqual(slideSize(project.composition), { width: 1080, height: 1350 });
+  assert.deepEqual(exportIssues(project.composition, new Set()), { empty: 4, missing: [] });
+});
+
+test('layouts preserve selection and can restore the original crop and placement', () => {
+  const project = newProject(templates[0]);
+  project.selected = ['photo-a', 'photo-b'];
+  assert.equal(project.composition.layers[0].kind, 'frame');
+  assignPhoto(project.composition.layers[0], 'photo-a');
+  project.composition.layers[0].crop = { x: 0.7, y: 0.25, zoom: 1.8 };
+  const original = structuredClone(project.composition);
+  applyTemplate(project, templates[1]);
+  assert.deepEqual(project.selected, ['photo-a', 'photo-b']);
+  assert.ok(project.composition.layers.every((layer) => !layer.photoId));
+  restoreComposition(project);
+  assert.deepEqual(project.composition, original);
+});
+
+test('the catalog has the documented ratios, slide counts, and empty photo slots', () => {
+  assert.deepEqual(templates.map(({ name, ratio, count, layers }) =>
+    [name, ratio, count, layers.filter((layer) => layer.kind === 'frame').length]), [
+    ['Portrait', '4:5', 4, 4],
+    ['Magazine', '4:5', 5, 6],
+    ['Diptychs', '1:1', 4, 8],
+    ['Travel Journal', '4:5', 6, 8],
+    ['Contact Sheet', '4:5', 5, 10],
+    ['Paper Album', '4:5', 5, 9],
+    ['Wide to Detail', '4:5', 5, 7],
+    ['Photo Dump', '4:5', 7, 14],
+    ['Monthly', '4:5', 8, 20],
+  ]);
+  const monthly = templates.at(-1);
+  assert.equal(monthly.layers.filter((layer) => layer.kind === 'text').length, 5);
+  assert.deepEqual(slideSize(newProject(templates[2]).composition), { width: 1080, height: 1080 });
+});
+
+test('a fill covers an empty slot while a missing original remains listed separately', () => {
+  const { composition } = newProject(templates[0]);
+  composition.layers[0].fill = { color: '#d3c3b3', texture: 'cotton' };
+  assignPhoto(composition.layers[1], 'photo-a');
+  assignPhoto(composition.layers[2], 'photo-a');
+  assert.deepEqual(exportIssues(composition, new Set(['photo-a'])), { empty: 1, missing: ['photo-a'] });
+});
+
+test('removing a last slide retains prior geometry and adding it back leaves it blank', () => {
+  const { composition } = newProject(templates[0]);
+  composition.layers[0].x = 280;
+  setSlideCount(composition, 1);
+  assert.equal(composition.layers.length, 1);
+  assert.equal(composition.layers[0].w, 290);
+  assert.equal(composition.layers[0].visibleWidth, 80);
+  setSlideCount(composition, 2);
+  assert.equal(composition.layers[0].visibleWidth, 80);
+  assert.equal(composition.count, 2);
+});
+
+test('a portable project keeps current and previous photo references', () => {
+  const project = newProject(templates[0]);
+  const photo = { id: 'photo-a', path: '/shoot/a.jpg', name: 'a.jpg', modified: 2 };
+  assignPhoto(project.composition.layers[0], photo.id);
+  applyTemplate(project, templates[1]);
+  const file = makeTransfer(project, [photo, { ...photo, id: 'other' }]);
+  assert.deepEqual(readTransfer(JSON.parse(JSON.stringify(file))), { version: 1, project, photos: [photo] });
+  assert.throws(() => readTransfer({ ...file, project: { ...project, composition: { ...project.composition, count: -1 } } }));
+});

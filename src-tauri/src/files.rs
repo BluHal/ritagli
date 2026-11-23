@@ -1,0 +1,401 @@
+use image::{
+    codecs::jpeg::JpegEncoder, codecs::png::PngEncoder, ImageDecoder, ImageEncoder, ImageReader,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::{
+    collections::{HashMap, HashSet},
+    fs,
+    io::{self, Write},
+    path::{Path, PathBuf},
+    time::UNIX_EPOCH,
+};
+use tempfile::NamedTempFile;
+use walkdir::WalkDir;
+
+type Result<T> = std::result::Result<T, String>;
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Photo {
+    pub id: String,
+    pub path: PathBuf,
+    pub name: String,
+    pub modified: u64,
+}
+
+#[derive(Serialize)]
+pub struct RelinkResult {
+    pub photos: Vec<Photo>,
+    pub ambiguous: usize,
+}
+
+#[derive(Deserialize)]
+pub struct ExportSlide {
+    filename: String,
+    bytes: Vec<u8>,
+}
+
+fn disk_error(path: &Path, error: impl std::fmt::Display) -> String {
+    format!("{}: {error}", path.display())
+}
+
+pub fn read_json(path: &Path) -> Result<Option<Value>> {
+    match fs::read(path) {
+        Ok(bytes) => serde_json::from_slice(&bytes)
+            .map(Some)
+            .map_err(|error| disk_error(path, error)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(disk_error(path, error)),
+    }
+}
+
+pub fn write_json(path: &Path, value: &Value) -> Result<()> {
+    let directory = path
+        .parent()
+        .ok_or("Choose a file in an existing folder.")?;
+    fs::create_dir_all(directory).map_err(|error| disk_error(directory, error))?;
+    let mut temp =
+        NamedTempFile::new_in(directory).map_err(|error| disk_error(directory, error))?;
+    serde_json::to_writer(temp.as_file_mut(), value).map_err(|error| disk_error(path, error))?;
+    temp.as_file()
+        .sync_all()
+        .map_err(|error| disk_error(path, error))?;
+    temp.persist(path)
+        .map_err(|error| disk_error(path, error))?;
+    Ok(())
+}
+
+fn is_photo(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| {
+            matches!(
+                extension.to_ascii_lowercase().as_str(),
+                "jpeg" | "jpg" | "png"
+            )
+        })
+}
+
+fn photo_paths(root: &Path) -> impl Iterator<Item = PathBuf> {
+    WalkDir::new(root)
+        .follow_links(false)
+        .into_iter()
+        .filter_map(std::result::Result::ok)
+        .filter(|entry| entry.file_type().is_file() && is_photo(entry.path()))
+        .map(|entry| entry.into_path())
+}
+
+pub fn scan_batches(
+    roots: &[PathBuf],
+    mut send: impl FnMut(Vec<Photo>) -> Result<()>,
+) -> Result<()> {
+    let mut seen = HashSet::new();
+    let mut batch = Vec::with_capacity(64);
+    for path in roots.iter().flat_map(|path| photo_paths(path)) {
+        let Ok(path) = fs::canonicalize(path) else {
+            continue;
+        };
+        if !seen.insert(path.clone()) {
+            continue;
+        }
+        let name = path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        let modified = fs::metadata(&path)
+            .and_then(|metadata| metadata.modified())
+            .ok()
+            .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+            .map_or(0, |duration| duration.as_secs());
+        let id = blake3::hash(path.to_string_lossy().as_bytes())
+            .to_hex()
+            .to_string();
+        batch.push(Photo {
+            id,
+            path,
+            name,
+            modified,
+        });
+        if batch.len() == 64 {
+            send(std::mem::replace(&mut batch, Vec::with_capacity(64)))?;
+        }
+    }
+    if !batch.is_empty() {
+        send(batch)?;
+    }
+    Ok(())
+}
+
+pub fn missing(photos: &[Photo]) -> Vec<String> {
+    photos
+        .iter()
+        .filter(|photo| !photo.path.is_file())
+        .map(|photo| photo.id.clone())
+        .collect()
+}
+
+pub fn relink(folder: &Path, photos: Vec<Photo>) -> Result<RelinkResult> {
+    if !folder.is_dir() {
+        return Err(disk_error(folder, "Folder is unavailable"));
+    }
+    let mut by_name: HashMap<String, Vec<PathBuf>> = HashMap::new();
+    for path in photo_paths(folder) {
+        let name = path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_lowercase();
+        by_name.entry(name).or_default().push(path);
+    }
+    let mut ambiguous = 0;
+    let mut linked = Vec::new();
+    for mut photo in photos.into_iter().filter(|photo| !photo.path.is_file()) {
+        let Some(candidates) = by_name.get(&photo.name.to_lowercase()) else {
+            continue;
+        };
+        let mut matches = photo
+            .path
+            .ancestors()
+            .skip(1)
+            .filter_map(Path::file_name)
+            .scan(PathBuf::from(&photo.name), |suffix, parent| {
+                *suffix = PathBuf::from(parent).join(&*suffix);
+                Some(suffix.clone())
+            })
+            .filter_map(|suffix| {
+                let mut found = candidates.iter().filter(|path| path.ends_with(&suffix));
+                let first = found.next()?;
+                found.next().is_none().then_some(first)
+            });
+        let replacement = if candidates.len() == 1 {
+            candidates.first()
+        } else {
+            matches.next()
+        };
+        if let Some(path) = replacement {
+            photo.path = fs::canonicalize(path).map_err(|error| disk_error(path, error))?;
+            linked.push(photo);
+        } else {
+            ambiguous += 1;
+        }
+    }
+    Ok(RelinkResult {
+        photos: linked,
+        ambiguous,
+    })
+}
+
+pub fn photo_image(cache: &Path, path: &Path, size: Option<u32>) -> Result<Vec<u8>> {
+    if !is_photo(path) {
+        return Err(disk_error(path, "Expected a JPEG or PNG photo"));
+    }
+    let Some(size) = size else {
+        return fs::read(path).map_err(|error| disk_error(path, error));
+    };
+    let size = size.clamp(64, 1600);
+    let metadata = fs::metadata(path).map_err(|error| disk_error(path, error))?;
+    let fingerprint = format!(
+        "v3:{}:{size}:{:?}:{}",
+        path.display(),
+        metadata.modified(),
+        metadata.len()
+    );
+    let cached = cache.join(format!(
+        "{}.image",
+        blake3::hash(fingerprint.as_bytes()).to_hex()
+    ));
+    if let Ok(bytes) = fs::read(&cached) {
+        return Ok(bytes);
+    }
+
+    let decode = || -> std::result::Result<Vec<u8>, image::ImageError> {
+        let mut decoder = ImageReader::open(path)?
+            .with_guessed_format()?
+            .into_decoder()?;
+        let orientation = decoder.orientation()?;
+        let mut photo = image::DynamicImage::from_decoder(decoder)?;
+        photo.apply_orientation(orientation);
+        let thumbnail = photo.thumbnail(size, size);
+        let mut bytes = Vec::new();
+        if thumbnail.color().has_alpha() {
+            let pixels = thumbnail.to_rgba8();
+            PngEncoder::new(&mut bytes).write_image(
+                &pixels,
+                pixels.width(),
+                pixels.height(),
+                image::ExtendedColorType::Rgba8,
+            )?;
+        } else {
+            JpegEncoder::new_with_quality(&mut bytes, 87).encode_image(&thumbnail.to_rgb8())?;
+        }
+        Ok(bytes)
+    };
+    let bytes = decode().map_err(|error| disk_error(path, error))?;
+    if fs::create_dir_all(cache).is_ok() {
+        if let Ok(mut temp) = NamedTempFile::new_in(cache) {
+            if temp.write_all(&bytes).is_ok() {
+                let _ = temp.persist(&cached);
+            }
+        }
+    }
+    Ok(bytes)
+}
+
+pub fn export_slides(folder: &Path, slides: Vec<ExportSlide>) -> Result<()> {
+    if !folder.is_dir() {
+        return Err(disk_error(folder, "Folder is unavailable"));
+    }
+    let mut staged = Vec::new();
+    let width = slides.len().to_string().len().max(2);
+    for (index, slide) in slides.into_iter().enumerate() {
+        let expected = format!("{:0width$}.jpg", index + 1);
+        if slide.filename != expected || !slide.bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+            return Err("Export contains an invalid slide.".into());
+        }
+        let path = folder.join(expected);
+        if path.exists() {
+            return Err(disk_error(
+                &path,
+                "A file with this name already exists. Choose an empty folder.",
+            ));
+        }
+        let mut temp = NamedTempFile::new_in(folder).map_err(|error| disk_error(folder, error))?;
+        temp.write_all(&slide.bytes)
+            .map_err(|error| disk_error(&path, error))?;
+        staged.push((temp, path));
+    }
+    let mut written = Vec::new();
+    for (temp, path) in staged {
+        if let Err(error) = temp.persist_noclobber(&path) {
+            for file in written {
+                let _ = fs::remove_file(file);
+            }
+            return Err(disk_error(&path, error));
+        }
+        written.push(path);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use image::{GenericImageView, Rgb, RgbImage};
+    use serde_json::json;
+    use tempfile::tempdir;
+
+    #[test]
+    fn scan_imports_nested_jpg_and_png_by_reference_and_relinks_preserving_ids() -> Result<()> {
+        let root = tempdir().unwrap();
+        let shoot = root.path().join("Shoot");
+        let nested = shoot.join("Details");
+        fs::create_dir_all(&nested).unwrap();
+        let photo = RgbImage::from_pixel(42, 31, Rgb([200, 130, 61]));
+        photo.save(shoot.join("wide.JPEG")).unwrap();
+        photo.save(nested.join("detail.png")).unwrap();
+        fs::write(nested.join("readme.txt"), "ignore").unwrap();
+        let mut batch = Vec::new();
+        scan_batches(&[shoot.clone(), nested], |photos| {
+            batch.extend(photos);
+            Ok(())
+        })?;
+        assert_eq!(batch.len(), 2);
+        assert!(batch.iter().all(|photo| photo.path.is_file()));
+        assert!(missing(&batch).is_empty());
+
+        let moved = root.path().join("Moved Shoot");
+        fs::rename(&shoot, &moved).unwrap();
+        assert_eq!(missing(&batch).len(), 2);
+        let relinked = relink(&moved, batch.clone())?;
+        assert_eq!(relinked.ambiguous, 0);
+        assert_eq!(relinked.photos.len(), 2);
+        assert!(missing(&relinked.photos).is_empty());
+        assert_eq!(
+            relinked
+                .photos
+                .iter()
+                .map(|photo| &photo.id)
+                .collect::<Vec<_>>(),
+            batch.iter().map(|photo| &photo.id).collect::<Vec<_>>()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn relink_uses_the_nested_path_and_flags_ambiguous_names() -> Result<()> {
+        let root = tempdir().unwrap();
+        let photo = RgbImage::from_pixel(2, 2, Rgb([200, 130, 61]));
+        for directory in ["East", "West"] {
+            let folder = root.path().join(directory);
+            fs::create_dir(&folder).unwrap();
+            photo.save(folder.join("scene.png")).unwrap();
+        }
+        let input = ["East", "Unknown"].map(|directory| Photo {
+            id: directory.into(),
+            path: root.path().join("old").join(directory).join("scene.png"),
+            name: "scene.png".into(),
+            modified: 0,
+        });
+        let result = relink(root.path(), input.to_vec())?;
+        assert_eq!(result.ambiguous, 1);
+        assert_eq!(result.photos.len(), 1);
+        assert_eq!(result.photos[0].id, "East");
+        assert!(result.photos[0].path.ends_with("East/scene.png"));
+        Ok(())
+    }
+
+    #[test]
+    fn thumbnails_stay_in_the_external_cache_and_the_original_bytes_are_preserved() -> Result<()> {
+        let root = tempdir().unwrap();
+        let cache = root.path().join("cache");
+        let source = root.path().join("synthetic.png");
+        RgbImage::from_pixel(320, 240, Rgb([10, 100, 200]))
+            .save(&source)
+            .unwrap();
+        let thumbnail = photo_image(&cache, &source, Some(128))?;
+        assert_eq!(
+            image::load_from_memory(&thumbnail).unwrap().dimensions(),
+            (128, 96)
+        );
+        assert_eq!(fs::read_dir(&cache).unwrap().count(), 1);
+        assert_eq!(photo_image(&cache, &source, Some(128))?, thumbnail);
+        assert_eq!(
+            photo_image(&cache, &source, None)?,
+            fs::read(&source).unwrap()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn library_writes_replace_the_whole_snapshot_and_export_never_overwrites() -> Result<()> {
+        let root = tempdir().unwrap();
+        let state = root.path().join("data").join("library.json");
+        assert!(read_json(&state)?.is_none());
+        write_json(&state, &json!({"version": 1, "projects": []}))?;
+        let updated = json!({"version": 1, "projects": [{"name": "Test"}]});
+        write_json(&state, &updated)?;
+        assert_eq!(read_json(&state)?, Some(updated));
+
+        let mut bytes = Vec::new();
+        JpegEncoder::new(&mut bytes)
+            .encode_image(&RgbImage::new(5, 5))
+            .unwrap();
+        let slide = |filename: &str| ExportSlide {
+            filename: filename.into(),
+            bytes: bytes.clone(),
+        };
+        let output = root.path().join("export");
+        fs::create_dir(&output).unwrap();
+        fs::write(output.join("02.jpg"), "existing").unwrap();
+        assert!(export_slides(&output, vec![slide("01.jpg"), slide("02.jpg")]).is_err());
+        assert_eq!(fs::read(output.join("02.jpg")).unwrap(), b"existing");
+        assert!(!output.join("01.jpg").exists());
+        fs::remove_file(output.join("02.jpg")).unwrap();
+        export_slides(&output, vec![slide("01.jpg"), slide("02.jpg")])?;
+        assert_eq!(fs::read(output.join("01.jpg")).unwrap(), bytes);
+        assert_eq!(fs::read(output.join("02.jpg")).unwrap(), bytes);
+        Ok(())
+    }
+}

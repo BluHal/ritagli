@@ -1,0 +1,221 @@
+import { defaultCrop, layerWidth, slideHeight, slideWidth } from './project';
+import type { Composition, Fill, Layer } from './project';
+import { coverCrop, renderSlide } from './render';
+
+interface StudioActions {
+  composition: Composition;
+  missing: Set<string>;
+  images: Map<string, HTMLImageElement>;
+  active?: string;
+  slide: number;
+  size: number;
+  crop: boolean;
+  select: (layer?: Layer) => void;
+  pick: (id: string) => void;
+  commit: () => void;
+  slideChanged: (index: number) => void;
+}
+
+export function gallery(composition: Composition) {
+  const strip = document.createElement('div');
+  strip.className = 'gallery-strip';
+  for (let index = 0; index < composition.count; index++) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 120;
+    canvas.height = slideHeight(composition.ratio) / 3;
+    canvas.setAttribute('aria-hidden', 'true');
+    renderSlide(canvas, composition, index, () => undefined, { missing: new Set(), gallery: true });
+    strip.append(canvas);
+  }
+  return strip;
+}
+
+export function fillStyle(fill: Fill | undefined) {
+  return fill?.color ?? '#efebe1';
+}
+
+export function studio(host: HTMLElement, actions: StudioActions, preview = false) {
+  const { composition, images, missing } = actions;
+  const height = slideHeight(composition.ratio);
+  const width = actions.size;
+  const scale = width / slideWidth;
+  const track = document.createElement('div');
+  track.className = preview ? 'film preview-film' : 'film';
+  track.style.setProperty('--slide-width', `${width}px`);
+  host.replaceChildren(track);
+  host.dataset.slideWidth = String(width);
+  const canvases = new Map<HTMLCanvasElement, number>();
+  const visible = new Set<HTMLCanvasElement>();
+
+  function paintCanvas(canvas: HTMLCanvasElement) {
+    renderSlide(canvas, composition, canvases.get(canvas)!, (id) => images.get(id),
+      preview ? undefined : { missing, active: actions.active });
+  }
+
+  let animation = 0;
+  function redraw() {
+    if (animation) return;
+    animation = requestAnimationFrame(() => {
+      animation = 0;
+      for (const canvas of visible) paintCanvas(canvas);
+    });
+  }
+
+  const observation = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      const canvas = entry.target as HTMLCanvasElement;
+      if (entry.isIntersecting) {
+        visible.add(canvas);
+        paintCanvas(canvas);
+      } else {
+        visible.delete(canvas);
+        canvas.width = canvas.width;
+      }
+    }
+  }, { root: host, rootMargin: '40px' });
+
+  const pixelRatio = Math.min(2, devicePixelRatio || 1);
+  for (let index = 0; index < composition.count; index++) {
+    const panel = document.createElement('section');
+    panel.className = 'slide-panel';
+    panel.setAttribute('aria-label', `Slide ${index + 1}`);
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(width * pixelRatio);
+    canvas.height = Math.round(height * scale * pixelRatio);
+    canvas.style.height = `${height * scale}px`;
+    if (!preview) {
+      const number = document.createElement('span');
+      number.className = 'slide-number';
+      number.textContent = `Slide ${String(index + 1).padStart(2, '0')}`;
+      panel.append(number);
+    }
+    panel.append(canvas);
+    track.append(panel);
+    canvases.set(canvas, index);
+    observation.observe(canvas);
+  }
+
+  function point(clientX: number, clientY: number) {
+    const bounds = track.querySelector('canvas')?.getBoundingClientRect();
+    return bounds ? { x: (clientX - bounds.left) / scale, y: (clientY - bounds.top) / scale } : { x: -1, y: -1 };
+  }
+
+  function hit(clientX: number, clientY: number) {
+    const { x, y } = point(clientX, clientY);
+    return composition.layers.findLast((layer) =>
+      x >= layer.x && y >= layer.y && x <= layer.x + layerWidth(layer) && y <= layer.y + layer.h);
+  }
+
+  function go(index: number, smooth = true) {
+    const slide = Math.max(0, Math.min(composition.count - 1, index));
+    host.scrollTo({ left: width * slide, behavior: smooth ? 'smooth' : 'instant' });
+    actions.slideChanged(slide);
+  }
+
+  let slide = actions.slide;
+  let settle: ReturnType<typeof setTimeout> | undefined;
+  let dragging = false;
+  host.onscroll = () => {
+    const index = Math.max(0, Math.min(composition.count - 1, Math.round(host.scrollLeft / width)));
+    if (slide !== index) {
+      slide = index;
+      actions.slideChanged(index);
+    }
+    if (preview) {
+      clearTimeout(settle);
+      if (!dragging) settle = setTimeout(() => {
+        if (Math.abs(host.scrollLeft - slide * width) > 2) go(slide);
+      }, 130);
+    }
+  };
+
+  host.onwheel = preview ? (event) => {
+    if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+    event.preventDefault();
+    host.scrollLeft += event.deltaY * (event.deltaMode === 1 ? 16 : 1);
+  } : null;
+
+  host.onpointerdown = (down) => {
+    if (down.button !== 0 || !(down.target instanceof HTMLCanvasElement)) return;
+    down.preventDefault();
+    const layer = preview ? undefined : hit(down.clientX, down.clientY);
+    const start = point(down.clientX, down.clientY);
+    const left = host.scrollLeft;
+    const old = layer ? structuredClone(layer) : undefined;
+    const resize = layer && actions.active === layer.id && !actions.crop &&
+      start.x >= layer.x + layerWidth(layer) - 12 && start.y >= layer.y + layer.h - 12;
+    let moved = false;
+    if (preview) {
+      dragging = true;
+      host.classList.add('dragging');
+    }
+    host.setPointerCapture(down.pointerId);
+    host.onpointermove = (event) => {
+      const dx = (event.clientX - down.clientX) / scale;
+      const dy = (event.clientY - down.clientY) / scale;
+      if (!moved && Math.hypot(dx, dy) < 4) return;
+      moved = true;
+      if (preview) {
+        host.scrollLeft = left - (event.clientX - down.clientX);
+        return;
+      }
+      if (!layer || !old) return;
+      actions.active = layer.id;
+      if (actions.crop && layer.kind === 'frame' && old.kind === 'frame' && layer.photoId) {
+        const image = images.get(layer.photoId);
+        if (image) {
+          const covered = coverCrop(old, image.naturalWidth, image.naturalHeight);
+          layer.crop.x = Math.min(1, Math.max(0, old.crop.x - dx / Math.max(1, covered.w - old.w)));
+          layer.crop.y = Math.min(1, Math.max(0, old.crop.y - dy / Math.max(1, covered.h - old.h)));
+        }
+      } else if (resize) {
+        delete layer.visibleWidth;
+        layer.w = Math.max(24, layerWidth(old) + dx);
+        layer.h = Math.max(24, old.h + dy);
+      } else {
+        layer.x = Math.min(composition.count * slideWidth - 8, Math.max(8 - layer.w, old.x + dx));
+        layer.y = Math.min(height - 8, Math.max(8 - layer.h, old.y + dy));
+      }
+      redraw();
+    };
+
+    const release = (event: PointerEvent) => {
+      host.onpointermove = host.onpointerup = host.onpointercancel = null;
+      if (host.hasPointerCapture(event.pointerId)) host.releasePointerCapture(event.pointerId);
+      if (preview) {
+        host.classList.remove('dragging');
+        dragging = false;
+        const delta = down.clientX - event.clientX;
+        const target = Math.abs(delta) > 32 && Math.abs(host.scrollLeft - left) < width / 2
+          ? Math.round(left / width) + Math.sign(delta)
+          : Math.round(host.scrollLeft / width);
+        go(target);
+        return;
+      }
+      actions.select(layer);
+      if (moved && layer) actions.commit();
+      if (!moved && layer?.kind === 'frame' && !actions.crop && event.type !== 'pointercancel') actions.pick(layer.id);
+    };
+    host.onpointerup = host.onpointercancel = release;
+  };
+
+  if (preview) {
+    host.onkeydown = (event) => {
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+      event.preventDefault();
+      event.stopPropagation();
+      go(slide + (event.key === 'ArrowRight' ? 1 : -1));
+    };
+  } else host.onkeydown = null;
+
+  go(slide, false);
+  return { redraw, go, hit, select: (id?: string) => { actions.active = id; redraw(); }, dispose: () => { clearTimeout(settle); cancelAnimationFrame(animation); observation.disconnect(); } };
+}
+
+export function addLayer(composition: Composition, slide: number, kind: 'frame' | 'text') {
+  const box = { id: crypto.randomUUID(), x: slide * slideWidth + 55, y: 80, w: 250, h: 250 };
+  const layer: Layer = kind === 'frame' ? { ...box, kind, crop: defaultCrop() } :
+    { ...box, kind, h: 56, text: 'New caption', size: 24, color: '#242a2f', serif: true };
+  composition.layers.push(layer);
+  return layer;
+}

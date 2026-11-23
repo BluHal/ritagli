@@ -1,0 +1,200 @@
+import { layerWidth, slideHeight, slideSize, slideWidth } from './project';
+import type { Composition, Fill, Frame, Rect, Texture } from './project';
+
+export function coverCrop(frame: Frame, width: number, height: number) {
+  const scale = Math.max(frame.w / width, frame.h / height) * frame.crop.zoom;
+  const w = width * scale;
+  const h = height * scale;
+  return {
+    x: frame.x - (w - frame.w) * frame.crop.x,
+    y: frame.y - (h - frame.h) * frame.crop.y,
+    w, h,
+  };
+}
+
+const textures = new Map<Texture, HTMLCanvasElement>();
+
+function tile(texture: Texture) {
+  const cached = textures.get(texture);
+  if (cached) return cached;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+  let seed = 42;
+  const rand = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  const grain = ctx.createImageData(256, 256);
+  const density = { cotton: 23, recycled: 40, linen: 18, grain: 77, plaster: 33, watercolor: 11, steel: 15, concrete: 56 };
+  for (let y = 0; y < 256; y++) {
+    const brush = rand();
+    for (let x = 0; x < 256; x++) {
+      const index = (y * 256 + x) * 4;
+      const sample = rand();
+      let value = (sample - 0.5) * density[texture];
+      if (texture === 'linen') value += (x % 4 === 0 ? 15 : 0) - (y % 4 === 0 ? 19 : 0);
+      if (texture === 'steel') value += (brush - 0.5) * 75;
+      if (texture === 'concrete' && y % 86 < 2) value -= 42;
+      grain.data[index] = grain.data[index + 1] = grain.data[index + 2] = value > 0 ? 255 : 0;
+      grain.data[index + 3] = Math.abs(value);
+    }
+  }
+  ctx.putImageData(grain, 0, 0);
+
+  if (texture === 'cotton' || texture === 'recycled' || texture === 'concrete') {
+    for (let i = 0; i < 950; i++) {
+      const x = rand() * 256;
+      const y = rand() * 256;
+      ctx.fillStyle = texture === 'cotton' ? 'rgba(255,255,255,0.17)' : 'rgba(36,28,20,0.16)';
+      ctx.beginPath();
+      ctx.ellipse(x, y, (texture === 'cotton' ? 3 : 1.2) * rand() + 0.4, rand() * 0.8 + 0.3, rand() * Math.PI, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  if (texture === 'watercolor' || texture === 'plaster') {
+    for (let i = 0; i < 24; i++) {
+      const x = rand() * 256;
+      const y = rand() * 256;
+      const radius = 20 + rand() * 50;
+      const tint = texture === 'watercolor' ? (i % 2 ? '133,148,191' : '174,103,115') : (i % 2 ? '255,255,255' : '55,45,35');
+      for (const dx of [-256, 0, 256]) for (const dy of [-256, 0, 256]) {
+        const cx = x + dx;
+        const cy = y + dy;
+        const wash = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius);
+        wash.addColorStop(0, `rgba(${tint},0.22)`);
+        wash.addColorStop(1, `rgba(${tint},0)`);
+        ctx.fillStyle = wash;
+        ctx.fillRect(cx - radius, cy - radius, radius * 2, radius * 2);
+      }
+    }
+  }
+
+  textures.set(texture, canvas);
+  return canvas;
+}
+
+export function drawFill(ctx: CanvasRenderingContext2D, fill: Fill, box: Rect) {
+  ctx.fillStyle = '#ffffff';
+  ctx.fillStyle = fill.color;
+  ctx.fillRect(box.x, box.y, box.w, box.h);
+  if (!fill.texture) return;
+  const pattern = ctx.createPattern(tile(fill.texture), 'repeat');
+  if (!pattern) return;
+  ctx.save();
+  ctx.globalAlpha = Math.max(0, Math.min(1, fill.intensity ?? 0.65));
+  ctx.fillStyle = pattern;
+  ctx.fillRect(box.x, box.y, box.w, box.h);
+  ctx.restore();
+}
+
+interface Guides {
+  active?: string;
+  missing: ReadonlySet<string>;
+  gallery?: boolean;
+}
+
+export function renderSlide(
+  canvas: HTMLCanvasElement, composition: Composition, slide: number,
+  imageFor: (id: string) => HTMLImageElement | undefined, guides?: Guides,
+) {
+  const ctx = canvas.getContext('2d')!;
+  const height = slideHeight(composition.ratio);
+  const start = slide * slideWidth;
+  ctx.setTransform(canvas.width / slideWidth, 0, 0, canvas.height / height, -start * canvas.width / slideWidth, 0);
+  ctx.imageSmoothingQuality = 'high';
+  const slideBox = { x: start, y: 0, w: slideWidth, h: height };
+  drawFill(ctx, composition.background, slideBox);
+  const fill = composition.slides[slide];
+  if (fill) drawFill(ctx, fill, slideBox);
+
+  const galleryColors = ['#84939c', '#ac8776', '#7c8b80', '#b6a491', '#646f7b', '#a9afb2'];
+  for (const [index, layer] of composition.layers.entries()) {
+    if (layer.x + layerWidth(layer) <= start || layer.x >= start + slideWidth) continue;
+    const { x, y, w, h } = layer;
+    ctx.save();
+    if (layer.visibleWidth !== undefined) {
+      ctx.beginPath();
+      ctx.rect(x, y, layerWidth(layer), h);
+      ctx.clip();
+    }
+    if (layer.kind === 'text') {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x, y, w, h);
+      ctx.clip();
+      ctx.fillStyle = layer.color;
+      ctx.font = `${layer.size}px ${layer.serif ? 'Georgia, serif' : 'Arial, sans-serif'}`;
+      ctx.textBaseline = 'top';
+      const lines = layer.text.split('\n');
+      for (const [line, value] of lines.entries()) ctx.fillText(value, x, y + line * layer.size * 1.12, w);
+      ctx.restore();
+    } else {
+      const image = layer.photoId ? imageFor(layer.photoId) : undefined;
+      if (layer.fill) drawFill(ctx, layer.fill, layer);
+      if (image) {
+        const crop = coverCrop(layer, image.naturalWidth, image.naturalHeight);
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(x, y, w, h);
+        ctx.clip();
+        ctx.drawImage(image, crop.x, crop.y, crop.w, crop.h);
+        ctx.restore();
+      } else if (guides && (!layer.fill || layer.photoId)) {
+        const missing = layer.photoId && guides.missing.has(layer.photoId);
+        if (guides.gallery) {
+          const tone = galleryColors[index % galleryColors.length];
+          const gradient = ctx.createLinearGradient(x, y, x + w, y + h);
+          gradient.addColorStop(0, tone);
+          gradient.addColorStop(1, '#3f4a53');
+          ctx.fillStyle = gradient;
+        } else {
+          ctx.fillStyle = missing ? '#e6b7aa' : '#d2d7d2';
+        }
+        ctx.fillRect(x, y, w, h);
+        if (!guides.gallery) {
+          ctx.strokeStyle = missing ? '#985e50' : '#74827e';
+          ctx.lineWidth = 1;
+          ctx.setLineDash([5, 4]);
+          ctx.strokeRect(x + 0.5, y + 0.5, Math.max(0, w - 1), Math.max(0, h - 1));
+          ctx.setLineDash([]);
+          const label = missing ? 'Missing original' : (layer.photoId ? 'Loading…' : 'Add photo');
+          if (w > 54 && h > 34) {
+            ctx.fillStyle = '#394c47';
+            ctx.font = '11px Arial, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(label, x + w / 2, y + h / 2, w - 12);
+            ctx.textAlign = 'start';
+          }
+        }
+      }
+      if (layer.borderWidth && layer.border) {
+        const inset = Math.min(layer.borderWidth, w / 2, h / 2);
+        ctx.strokeStyle = layer.border;
+        ctx.lineWidth = inset;
+        ctx.strokeRect(x + inset / 2, y + inset / 2, w - inset, h - inset);
+      }
+    }
+    if (guides?.active === layer.id) {
+      ctx.strokeStyle = '#286961';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x, y, w, h);
+      ctx.fillStyle = '#286961';
+      ctx.fillRect(x + layerWidth(layer) - 10, y + h - 10, 10, 10);
+    }
+    ctx.restore();
+  }
+}
+
+export function jpegSlide(composition: Composition, slide: number, images: Map<string, HTMLImageElement>) {
+  const canvas = document.createElement('canvas');
+  const { width, height } = slideSize(composition);
+  canvas.width = width;
+  canvas.height = height;
+  renderSlide(canvas, composition, slide, (id) => images.get(id));
+  return new Promise<Blob>((resolve, reject) => canvas.toBlob(
+    (blob) => blob ? resolve(blob) : reject(new Error('Could not encode the slide.')), 'image/jpeg', 0.94,
+  ));
+}
