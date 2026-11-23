@@ -1,11 +1,11 @@
 import './style.css';
 import {
-  applyTemplate, assignPhoto, defaultCrop, emptyLibrary, exportIssues, layerWidth, makeTransfer, newProject,
-  palette, projectPhotoIds, readTransfer, restoreComposition, setSlideCount, slideHeight, slideWidth, templates, textureNames,
+  applyTemplate, assignPhoto, defaultCrop, editGeometry, emptyLibrary, exportIssues, importTransfer, layerWidth, makeTransfer, newProject,
+  palette, restoreComposition, setSlideCount, slideWidth, templates, textureNames,
 } from './project';
 import type { Fill, Photo, Project, Template } from './project';
 import { files, photoImage } from './desktop';
-import { jpegSlide } from './render';
+import { drawFill, jpegSlide } from './render';
 import { addLayer, fillStyle, gallery, studio } from './studio';
 
 type View = 'library' | 'projects' | 'templates' | 'editor';
@@ -27,7 +27,6 @@ let loading = false;
 let exporting = false;
 let dirty = false;
 let saving: Promise<void> | undefined;
-let status = '';
 let photoIndex = new Map<string, Photo>();
 const missing = new Set<string>();
 const images = new Map<string, HTMLImageElement>();
@@ -61,8 +60,7 @@ const workspace = root.querySelector<HTMLElement>('#workspace')!;
 const modal = root.querySelector<HTMLDialogElement>('#modal')!;
 
 function announce(message: string) {
-  status = message;
-  root.querySelector('#status')!.textContent = status;
+  root.querySelector('#status')!.textContent = message;
 }
 
 function saveLabel(message: string) {
@@ -352,7 +350,7 @@ function drawEditor() {
         ${button('view:templates', 'Change template')}${button('restore', 'Restore layout', '', !current.previous)}</div>
       <div class="canvas-host" id="canvas-host" tabindex="0" aria-label="Continuous canvas"></div>
       <div class="editor-controls">
-        <div>${button('prev-slide', '‹', 'icon-button')}${button('next-slide', '›', 'icon-button')}<span id="slide-counter"></span></div>
+        <div><button type="button" data-action="prev-slide" class="icon-button" aria-label="Previous slide">‹</button><button type="button" data-action="next-slide" class="icon-button" aria-label="Next slide">›</button><span id="slide-counter"></span></div>
         <div>${button('add-slide', 'Add slide')}${button('remove-slide', 'Remove last', '', current.composition.count <= 1)}</div>
       </div>
     </section>
@@ -468,9 +466,16 @@ function paintFillControls() {
     <label class="field-row">Custom color <input id="fill-color" type="color" value="${escape(fillStyle(fill))}"></label>
     <label class="field-row">Texture <select id="texture">${option('', 'None', fill?.texture ?? '')}${Object.entries(textureNames).map(
       ([key, name]) => option(key, name, fill?.texture)).join('')}</select></label>
-    ${fill?.texture ? `<label class="field-row">Intensity <input id="intensity" type="range" min="0" max="1" step="0.01" value="${fill.intensity ?? 0.65}"></label>` : ''}
+    ${fill?.texture ? `<canvas class="texture-sample" width="240" height="28" aria-hidden="true"></canvas><label class="field-row">Intensity <input id="intensity" type="range" min="0" max="1" step="0.01" value="${fill.intensity ?? 0.65}"></label>` : ''}
     ${fill && fillScope !== 'carousel' ? button('clear-fill', 'Clear fill') : ''}
   `;
+  paintTextureSample();
+}
+
+function paintTextureSample() {
+  const sample = workspace.querySelector<HTMLCanvasElement>('.texture-sample');
+  const fill = currentFill();
+  if (sample && fill) drawFill(sample.getContext('2d')!, fill, { x: 0, y: 0, w: sample.width, h: sample.height });
 }
 
 function openModal(contents: string, name: string, className = '') {
@@ -545,7 +550,8 @@ function showPreview() {
     <div class="modal-actions preview-actions">${button('preview-prev', 'Previous')}<span id="preview-counter" aria-live="polite"></span>${button('preview-next', 'Next')}</div>`,
   'Carousel preview', 'swipe-dialog');
   const host = modal.querySelector<HTMLElement>('#swipe')!;
-  const width = Math.max(180, Math.floor(Math.min(host.clientWidth - 60, (window.innerHeight - 245) * (composition.ratio === '4:5' ? 0.8 : 1), 480)));
+  const width = Math.max(180, Math.floor(Math.min(modal.clientWidth - 44, (window.innerHeight - 245) * (composition.ratio === '4:5' ? 0.8 : 1), 480)));
+  host.style.width = `${width}px`;
   swiping = studio(host, {
     composition, missing, images, slide: activeSlide, size: width, crop: false,
     select: () => {}, pick: () => {}, commit: () => {}, slideChanged: setActiveSlide,
@@ -580,14 +586,16 @@ async function importPaths(paths: string[]) {
   if (view === 'library') drawLibrary();
   try {
     await files.import(paths, (batch) => {
+      const previous = added;
       for (const photo of batch) {
-        if (known.has(photo.path) || photoIndex.has(photo.id)) continue;
-        known.add(photo.path);
-        photoIndex.set(photo.id, photo);
-        library.photos.push(photo);
+        if (known.has(photo.path)) continue;
+        const entry = photoIndex.has(photo.id) ? { ...photo, id: crypto.randomUUID() } : photo;
+        known.add(entry.path);
+        photoIndex.set(entry.id, entry);
+        library.photos.push(entry);
         added++;
       }
-      if (view === 'library' && !renderLibraryTimer) {
+      if (added > previous && view === 'library' && !renderLibraryTimer) {
         renderLibraryTimer = setTimeout(() => {
           renderLibraryTimer = undefined;
           if (view === 'library') drawLibrary();
@@ -609,14 +617,14 @@ async function relink() {
   await refreshMissing();
   const folder = await files.pickFolder();
   if (typeof folder !== 'string') return;
-  const result = await files.relink(folder, photos(missing));
+  const result = await files.relink(folder, library.photos);
   const replacements = new Map(result.photos.map((photo) => [photo.id, photo]));
   library.photos = library.photos.map((photo) => replacements.get(photo.id) ?? photo);
   for (const photo of result.photos) images.delete(photo.id);
   updateIndex();
   await refreshMissing();
   persist();
-  announce(`Relinked ${result.photos.length} photos.${result.ambiguous ? ` ${result.ambiguous} had multiple possible matches.` : ''}`);
+  announce(`Relinked ${result.photos.length} ${result.photos.length === 1 ? 'photo' : 'photos'}.${result.ambiguous ? ` ${result.ambiguous} could not be matched uniquely.` : ''}`);
 }
 
 async function exportProject() {
@@ -641,7 +649,7 @@ async function exportProject() {
     if (typeof folder !== 'string') return;
 
     const originals = new Map<string, HTMLImageElement>();
-    const slides: { filename: string; bytes: number[] }[] = [];
+    const slides: number[][] = [];
     for (let i = 0; i < composition.count; i++) {
       announce(`Rendering slide ${i + 1} of ${composition.count}…`);
       const used = new Set(composition.layers.flatMap((layer) => layer.kind === 'frame' && layer.photoId &&
@@ -653,8 +661,7 @@ async function exportProject() {
         catch (error) { throw new Error(`Could not export ${photo.name}. ${errorText(error)}`); }
       }
       const jpeg = await jpegSlide(composition, i, originals);
-      const width = Math.max(2, String(composition.count).length);
-      slides.push({ filename: `${String(i + 1).padStart(width, '0')}.jpg`, bytes: Array.from(new Uint8Array(await jpeg.arrayBuffer())) });
+      slides.push(Array.from(new Uint8Array(await jpeg.arrayBuffer())));
     }
     await files.export(folder, slides);
     announce(`Exported ${slides.length} JPEGs.`);
@@ -732,23 +739,7 @@ async function act(action: string) {
     case 'import-project': {
       const path = await files.openProject();
       if (typeof path !== 'string') break;
-      const transfer = readTransfer(await files.readProject(path));
-      const aliases = new Map<string, string>();
-      for (const photo of transfer.photos) {
-        const existing = library.photos.find((item) => item.id === photo.id || item.path === photo.path);
-        if (existing) aliases.set(photo.id, existing.id);
-        else library.photos.push(photo);
-      }
-      const item = transfer.project;
-      item.selected = [...new Set(item.selected.map((id) => aliases.get(id) ?? id))];
-      for (const composition of [item.composition, item.previous]) {
-        for (const layer of composition?.layers ?? []) {
-          if (layer.kind === 'frame' && layer.photoId) layer.photoId = aliases.get(layer.photoId) ?? layer.photoId;
-        }
-      }
-      item.id = crypto.randomUUID();
-      item.updated = Date.now();
-      library.projects.push(item);
+      const item = importTransfer(library, await files.readProject(path));
       updateIndex();
       activate(item, 'editor');
       await refreshMissing();
@@ -922,7 +913,7 @@ root.addEventListener('input', (event) => {
     workspace.querySelector<HTMLElement>('.photo-grid')?.style.setProperty('--thumb-size', `${value}px`);
   } else if (input.id === 'intensity') {
     const fill = currentFill();
-    if (fill) { fill.intensity = Number(value); editor?.redraw(); }
+    if (fill) { fill.intensity = Number(value); paintTextureSample(); editor?.redraw(); }
   } else if (layer?.kind === 'frame') {
     if (input.id === 'crop-zoom') layer.crop.zoom = Number(value);
     if (input.id === 'border-width') layer.borderWidth = Number(value);
@@ -976,14 +967,7 @@ root.addEventListener('change', (event) => {
   } else if (layer && input.dataset.geometry) {
     const field = input.dataset.geometry as 'x' | 'y' | 'w' | 'h';
     const number = Number(value);
-    if (Number.isFinite(number) && value !== '') {
-      const width = current.composition.count * slideWidth;
-      const height = slideHeight(current.composition.ratio);
-      if (field === 'x') layer.x = Math.min(width - 8, Math.max(8 - layer.w, number));
-      if (field === 'y') layer.y = Math.min(height - 8, Math.max(8 - layer.h, number));
-      if (field === 'w') { delete layer.visibleWidth; layer.w = Math.min(width * 2, Math.max(12, number)); }
-      if (field === 'h') layer.h = Math.min(height * 2, Math.max(12, number));
-    }
+    if (Number.isFinite(number) && value !== '') editGeometry(current.composition, layer, { [field]: number });
     input.value = String(Math.round(layer[field]));
   } else if (layer?.kind === 'text' && input.id === 'text-face') {
     layer.serif = value === 'serif';
@@ -1070,6 +1054,11 @@ async function start() {
     await refreshMissing();
     void files.onDrop((paths) => { void importPaths(paths).catch(report); }).catch(report);
     void files.onFocus(() => { void refreshMissing().catch(report); }).catch(report);
+    void files.onClose(() => {
+      if (!saving && !dirty) return undefined;
+      if (!saving) persist();
+      return saving?.then(() => !dirty);
+    }).catch(report);
     window.addEventListener('focus', () => { if (dirty && !saving) persist(); });
   } catch (error) {
     workspace.innerHTML = `<div class="empty-state"><h1>Could not open the library</h1><p>${escape(errorText(error))}</p></div>`;

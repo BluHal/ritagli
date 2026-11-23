@@ -145,6 +145,7 @@ p, .hint { color: var(--muted); line-height: 1.55; }
 .geometry label { color: var(--muted); font-size: 11px; display: grid; gap: 2px; }
 .geometry input { min-height: 28px; }
 #fill-controls { display: grid; gap: 8px; }
+.texture-sample { display: block; width: 100%; height: 28px; border-radius: 4px; }
 .palette { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .palette button, .palette button:hover:not(:disabled) { width: 20px; min-height: 20px; background: var(--chip); }
 .palette button[aria-pressed=true] { outline: 1px solid var(--accent); outline-offset: 1px; }
@@ -165,7 +166,7 @@ dialog form button { justify-self: end; }
 .photo-dialog, .swipe-dialog { width: min(920px, calc(100% - 32px)); }
 .photo-large { display: grid; place-items: center; background: var(--work); min-height: 200px; }
 .photo-large img { max-height: 67vh; max-width: 100%; display: block; object-fit: contain; }
-.swipe { background: #10151a; scroll-snap-type: x mandatory; scrollbar-width: none; cursor: grab; }
+.swipe { margin-inline: auto; background: #10151a; scroll-snap-type: x mandatory; scrollbar-width: none; cursor: grab; }
 .swipe::-webkit-scrollbar { display: none; }
 .swipe .slide-panel { scroll-snap-align: center; }
 .swipe.dragging { scroll-snap-type: none; cursor: grabbing; }

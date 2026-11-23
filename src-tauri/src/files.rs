@@ -30,12 +30,6 @@ pub struct RelinkResult {
     pub ambiguous: usize,
 }
 
-#[derive(Deserialize)]
-pub struct ExportSlide {
-    filename: String,
-    bytes: Vec<u8>,
-}
-
 fn disk_error(path: &Path, error: impl std::fmt::Display) -> String {
     format!("{}: {error}", path.display())
 }
@@ -140,8 +134,14 @@ pub fn relink(folder: &Path, photos: Vec<Photo>) -> Result<RelinkResult> {
     if !folder.is_dir() {
         return Err(disk_error(folder, "Folder is unavailable"));
     }
+    let (available, unavailable): (Vec<_>, Vec<_>) =
+        photos.into_iter().partition(|photo| photo.path.is_file());
+    let registered: HashSet<_> = available.into_iter().map(|photo| photo.path).collect();
     let mut by_name: HashMap<String, Vec<PathBuf>> = HashMap::new();
-    for path in photo_paths(folder) {
+    for path in photo_paths(folder).filter_map(|path| fs::canonicalize(path).ok()) {
+        if registered.contains(&path) {
+            continue;
+        }
         let name = path
             .file_name()
             .unwrap_or_default()
@@ -149,36 +149,49 @@ pub fn relink(folder: &Path, photos: Vec<Photo>) -> Result<RelinkResult> {
             .to_lowercase();
         by_name.entry(name).or_default().push(path);
     }
+
+    // Greater agreement in the parent directories gives a stronger match.
+    fn shared_parents(original: &Path, replacement: &Path) -> usize {
+        original
+            .components()
+            .rev()
+            .skip(1)
+            .zip(replacement.components().rev().skip(1))
+            .take_while(|(left, right)| left == right)
+            .count()
+    }
+
     let mut ambiguous = 0;
-    let mut linked = Vec::new();
-    for mut photo in photos.into_iter().filter(|photo| !photo.path.is_file()) {
+    let mut claims: HashMap<&Path, Vec<(usize, Photo)>> = HashMap::new();
+    for photo in unavailable {
         let Some(candidates) = by_name.get(&photo.name.to_lowercase()) else {
             continue;
         };
-        let mut matches = photo
-            .path
-            .ancestors()
-            .skip(1)
-            .filter_map(Path::file_name)
-            .scan(PathBuf::from(&photo.name), |suffix, parent| {
-                *suffix = PathBuf::from(parent).join(&*suffix);
-                Some(suffix.clone())
-            })
-            .filter_map(|suffix| {
-                let mut found = candidates.iter().filter(|path| path.ends_with(&suffix));
-                let first = found.next()?;
-                found.next().is_none().then_some(first)
-            });
-        let replacement = if candidates.len() == 1 {
-            candidates.first()
-        } else {
-            matches.next()
-        };
-        if let Some(path) = replacement {
-            photo.path = fs::canonicalize(path).map_err(|error| disk_error(path, error))?;
-            linked.push(photo);
-        } else {
+        let mut ranked = candidates
+            .iter()
+            .map(|path| (shared_parents(&photo.path, path), path))
+            .collect::<Vec<_>>();
+        ranked.sort_unstable_by(|(left, _), (right, _)| right.cmp(left));
+        let (score, path) = ranked[0];
+        if ranked.get(1).is_some_and(|(other, _)| *other == score) {
             ambiguous += 1;
+        } else {
+            claims.entry(path).or_default().push((score, photo));
+        }
+    }
+    let mut linked = Vec::new();
+    for (path, mut candidates) in claims {
+        candidates.sort_unstable_by(|(left, _), (right, _)| right.cmp(left));
+        if candidates
+            .get(1)
+            .is_some_and(|(other, _)| *other == candidates[0].0)
+        {
+            ambiguous += candidates.len();
+        } else {
+            ambiguous += candidates.len() - 1;
+            let (_, mut photo) = candidates.swap_remove(0);
+            photo.path = path.to_owned();
+            linked.push(photo);
         }
     }
     Ok(RelinkResult {
@@ -243,15 +256,15 @@ pub fn photo_image(cache: &Path, path: &Path, size: Option<u32>) -> Result<Vec<u
     Ok(bytes)
 }
 
-pub fn export_slides(folder: &Path, slides: Vec<ExportSlide>) -> Result<()> {
+pub fn export_slides(folder: &Path, slides: Vec<Vec<u8>>) -> Result<()> {
     if !folder.is_dir() {
         return Err(disk_error(folder, "Folder is unavailable"));
     }
     let mut staged = Vec::new();
     let width = slides.len().to_string().len().max(2);
-    for (index, slide) in slides.into_iter().enumerate() {
+    for (index, bytes) in slides.into_iter().enumerate() {
         let expected = format!("{:0width$}.jpg", index + 1);
-        if slide.filename != expected || !slide.bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+        if !bytes.starts_with(&[0xff, 0xd8, 0xff]) {
             return Err("Export contains an invalid slide.".into());
         }
         let path = folder.join(expected);
@@ -262,7 +275,7 @@ pub fn export_slides(folder: &Path, slides: Vec<ExportSlide>) -> Result<()> {
             ));
         }
         let mut temp = NamedTempFile::new_in(folder).map_err(|error| disk_error(folder, error))?;
-        temp.write_all(&slide.bytes)
+        temp.write_all(&bytes)
             .map_err(|error| disk_error(&path, error))?;
         staged.push((temp, path));
     }
@@ -317,8 +330,8 @@ mod tests {
                 .photos
                 .iter()
                 .map(|photo| &photo.id)
-                .collect::<Vec<_>>(),
-            batch.iter().map(|photo| &photo.id).collect::<Vec<_>>()
+                .collect::<HashSet<_>>(),
+            batch.iter().map(|photo| &photo.id).collect::<HashSet<_>>()
         );
         Ok(())
     }
@@ -343,6 +356,29 @@ mod tests {
         assert_eq!(result.photos.len(), 1);
         assert_eq!(result.photos[0].id, "East");
         assert!(result.photos[0].path.ends_with("East/scene.png"));
+        Ok(())
+    }
+
+    #[test]
+    fn relink_does_not_reuse_an_original_for_two_missing_photos() -> Result<()> {
+        let root = tempdir().unwrap();
+        let replacement = root.path().join("scene.png");
+        RgbImage::new(4, 3).save(&replacement).unwrap();
+        let mut photos = ["shoot-a", "shoot-b"]
+            .map(|directory| Photo {
+                id: directory.into(),
+                path: root.path().join(directory).join("scene.png"),
+                name: "scene.png".into(),
+                modified: 0,
+            })
+            .to_vec();
+        let collision = relink(root.path(), photos.clone())?;
+        assert_eq!(collision.ambiguous, 2);
+        assert!(collision.photos.is_empty());
+
+        photos[1].path = fs::canonicalize(&replacement).unwrap();
+        let registered = relink(root.path(), photos)?;
+        assert!(registered.photos.is_empty());
         Ok(())
     }
 
@@ -382,18 +418,14 @@ mod tests {
         JpegEncoder::new(&mut bytes)
             .encode_image(&RgbImage::new(5, 5))
             .unwrap();
-        let slide = |filename: &str| ExportSlide {
-            filename: filename.into(),
-            bytes: bytes.clone(),
-        };
         let output = root.path().join("export");
         fs::create_dir(&output).unwrap();
         fs::write(output.join("02.jpg"), "existing").unwrap();
-        assert!(export_slides(&output, vec![slide("01.jpg"), slide("02.jpg")]).is_err());
+        assert!(export_slides(&output, vec![bytes.clone(), bytes.clone()]).is_err());
         assert_eq!(fs::read(output.join("02.jpg")).unwrap(), b"existing");
         assert!(!output.join("01.jpg").exists());
         fs::remove_file(output.join("02.jpg")).unwrap();
-        export_slides(&output, vec![slide("01.jpg"), slide("02.jpg")])?;
+        export_slides(&output, vec![bytes.clone(), bytes.clone()])?;
         assert_eq!(fs::read(output.join("01.jpg")).unwrap(), bytes);
         assert_eq!(fs::read(output.join("02.jpg")).unwrap(), bytes);
         Ok(())

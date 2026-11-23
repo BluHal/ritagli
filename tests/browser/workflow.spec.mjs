@@ -28,15 +28,19 @@ async function mockDesktop(page) {
           case 'save_library': localStorage.setItem('synthetic-library', JSON.stringify(payload.library)); return;
           case 'plugin:dialog|open': return payload.options.directory ? '/chosen-folder' : ['/shoot/1.png', '/shoot/2.png'];
           case 'plugin:dialog|message': state.confirmations++; return state.accept ? 'Export anyway' : 'Cancel';
-          case 'import_photos': payload.batches.onmessage(state.imported); return;
+          case 'import_photos':
+            setTimeout(() => payload.batches.onmessage(state.imported), 100);
+            return state.imported;
           case 'photo_image': return image;
           case 'missing_photos': return payload.photos.filter((photo) => state.missing.includes(photo.id)).map((photo) => photo.id);
           case 'relink_photos': {
-            const linked = payload.photos.map((photo) => ({ ...photo, path: photo.path.replace('/shoot/', '/moved/') }));
+            const linked = payload.photos.filter((photo) => state.missing.includes(photo.id)).map((photo) => ({ ...photo, path: photo.path.replace('/shoot/', '/moved/') }));
             state.missing = [];
             return { photos: linked, ambiguous: 0 };
           }
-          case 'export_slides': state.exports = payload.slides; return;
+          case 'export_slides':
+            state.exports = payload.slides.map((bytes, index) => ({ filename: `${String(index + 1).padStart(2, '0')}.jpg`, bytes }));
+            return;
           default: throw new Error(`Unexpected command ${command}`);
         }
       },
@@ -101,6 +105,9 @@ test('import, select, crop, reopen, swipe and export Portrait', async ({ page })
   await expect(page.locator('#preview-counter')).toHaveText('2 / 4');
   await page.waitForFunction(() => Math.abs(document.querySelector('#swipe').scrollLeft - Number(document.querySelector('#swipe').dataset.slideWidth)) < 2);
   const swipe = await page.locator('#swipe').boundingBox();
+  const resting = await page.locator('#swipe canvas').nth(1).boundingBox();
+  expect(Math.abs(resting.x - swipe.x)).toBeLessThan(2);
+  expect(Math.abs(resting.width - swipe.width)).toBeLessThan(2);
   await page.mouse.move(swipe.x + swipe.width / 2, swipe.y + swipe.height / 2);
   await page.mouse.down();
   await page.mouse.move(swipe.x + swipe.width / 2 - 115, swipe.y + swipe.height / 2, { steps: 12 });
@@ -183,7 +190,7 @@ test('fill all 20 Monthly slots, preserve a seam, relink, restore and export squ
   await expect(page.getByRole('dialog', { name: 'Missing originals' })).toContainText('Photo 02.png');
   expect(await page.evaluate(() => window.testDesktop.confirmations)).toBe(0);
   await page.getByRole('button', { name: 'Choose replacement folder' }).click();
-  await expect(page.getByRole('status')).toHaveText('Relinked 1 photos.');
+  await expect(page.getByRole('status')).toHaveText('Relinked 1 photo.');
 
   await page.getByRole('button', { name: 'Change template' }).click();
   await page.getByRole('button', { name: /^Diptychs/ }).click();
@@ -203,4 +210,46 @@ test('fill all 20 Monthly slots, preserve a seam, relink, restore and export squ
   await nav(page, 'Projects').click();
   await page.getByRole('button', { name: 'Duplicate' }).click();
   await expect(page.getByRole('heading', { name: 'Untitled carousel Copy' })).toBeVisible();
+});
+
+test('favorites, album membership and project selection stay independent', async ({ page }) => {
+  await mockDesktop(page);
+  await page.getByRole('button', { name: 'Import folder' }).click();
+  await expect(page.getByRole('status')).toHaveText('Imported 3 photos.');
+  await page.getByRole('button', { name: 'Favorite Photo 01.png' }).click();
+  await page.getByRole('button', { name: 'Select Photo 02.png for project' }).click();
+  await page.getByRole('button', { name: 'Favorites', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Preview Photo 01.png' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Preview Photo 02.png' })).toHaveCount(0);
+  await expect(page.getByText('1 selected', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '+', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Name' }).fill('Shortlist');
+  await page.getByRole('button', { name: 'Create' }).click();
+  await page.getByRole('button', { name: 'Add photos' }).click();
+  await page.getByRole('checkbox', { name: 'Photo 02.png' }).check();
+  await page.getByRole('checkbox', { name: 'Photo 03.png' }).check();
+  await page.getByRole('button', { name: 'Save album' }).click();
+  await expect(page.getByRole('button', { name: 'Preview Photo 02.png' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Preview Photo 03.png' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Preview Photo 01.png' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Open editor' }).click();
+  await expect(page.getByRole('button', { name: 'Place Photo 02.png' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Place Photo 03.png' })).toHaveCount(0);
+  const source = await page.getByRole('button', { name: 'Place Photo 02.png' }).boundingBox();
+  const target = await page.locator('#canvas-host canvas').first().boundingBox();
+  await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(target.x + target.width * 0.4, target.y + target.height * 0.4, { steps: 12 });
+  await page.mouse.up();
+  await expect(page.getByRole('button', { name: 'Replace photo' })).toBeVisible();
+
+  await page.evaluate(() => { window.testDesktop.missing = ['photo-2']; });
+  await page.getByRole('button', { name: 'Export JPEGs' }).click();
+  await page.getByRole('button', { name: 'Choose replacement folder' }).click();
+  await expect(page.getByRole('status')).toHaveText('Relinked 1 photo.');
+  await nav(page, 'Library').click();
+  await page.getByRole('button', { name: 'All photos', exact: true }).click();
+  await page.getByRole('button', { name: 'Import folder' }).click();
+  await expect(page.getByRole('status')).toHaveText('Imported 1 photo.');
+  await expect(page.getByRole('button', { name: 'Preview Photo 02.png' })).toHaveCount(2);
 });

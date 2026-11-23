@@ -1,4 +1,4 @@
-# Desktop Carousel Editor
+# Contact Sheet
 
 An offline photo carousel editor for macOS and Windows. Select photos from a local library, compose them across slides using editable templates, and export numbered JPEGs.
 
@@ -17,3 +17,26 @@ The [desktop stack decision](docs/adr/0001-desktop-stack.md) records the agreed 
 | `tests/` | Tests and small synthetic fixtures |
 | `assets/templates/` | Built-in layouts and gallery previews |
 | `assets/textures/` | Built-in textures and their previews |
+
+## Run locally
+
+Install Node.js 24 or newer, a current stable Rust toolchain, and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform. Then run:
+
+```sh
+npm ci
+npm run tauri -- dev
+```
+
+Run `npm run tauri -- build` on macOS to create an app and disk image, or on Windows to create an NSIS installer. The packages are written under `src-tauri/target/release/bundle/`. The installed app runs offline. Its photo references, projects, and thumbnail cache are stored in the system's per-user app-data and cache folders.
+
+## Verification
+
+```sh
+npm run typecheck
+npm test
+npx playwright install webkit
+npm run test:e2e
+cargo test --manifest-path src-tauri/Cargo.toml
+```
+
+See [desktop validation](docs/DESKTOP_VALIDATION.md) for the measured macOS workflow and remaining platform checks.

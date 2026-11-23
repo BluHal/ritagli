@@ -7,17 +7,28 @@ import type { Library, Photo } from './project';
 export const files = {
   pickPhotos: () => open({ multiple: true, filters: [{ name: 'Photos', extensions: ['jpg', 'jpeg', 'png'] }] }),
   pickFolder: () => open({ directory: true }),
-  import: (paths: string[], receive: (photos: Photo[]) => void) =>
-    invoke<void>('import_photos', { paths, batches: new Channel(receive) }),
+  import: async (paths: string[], receive: (photos: Photo[]) => void) => {
+    const photos = await invoke<Photo[]>('import_photos', { paths, batches: new Channel(receive) });
+    receive(photos);
+  },
   onDrop: (receive: (paths: string[]) => void) => getCurrentWebview().onDragDropEvent(({ payload }) => {
     if (payload.type === 'drop') receive(payload.paths);
   }),
   onFocus: (refresh: () => void) => getCurrentWindow().listen('tauri://focus', refresh),
+  onClose: (savePending: () => Promise<boolean> | undefined) => {
+    const window = getCurrentWindow();
+    return window.onCloseRequested(async (event) => {
+      const pending = savePending();
+      if (!pending) return;
+      event.preventDefault();
+      if (await pending) await window.destroy();
+    });
+  },
   load: () => invoke<Library | null>('load_library'),
   save: (library: Library) => invoke<void>('save_library', { library }),
   missing: (photos: Photo[]) => invoke<string[]>('missing_photos', { photos }),
   relink: (folder: string, photos: Photo[]) => invoke<{ photos: Photo[]; ambiguous: number }>('relink_photos', { folder, photos }),
-  export: (folder: string, slides: { filename: string; bytes: number[] }[]) =>
+  export: (folder: string, slides: number[][]) =>
     invoke<void>('export_slides', { folder, slides }),
   confirmExport: (empty: number) => confirm(
     `${empty} photo ${empty === 1 ? 'slot is' : 'slots are'} empty. Export the visible composition anyway?`,

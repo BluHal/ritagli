@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
-import { newProject, templates, applyTemplate, restoreComposition, slideSize, exportIssues, setSlideCount, assignPhoto, readTransfer, makeTransfer } from '../src/project.ts';
+import { newProject, templates, applyTemplate, restoreComposition, slideSize, exportIssues, emptyLibrary, importTransfer, setSlideCount, assignPhoto, readTransfer, makeTransfer } from '../src/project.ts';
 
 test('a new Portrait project has four 1080 × 1350 slides and starts with four empty slots', () => {
   const project = newProject(templates[0]);
@@ -69,4 +69,20 @@ test('a portable project keeps current and previous photo references', () => {
   const file = makeTransfer(project, [photo, { ...photo, id: 'other' }]);
   assert.deepEqual(readTransfer(JSON.parse(JSON.stringify(file))), { version: 1, project, photos: [photo] });
   assert.throws(() => readTransfer({ ...file, project: { ...project, composition: { ...project.composition, count: -1 } } }));
+});
+
+test('transferring a project uses existing path references and keeps its crop', () => {
+  const project = newProject(templates[0]);
+  const photo = { id: 'source-photo', path: '/shoot/a.jpg', name: 'a.jpg', modified: 2 };
+  assignPhoto(project.composition.layers[0], photo.id);
+  project.composition.layers[0].crop.zoom = 2.1;
+  project.selected = [photo.id];
+  const library = emptyLibrary();
+  library.photos.push({ ...photo, id: 'local-photo' });
+  const imported = importTransfer(library, JSON.parse(JSON.stringify(makeTransfer(project, [photo]))));
+  assert.equal(library.photos.length, 1);
+  assert.deepEqual(imported.selected, ['local-photo']);
+  assert.equal(imported.composition.layers[0].photoId, 'local-photo');
+  assert.equal(imported.composition.layers[0].crop.zoom, 2.1);
+  assert.notEqual(project.id, imported.id);
 });

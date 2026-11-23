@@ -1,4 +1,4 @@
-import { defaultCrop, layerWidth, slideHeight, slideWidth } from './project';
+import { defaultCrop, editGeometry, layerWidth, slideHeight, slideWidth } from './project';
 import type { Composition, Fill, Layer } from './project';
 import { coverCrop, renderSlide } from './render';
 
@@ -108,7 +108,7 @@ export function studio(host: HTMLElement, actions: StudioActions, preview = fals
 
   function go(index: number, smooth = true) {
     const slide = Math.max(0, Math.min(composition.count - 1, index));
-    host.scrollTo({ left: width * slide, behavior: smooth ? 'smooth' : 'instant' });
+    host.scrollTo({ left: width * slide, behavior: smooth && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'instant' });
     actions.slideChanged(slide);
   }
 
@@ -169,12 +169,9 @@ export function studio(host: HTMLElement, actions: StudioActions, preview = fals
           layer.crop.y = Math.min(1, Math.max(0, old.crop.y - dy / Math.max(1, covered.h - old.h)));
         }
       } else if (resize) {
-        delete layer.visibleWidth;
-        layer.w = Math.max(24, layerWidth(old) + dx);
-        layer.h = Math.max(24, old.h + dy);
+        editGeometry(composition, layer, { w: layerWidth(old) + dx, h: old.h + dy });
       } else {
-        layer.x = Math.min(composition.count * slideWidth - 8, Math.max(8 - layer.w, old.x + dx));
-        layer.y = Math.min(height - 8, Math.max(8 - layer.h, old.y + dy));
+        editGeometry(composition, layer, { x: old.x + dx, y: old.y + dy });
       }
       redraw();
     };

@@ -206,6 +206,18 @@ export function setSlideCount(composition: Composition, count: number) {
 
 export const layerWidth = (layer: Layer) => Math.min(layer.w, layer.visibleWidth ?? layer.w);
 
+export function editGeometry(composition: Composition, layer: Layer, edits: Partial<Rect>) {
+  const width = composition.count * slideWidth;
+  const height = slideHeight(composition.ratio);
+  if (edits.w !== undefined) {
+    layer.w = Math.min(width * 2, Math.max(12, edits.w));
+    delete layer.visibleWidth;
+  }
+  if (edits.h !== undefined) layer.h = Math.min(height * 2, Math.max(12, edits.h));
+  if (edits.x !== undefined) layer.x = Math.min(width - 8, Math.max(8 - layerWidth(layer), edits.x));
+  if (edits.y !== undefined) layer.y = Math.min(height - 8, Math.max(8 - layer.h, edits.y));
+}
+
 export function assignPhoto(layer: Frame, photoId: string) {
   layer.photoId = photoId;
   layer.crop = defaultCrop();
@@ -270,5 +282,40 @@ export function readTransfer(value: unknown): ReturnType<typeof makeTransfer> {
       !validComposition(project.composition) || (project.previous !== undefined && !validComposition(project.previous))) {
     throw new Error('The project file contains invalid edits.');
   }
-  return { version: 1, project: project as unknown as Project, photos: value.photos as Photo[] };
+  const transferable = { version: 1 as const, project: project as unknown as Project, photos: value.photos as Photo[] };
+  const ids = new Set(transferable.photos.map((photo) => photo.id));
+  if (ids.size !== transferable.photos.length || [...projectPhotoIds(transferable.project)].some((id) => !ids.has(id))) {
+    throw new Error('The project file contains inconsistent photo references.');
+  }
+  return transferable;
+}
+
+export function importTransfer(library: Library, value: unknown): Project {
+  const transfer = readTransfer(value);
+  const byId = new Map(library.photos.map((photo) => [photo.id, photo]));
+  const byPath = new Map(library.photos.map((photo) => [photo.path, photo]));
+  const aliases = new Map<string, string>();
+  for (const photo of transfer.photos) {
+    const existing = byPath.get(photo.path);
+    const local = existing ?? (byId.has(photo.id) ? { ...photo, id: crypto.randomUUID() } : photo);
+    if (!existing) {
+      library.photos.push(local);
+      byId.set(local.id, local);
+      byPath.set(local.path, local);
+    }
+    aliases.set(photo.id, local.id);
+  }
+
+  const imported = transfer.project;
+  imported.selected = [...new Set(imported.selected.map((id) => aliases.get(id) ?? id))];
+  for (const composition of [imported.composition, imported.previous]) {
+    for (const layer of composition?.layers ?? []) {
+      if (layer.kind === 'frame' && layer.photoId) layer.photoId = aliases.get(layer.photoId) ?? layer.photoId;
+    }
+  }
+
+  imported.id = crypto.randomUUID();
+  imported.updated = Date.now();
+  library.projects.push(imported);
+  return imported;
 }

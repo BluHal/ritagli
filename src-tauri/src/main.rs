@@ -2,7 +2,7 @@
 
 mod files;
 
-use files::{ExportSlide, Photo, RelinkResult};
+use files::{Photo, RelinkResult};
 use serde_json::Value;
 use std::{path::PathBuf, sync::Mutex};
 use tauri::{
@@ -47,11 +47,16 @@ async fn save_library(app: AppHandle, library: Value) -> Result<()> {
 }
 
 #[tauri::command]
-async fn import_photos(paths: Vec<PathBuf>, batches: Channel<Vec<Photo>>) -> Result<()> {
+async fn import_photos(paths: Vec<PathBuf>, batches: Channel<Vec<Photo>>) -> Result<Vec<Photo>> {
     background(move || {
+        let mut photos = Vec::new();
         files::scan_batches(&paths, |batch| {
-            batches.send(batch).map_err(|error| error.to_string())
-        })
+            photos.extend_from_slice(&batch);
+            // Channel delivery gives the UI early batches. Completion returns the full scan.
+            let _ = batches.send(batch);
+            Ok(())
+        })?;
+        Ok(photos)
     })
     .await
 }
@@ -76,7 +81,7 @@ async fn photo_image(app: AppHandle, photo: Photo, size: Option<u32>) -> Result<
 }
 
 #[tauri::command]
-async fn export_slides(folder: PathBuf, slides: Vec<ExportSlide>) -> Result<()> {
+async fn export_slides(folder: PathBuf, slides: Vec<Vec<u8>>) -> Result<()> {
     background(move || files::export_slides(&folder, slides)).await
 }
 
