@@ -289,16 +289,23 @@ pub fn export_slides(folder: &Path, slides: Vec<Vec<u8>>) -> Result<()> {
     let mut staged = Vec::new();
     let width = slides.len().to_string().len().max(2);
     for (index, bytes) in slides.into_iter().enumerate() {
-        let expected = format!("{:0width$}.jpg", index + 1);
-        if !bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+        let extension = if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+            "jpg"
+        } else if bytes.get(4..8) == Some(b"ftyp") {
+            "mp4"
+        } else {
             return Err("Export contains an invalid slide.".into());
-        }
-        let path = folder.join(expected);
-        if path.exists() {
-            return Err(disk_error(
-                &path,
-                "A file with this name already exists. Choose an empty folder.",
-            ));
+        };
+        let stem = format!("{:0width$}", index + 1);
+        let path = folder.join(format!("{stem}.{extension}"));
+        for ext in ["jpg", "mp4"] {
+            let existing = folder.join(format!("{stem}.{ext}"));
+            if existing.exists() {
+                return Err(disk_error(
+                    &existing,
+                    "A slide with this number already exists. Choose an empty folder.",
+                ));
+            }
         }
         let mut temp = NamedTempFile::new_in(folder).map_err(|error| disk_error(folder, error))?;
         temp.write_all(&bytes)

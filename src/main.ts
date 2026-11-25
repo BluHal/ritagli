@@ -1,3 +1,4 @@
+import { mp4Slide } from './motion-export';
 import { disposeVideo, isClip, isVideo, openVideo } from './video';
 import type { Media } from './video';
 import { presets as gridPresets } from './grid';
@@ -284,7 +285,12 @@ function drawHeader() {
   const exportButton = workspace.querySelector<HTMLButtonElement>('.editor-heading [data-action="export"]');
   if (exportButton) {
     exportButton.disabled = exporting;
-    exportButton.querySelector('span')!.textContent = exporting ? 'Exporting…' : 'Export JPEGs';
+    const composition = project()?.composition;
+    const motion = composition && mediaFrames(composition).some(frame => {
+      const photo = frame.photoId && photoIndex.get(frame.photoId);
+      return photo && isClip(photo);
+    });
+    exportButton.querySelector('span')!.textContent = exporting ? 'Exporting…' : motion ? 'Export carousel' : 'Export JPEGs';
   }
 }
 
@@ -1072,6 +1078,7 @@ function placePhoto(id: string, layer = selectedLayer()) {
   updateInspector();
   buildEditor();
   loadEditorImages();
+  drawHeader();
   persist(true);
   if (modal.open) modal.close();
 }
@@ -1133,6 +1140,7 @@ async function exportProject() {
   const composition = structuredClone(current.composition);
   exporting = true;
   drawHeader();
+  const originals = new Map<string, Media>();
   try {
     const refs = new Set(mediaFrames(composition).flatMap((layer) => layer.photoId ? [layer.photoId] : []));
     const unavailable = new Set([...await files.missing(photos(refs)), ...[...refs].filter((id) => !photoIndex.has(id))]);
@@ -1148,24 +1156,31 @@ async function exportProject() {
     const folder = await files.pickFolder();
     if (typeof folder !== 'string') return;
 
-    const originals = new Map<string, HTMLImageElement>();
     const slides: number[][] = [];
+    let motionSlides = 0;
     for (let i = 0; i < composition.count; i++) {
       announce(`Rendering slide ${i + 1} of ${composition.count}…`);
       const used = new Set(mediaFrames(composition).flatMap((layer) => layer.photoId &&
         layer.x + layerWidth(layer) > i * slideWidth && layer.x < (i + 1) * slideWidth ? [layer.photoId] : []));
-      for (const id of originals.keys()) if (!used.has(id)) originals.delete(id);
+      for (const [id, source] of originals) {
+        if (used.has(id)) continue;
+        if (isVideo(source)) disposeVideo(source);
+        originals.delete(id);
+      }
       for (const photo of photos(used)) {
         if (originals.has(photo.id)) continue;
-        try { originals.set(photo.id, await photoImage(photo)); }
+        try { originals.set(photo.id, await (isClip(photo) ? openVideo(photo) : photoImage(photo))); }
         catch (error) { throw new Error(`Could not export ${photo.name}. ${errorText(error)}`); }
       }
-      const jpeg = await jpegSlide(composition, i, originals);
-      slides.push(Array.from(new Uint8Array(await jpeg.arrayBuffer())));
+      const motion = [...originals.values()].some(isVideo);
+      if (motion) motionSlides++;
+      const media = motion ? await mp4Slide(composition, i, originals) : await jpegSlide(composition, i, originals);
+      slides.push(Array.from(new Uint8Array(await media.arrayBuffer())));
     }
     await files.export(folder, slides);
-    announce(`Exported ${slides.length} JPEGs.`);
+    announce(motionSlides ? `Exported ${slides.length} slides (${motionSlides} MP4).` : `Exported ${slides.length} JPEGs.`);
   } finally {
+    for (const source of originals.values()) if (isVideo(source)) disposeVideo(source);
     exporting = false;
     drawHeader();
   }

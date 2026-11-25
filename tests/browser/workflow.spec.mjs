@@ -31,6 +31,7 @@ async function mockDesktop(page, openLibrary = true) {
           case 'import_photos':
             setTimeout(() => payload.batches.onmessage(state.imported), 100);
             return state.imported;
+          case 'video_bytes': return state.videoBytes;
           case 'photo_image':
             state.imageRequests.push(payload.photo.id);
             if (state.holdImages) await new Promise((resolve) => state.heldImages.push(resolve));
@@ -42,7 +43,7 @@ async function mockDesktop(page, openLibrary = true) {
             return { photos: linked, ambiguous: 0 };
           }
           case 'export_slides':
-            state.exports = payload.slides.map((bytes, index) => ({ filename: `${String(index + 1).padStart(2, '0')}.jpg`, bytes }));
+            state.exports = payload.slides.map((bytes, index) => ({ filename: `${String(index + 1).padStart(2, '0')}.${String.fromCharCode(...bytes.slice(4, 8)) === 'ftyp' ? 'mp4' : 'jpg'}`, bytes }));
             return;
           default: throw new Error(`Unexpected command ${command}`);
         }
@@ -595,4 +596,51 @@ test('dragging a frame is one undoable edit and redo survives reopening', async 
   await page.getByRole('button', { name: 'Untitled carousel', exact: true }).click();
   await page.getByRole('button', { name: 'Layers', exact: true }).click();
   await expect(x).toHaveValue(moved);
+});
+
+
+test('a mixed carousel exports an MP4 and JPEG in slide order', async ({ page }) => {
+  await mockDesktop(page);
+  await page.evaluate(async () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 320;
+    canvas.height = 240;
+    const ctx = canvas.getContext('2d');
+    const stream = canvas.captureStream(24);
+    const recorder = new MediaRecorder(stream, { mimeType: 'video/mp4' });
+    const chunks = [];
+    recorder.ondataavailable = ({ data }) => chunks.push(data);
+    const stopped = new Promise(resolve => { recorder.onstop = resolve; });
+    recorder.start();
+    for (let i = 0; i < 16; i++) {
+      ctx.fillStyle = i < 8 ? '#ac4d56' : '#4895b2';
+      ctx.fillRect(0, 0, 320, 240);
+      await new Promise(resolve => setTimeout(resolve, 45));
+    }
+    recorder.stop();
+    await stopped;
+    stream.getTracks().forEach(track => track.stop());
+    window.testDesktop.videoBytes = await new Blob(chunks, { type: 'video/mp4' }).arrayBuffer();
+    window.testDesktop.imported = [{ id: 'clip', name: 'Synthetic.mp4', path: '/shoot/Synthetic.mp4', modified: 1234 }];
+  });
+  await page.getByRole('button', { name: 'Import folder' }).click();
+  await expect(page.getByRole('button', { name: 'Preview Synthetic.mp4' })).toBeVisible();
+  await createCarousel(page, 'Blank 4:5');
+  await page.getByRole('button', { name: 'Media', exact: true }).click();
+  await page.getByRole('button', { name: 'Use Synthetic.mp4' }).click();
+  await page.getByLabel('Project options').click();
+  await page.getByRole('button', { name: 'Add slide' }).click();
+  await page.getByRole('button', { name: 'Export carousel' }).click();
+  await expect(page.getByRole('status')).toHaveText('Exported 2 slides (1 MP4).');
+  const outputs = await page.evaluate(async () => {
+    const [motion, still] = window.testDesktop.exports;
+    const video = document.createElement('video');
+    video.src = URL.createObjectURL(new Blob([new Uint8Array(motion.bytes)], { type: 'video/mp4' }));
+    await new Promise((resolve, reject) => { video.onloadeddata = resolve; video.onerror = reject; });
+    return { names: [motion.filename, still.filename], size: [video.videoWidth, video.videoHeight], duration: video.duration };
+  });
+  expect(outputs.names).toEqual(['01.mp4', '02.jpg']);
+  expect(outputs.size).toEqual([1080, 1350]);
+  expect(outputs.duration).toBeGreaterThan(0.4);
+  expect(outputs.duration).toBeLessThan(1.2);
 });
