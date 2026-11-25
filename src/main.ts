@@ -5,7 +5,7 @@ import './style.css';
 import { example, featuredTemplates, loadShowcase } from './showcase';
 import {
   applyTemplate, assignPhoto, defaultCrop, editGeometry, emptyLibrary, exportIssues, findLayer, gridFrames, mediaFrames, importTransfer, layerWidth, makeTransfer, newProject,
-  palette, projectRatios, restoreComposition, setSlideCount, slideHeight, slideWidth, validCustomRatio, stickerStyles, templates, textureNames,
+  palette, projectRatios, restoreComposition, saveTemplate, setSlideCount, slideHeight, slideWidth, validCustomRatio, stickerStyles, templates, textureNames,
 } from './project';
 import type { Composition, Fill, Photo, Project, Ratio, Template } from './project';
 import { files, photoImage } from './desktop';
@@ -512,12 +512,15 @@ function drawProjects() {
   }
 }
 
-const slotCount = (template: Template) => template.layers.filter((layer) => layer.kind === 'frame').length;
+const slotCount = (template: Template) => mediaFrames({
+  template: template.id, ratio: template.ratio, count: template.count,
+  background: template.background, slides: template.slides ?? {}, layers: template.layers,
+}).length;
 
 function drawTemplates(changing: boolean) {
   const selected = changing ? project()!.selected.length : 0;
   const action = changing ? 'confirm-template' : 'create-from';
-  const cards = [...templates].sort((a, b) => Number(slotCount(b) >= selected) - Number(slotCount(a) >= selected));
+  const cards = [...templates, ...library.customTemplates ?? []].sort((a, b) => Number(slotCount(b) >= selected) - Number(slotCount(a) >= selected));
   workspace.className = 'page';
   workspace.innerHTML = `
     <div class="page-heading">
@@ -532,10 +535,10 @@ function drawTemplates(changing: boolean) {
     choice.className = 'template-card';
     choice.type = 'button';
     choice.dataset.action = `${action}:${item.id}`;
-    choice.append(gallery({ template: item.id, ratio: item.ratio, count: Math.min(item.count, 4), background: item.background, slides: {}, layers: item.layers }));
+    choice.append(gallery({ template: item.id, ratio: item.ratio, count: Math.min(item.count, 4), background: item.background, slides: item.slides ?? {}, customRatio: item.customRatio, layers: item.layers }));
     const details = document.createElement('div');
     details.className = 'card-details';
-    details.innerHTML = `<h2>${escape(item.name)}</h2><p>${item.ratio} · ${item.count} slides · ${slotCount(item)} photo slots</p>`;
+    details.innerHTML = `<h2>${escape(item.name)}</h2><p>${item.ratio === 'custom' ? `${item.customRatio?.width}:${item.customRatio?.height}` : item.ratio} · ${item.count} slides · ${slotCount(item)} photo slots</p>`;
     choice.append(details);
     grid.append(choice);
   }
@@ -617,6 +620,7 @@ function drawEditor() {
             ${button('view:change-template', 'Change template')}
             ${button('restore', 'Restore layout', '', !current.previous)}
             ${button('format', 'Project format')}
+            ${button('save-template', 'Save as template')}
             ${button('add-slide', 'Add slide')}
             ${button('remove-slide', 'Remove last slide', '', current.composition.count <= 1)}
           </div>
@@ -1171,7 +1175,7 @@ const blank = (square: boolean): Template => ({
   id: square ? 'blank-square' : 'blank-portrait', name: 'Blank',
   ratio: square ? '1:1' : '4:5', count: 1, layers: [], background: { color: '#efebe1' },
 });
-const catalog = [...templates, blank(false), blank(true)];
+const catalog = () => [...templates, ...library.customTemplates ?? [], blank(false), blank(true)];
 
 function activate(item: Project, destination: View, keepPanels = false) {
   if (!keepPanels) {
@@ -1268,7 +1272,7 @@ async function act(action: string) {
       break;
     }
     case 'create-from':
-      if ((view === 'templates' || view === 'home') && catalog.some((template) => template.id === arg)) {
+      if ((view === 'templates' || view === 'home') && catalog().some((template) => template.id === arg)) {
         swiping?.dispose();
         swiping = undefined;
         previewing = false;
@@ -1276,14 +1280,14 @@ async function act(action: string) {
       }
       break;
     case 'confirm-template': {
-      const template = catalog.find((item) => item.id === arg);
+      const template = catalog().find((item) => item.id === arg);
       if (view !== 'change-template' || !current || !template) break;
       openModal(`${modalHeading(`Apply ${template.name}?`, 'The new layout starts with empty frames. You can restore the current layout from Project options.')}
         <div class="modal-actions">${button(`replace-template:${arg}`, 'Apply template', 'primary')}</div>`, 'Confirm template change');
       break;
     }
     case 'replace-template': {
-      const template = catalog.find((item) => item.id === arg);
+      const template = catalog().find((item) => item.id === arg);
       if (view !== 'change-template' || !current || !template) break;
       applyTemplate(current, template);
       current.editorSlide = 0;
@@ -1454,6 +1458,9 @@ async function act(action: string) {
     case 'pick-active': if (layer) openPicker(layer.id); break;
     case 'assign-active':
     case 'pick': placePhoto(arg); break;
+    case 'save-template':
+      if (current) askName('Save template', 'save-template', current.name);
+      break;
     case 'format':
       if (current) chooseFormat(current.composition);
       break;
@@ -1575,7 +1582,14 @@ root.addEventListener('submit', (event) => {
   event.preventDefault();
   const values = new FormData(form);
   const name = String(values.get('name') ?? '').trim();
-  if (form.dataset.form === 'format') {
+  if (form.dataset.form === 'save-template' && name && view === 'editor') {
+    const current = project();
+    if (!current) return;
+    (library.customTemplates ??= []).push(saveTemplate(current.composition, name));
+    persist();
+    modal.close();
+    announce(`Saved ${name} to Templates.`);
+  } else if (form.dataset.form === 'format') {
     const ratio = projectRatios.find(ratio => ratio === values.get('ratio'));
     const width = Number(values.get('width'));
     const height = Number(values.get('height'));
@@ -1588,7 +1602,7 @@ root.addEventListener('submit', (event) => {
     showPreview(undefined, pendingFormat);
   } else if (form.dataset.form.startsWith('new:') && name && (view === 'templates' || view === 'home')) {
     const templateId = form.dataset.form.slice(4);
-    const template = catalog.find((item) => item.id === templateId);
+    const template = catalog().find((item) => item.id === templateId);
     if (!template) return;
     const item = newProject(template, name);
     library.projects.push(item);

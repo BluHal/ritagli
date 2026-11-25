@@ -126,6 +126,7 @@ export interface Library {
   albums: { id: string; name: string; photos: string[] }[];
   active?: string;
   zoom: number;
+  customTemplates?: Template[];
 }
 
 export interface Template {
@@ -135,6 +136,8 @@ export interface Template {
   count: number;
   layers: Layer[];
   background: Fill;
+  slides?: Composition['slides'];
+  customRatio?: Composition['customRatio'];
 }
 
 export const slideWidth = 360;
@@ -238,8 +241,18 @@ export function emptyLibrary(): Library {
 function instantiate(template: Template): Composition {
   return {
     template: template.id, ratio: template.ratio, count: template.count,
-    background: { ...template.background }, slides: {}, layers: structuredClone(template.layers),
+    background: { ...template.background }, slides: structuredClone(template.slides ?? {}),
+    ...(template.customRatio ? { customRatio: { ...template.customRatio } } : {}), layers: structuredClone(template.layers),
   };
+}
+
+export function saveTemplate(composition: Composition, name: string): Template {
+  const { ratio, count, background, slides, customRatio, layers } = structuredClone(composition);
+  for (const layer of layers) {
+    if (layer.kind === 'frame') delete layer.photoId;
+    if (layer.kind === 'grid') for (const cell of layer.cells) delete cell.photoId;
+  }
+  return { id: crypto.randomUUID(), name, ratio, count, background, slides, customRatio, layers };
 }
 
 export function newProject(template: Template, name = 'Untitled carousel'): Project {

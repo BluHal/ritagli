@@ -96,3 +96,20 @@ test('grid layouts retain placed media when cells are temporarily hidden', async
   grid.layout = 'two-by-two';
   assert.equal(gridFrames(grid)[3].photoId, 'photo-four');
 });
+
+test('custom templates preserve styling and clear media even in hidden grid cells', async () => {
+  const { gridFrames, saveTemplate } = await import('../src/project.ts');
+  const original = newProject(templates[5]);
+  const grid = { id: 'grid', kind: 'grid', x: 310, y: 20, w: 300, h: 300, layout: 'two-by-two', gap: 6, dividers: {}, cells: [] };
+  assignPhoto(gridFrames(grid)[3], 'clip');
+  grid.layout = 'two-columns';
+  original.composition.layers.push(grid);
+  original.composition.slides[1] = { color: '#eeeeee' };
+  const copy = newProject(saveTemplate(original.composition, 'Saved'));
+  const copiedGrid = copy.composition.layers.at(-1);
+  assert.equal(copiedGrid.x, 310);
+  assert.equal(copiedGrid.gap, 6);
+  assert.equal(copiedGrid.cells[3].photoId, undefined);
+  assert.equal(grid.cells[3].photoId, 'clip');
+  assert.equal(copy.composition.slides[1].color, '#eeeeee');
+});
