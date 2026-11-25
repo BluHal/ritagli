@@ -31,3 +31,29 @@ A WebKit regression test holds four requests in progress while jumping to the en
 ## Windows
 
 The Microsoft Windows installer and the WebView2 workflow remain unverified. Repeat the native import, relink, Monthly stress test, and export checks on Windows before confirming the stack across both target platforms.
+
+## Ritagli beta validation
+
+Environment: macOS 27.2.1 (26B131), Apple silicon. The release bundle was built with
+`npm run tauri -- build --bundles app --ci --config '{"identifier":"app.contactsheet.editor.beta-validation"}'`.
+Copy the app to a temporary directory before launching it. The alternate identifier keeps
+the test library and thumbnail cache separate from the normal Ritagli installation.
+
+| Check | Result |
+| --- | --- |
+| Packaged macOS app | Built and launched an isolated copy of the release at `48ae82a`. Rebuilt the package at `933a713` after review fixes. |
+| Native file and folder import | Imported a synthetic PNG and MP4 through the folder picker, then a synthetic JPEG through the file picker. |
+| Alpha compatibility | Opened a Portrait transfer generated using the project model from `5ed6d4a`. The four-slide project appeared in the installed editor. |
+| Save, reopen, and relink | Relaunched the app, reopened the two-slide mixed project, moved its MP4, and relinked it through the native replacement-folder picker. The saved library points to the new path. |
+| Mixed local export | Exported a video slide followed by a blank slide. AVFoundation decoded `01.mp4` at 1080 × 1350, with a duration of 1.005 seconds. `02.jpg` was also 1080 × 1350. The clip and exports stayed on disk. |
+| Beta stress runs | The current Playwright suite exercises the 1,674-photo library and 20-placement Monthly workflow. Installed-app timing for the beta remains pending. |
+| Windows | Installed WebView2 validation remains pending. |
+
+The installed test exposed an additional case for project transfer. The same source was
+registered twice when the library used the canonical macOS path and the transfer supplied
+its `/tmp` alias. Moving the shared source then produced an ambiguous relink. The moved
+MP4 with one registered reference relinked successfully.
+
+The final automated suite passed 10 project tests, 13 Playwright WebKit tests and six
+Rust tests. Installed preview-to-export pixel matching and mixed playback with clips of
+different durations remain to be measured. MP4 posters currently decode through WKWebView.
