@@ -389,7 +389,7 @@ function photoBrowseControls(prefix: string, { query, filter, sort }: PhotoBrows
   return `
     <label class="photo-search"><span class="sr-only">Search photos</span><input id="${prefix}-query" type="search" placeholder="Search filenames" value="${escape(query)}"></label>
     <label>Filter <select id="${prefix}-filter">${option('all', 'All photos', filter)}${option('favorites', 'Favorites', filter)}${offerMissing ? option('missing', 'Missing originals', filter) : ''}</select></label>
-    <label>Sort <select id="${prefix}-sort">${option('modified-desc', 'Last modified · newest', sort)}${option('modified-asc', 'Last modified · oldest', sort)}${option('name-asc', 'Name · A–Z', sort)}${option('name-desc', 'Name · Z–A', sort)}</select></label>`;
+    <label>Sort <select id="${prefix}-sort">${option('modified-desc', offerMissing ? 'Last modified · newest' : 'Newest', sort)}${option('modified-asc', offerMissing ? 'Last modified · oldest' : 'Oldest', sort)}${option('name-asc', 'Name · A–Z', sort)}${option('name-desc', 'Name · Z–A', sort)}</select></label>`;
 }
 
 function drawLibrary() {
