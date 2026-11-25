@@ -232,8 +232,7 @@ p, .hint { color: var(--muted); line-height: 1.55; }
 .panel-heading h2 { display: flex; align-items: baseline; gap: 8px; }
 .panel-heading h2 span { font-size: 12px; color: var(--muted); font-weight: 400; }
 .tray-content, .inspector-content { padding: 12px; min-height: 0; overflow: auto; }
-.tray-content > button { width: 100%; margin-bottom: 12px; }
-.tray-photos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+.tray-photos { display: grid; align-content: start; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
 .tray-photo { min-width: 0; padding: 2px; overflow: hidden; cursor: grab; touch-action: none; }
 .tray-photo .thumbnail { border-radius: 3px; }
 .tray-photos .hint { grid-column: 1 / -1; }
@@ -308,17 +307,18 @@ dialog form button { justify-self: end; }
   cursor: pointer;
 }
 .picker-grid .picker-card:hover:not(:disabled) { border-color: var(--muted); }
-.picker-grid .picker-card:has(input:checked) { border-color: var(--accent); }
-.picker-grid .picker-card:has(input:focus-visible) { outline: 2px solid var(--accent); }
-.picker-card input { position: absolute; z-index: 1; top: 10px; left: 10px; margin: 0; width: 18px; height: 18px; }
 .picker-card .thumbnail { position: relative; width: 100%; height: auto; border-radius: 4px; text-align: center; }
 .picker-card .thumbnail canvas { position: absolute; inset: 0; }
 .picker-filename { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 6px 3px 2px; font-size: 12px; }
 .picker-empty { padding: 14px; background: var(--work); border-radius: 6px; }
-.project-photo-tools { align-items: end; gap: 8px 12px; margin: 0; }
-.project-photo-tools label { flex: 1 1 125px; min-width: 0; }
-.selection-actions { margin-top: 0; }
-.selection-actions span { margin-right: auto; color: var(--muted); font-size: 12px; }
+.placement-tools { align-items: end; gap: 8px 12px; }
+.placement-tools label { flex: 1 1 125px; min-width: 0; }
+.placement-tools select { min-width: 0; }
+.editor-tray .placement-tools { display: grid; padding: 12px 12px 0; margin-bottom: 0; }
+.editor-tray .placement-tools label { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 4px; }
+.editor-tray .placement-tools .photo-search { display: block; }
+.editor-tray .placement-tools input, .editor-tray .placement-tools select { width: 100%; }
+#placement-results .picker-empty { grid-column: 1 / -1; }
 .album-checklist { display: grid; gap: 6px; max-height: 55vh; overflow: auto; }
 .photo-dialog, .swipe-dialog { width: min(920px, calc(100% - 32px)); }
 .photo-large { display: grid; place-items: center; background: var(--work); min-height: 200px; }

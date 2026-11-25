@@ -54,7 +54,10 @@ let view: View = 'home';
 let filter = 'all';
 const defaultPhotoBrowseOptions = { query: '', filter: 'all', sort: 'modified-desc' };
 const libraryPhotoOptions = { ...defaultPhotoBrowseOptions };
-let projectPhotoSelection: (PhotoBrowseOptions & { albumId: string; selected: Set<string> }) | undefined;
+type PlacementBrowser = PhotoBrowseOptions & { albumId: string; trayScroll: number; pickerScroll: number };
+const placementBrowsers = new Map<string, PlacementBrowser>();
+let placementBrowser: PlacementBrowser;
+let placementPicker: { layerId?: string } | undefined;
 let activeLayer: string | undefined;
 let activeSlide = 0;
 let crop = false;
@@ -63,7 +66,6 @@ const cropRatios = ['1:1', '2:3', '3:4', '4:3', '4:5', '9:16', '16:9'];
 let fitEntire = false;
 let showCuts = false;
 let showPhotos = false;
-let selectionOnly = false;
 let inspectorMode: 'layers' | 'fill' | undefined;
 let previewing = false;
 let previewSlide = 0;
@@ -237,11 +239,10 @@ async function refreshMissing() {
   unavailable.forEach((id) => missing.add(id));
   if (changed) {
     if (view === 'editor') {
-      drawProjectPhotos(project()!);
+      drawPlacementResults();
       updateInspector();
       editor?.redraw();
       loadEditorImages();
-      if (modal.open && projectPhotoSelection) drawProjectPhotoResults();
     }
     else if (view === 'library') drawLibrary();
     drawHeader();
@@ -384,10 +385,10 @@ function libraryPhotos() {
   return browsePhotos(library.photos.filter((photo) => ids.has(photo.id)), defaultPhotoBrowseOptions);
 }
 
-function photoBrowseControls(prefix: string, { query, filter, sort }: PhotoBrowseOptions) {
+function photoBrowseControls(prefix: string, { query, filter, sort }: PhotoBrowseOptions, offerMissing = true) {
   return `
     <label class="photo-search"><span class="sr-only">Search photos</span><input id="${prefix}-query" type="search" placeholder="Search filenames" value="${escape(query)}"></label>
-    <label>Filter <select id="${prefix}-filter">${option('all', 'All photos', filter)}${option('favorites', 'Favorites', filter)}${option('missing', 'Missing originals', filter)}</select></label>
+    <label>Filter <select id="${prefix}-filter">${option('all', 'All photos', filter)}${option('favorites', 'Favorites', filter)}${offerMissing ? option('missing', 'Missing originals', filter) : ''}</select></label>
     <label>Sort <select id="${prefix}-sort">${option('modified-desc', 'Last modified · newest', sort)}${option('modified-asc', 'Last modified · oldest', sort)}${option('name-asc', 'Name · A–Z', sort)}${option('name-desc', 'Name · Z–A', sort)}</select></label>`;
 }
 
@@ -510,7 +511,7 @@ function drawProjects() {
     card.append(gallery({ ...item.composition, count: Math.min(4, item.composition.count) }));
     const details = document.createElement('div');
     details.className = 'card-details';
-    details.innerHTML = `<h2>${escape(item.name)}</h2><p>${item.composition.count} slides · ${item.selected.length} selected</p>
+    details.innerHTML = `<h2>${escape(item.name)}</h2><p>${item.composition.count} slides</p>
       <div class="card-actions">${button(`open:${item.id}`, 'Open', 'light')}${button(`duplicate:${item.id}`, 'Duplicate')}
       ${button(`share:${item.id}`, 'Save project file')}</div>`;
     card.append(details);
@@ -524,13 +525,12 @@ const slotCount = (template: Template) => mediaFrames({
 }).length;
 
 function drawTemplates(changing: boolean) {
-  const selected = changing ? project()!.selected.length : 0;
   const action = changing ? 'confirm-template' : 'create-from';
-  const cards = [...templates, ...library.customTemplates ?? []].sort((a, b) => Number(slotCount(b) >= selected) - Number(slotCount(a) >= selected));
+  const cards = [...templates, ...library.customTemplates ?? []];
   workspace.className = 'page';
   workspace.innerHTML = `
     <div class="page-heading">
-      <div><h1>${changing ? 'Change template' : 'Templates'}</h1><p>${changing ? `${escape(project()!.name)} · ${selected} selected` : 'Choose a template or start with a blank slide.'}</p></div>
+      <div><h1>${changing ? 'Change template' : 'Templates'}</h1><p>${changing ? escape(project()!.name) : 'Choose a template or start with a blank slide.'}</p></div>
       <div class="heading-actions">${changing ? button('view:editor', 'Back to project') : ''}${button(`${action}:blank-portrait`, 'Blank 4:5')}${button(`${action}:blank-square`, 'Blank 1:1')}</div>
     </div>
     <div class="template-grid"></div>
@@ -642,14 +642,11 @@ function drawEditor() {
       </div>
     </header>
     <div class="editor-body">
-      <aside class="editor-tray" id="editor-tray" aria-label="Project photos" hidden>
-        <div class="panel-heading"><h2>Project photos <span id="project-photo-count"></span></h2>
-          ${editorButton('close-photos', 'Close project photos', 'close', { compact: true })}</div>
-        <div class="tray-content">
-          ${button('tray-scope', selectionOnly ? 'Show all photos' : 'Show project selection')}
-          ${button('edit-project-photos', 'Edit selection')}
-          <div class="tray-photos"></div>
-        </div>
+      <aside class="editor-tray" id="editor-tray" aria-label="Photo Library" hidden>
+        <div class="panel-heading"><h2>Photo Library</h2>
+          ${editorButton('close-photos', 'Close Photo Library', 'close', { compact: true })}</div>
+        ${placementControls('tray')}
+        <div class="tray-content tray-photos"></div>
       </aside>
       <section class="editor-center" aria-label="Carousel">
         <div class="canvas-host ${showCuts ? 'show-cuts' : ''} ${fitEntire ? 'fit-entire' : ''}" id="canvas-host" tabindex="0" aria-label="Continuous canvas"></div>
@@ -673,7 +670,7 @@ function drawEditor() {
   updateHistoryButtons();
   drawHeader();
   buildEditor();
-  drawProjectPhotos(current);
+  drawPlacementResults('tray');
   loadEditorImages();
   const host = workspace.querySelector<HTMLElement>('#canvas-host')!;
   resizeObserver = new ResizeObserver(() => {
@@ -683,14 +680,59 @@ function drawEditor() {
   resizeObserver.observe(host);
 }
 
-function drawProjectPhotos(current: Project) {
-  const tray = workspace.querySelector('.tray-photos')!;
-  workspace.querySelector('#project-photo-count')!.textContent = String(current.selected.length);
-  tray.innerHTML = (selectionOnly ? photos(current.selected) : library.photos).map((photo) =>
-    `<button class="tray-photo" data-tray-photo="${escape(photo.id)}" title="${escape(photo.name)}" type="button"
-      data-action="assign-active:${escape(photo.id)}" aria-label="Place ${escape(photo.name)}" ${missing.has(photo.id) ? 'disabled' : ''}>${thumb(photo)}</button>`).join('') ||
-    '<p class="hint">Choose photos from the library to place them on the canvas.</p>';
-  mountThumbnails(tray);
+function placementControls(surface: 'tray' | 'picker') {
+  const prefix = `placement-${surface}`;
+  return `<div class="library-tools placement-tools">
+    <label>Album <select id="${prefix}-album">${option('', 'All photos', placementBrowser.albumId)}
+      ${library.albums.length ? `<optgroup label="Albums">${library.albums.map(({ id, name }) => option(id, name, placementBrowser.albumId)).join('')}</optgroup>` : ''}
+    </select></label>
+    ${photoBrowseControls(prefix, placementBrowser, false)}
+  </div>`;
+}
+
+function drawPlacementResults(surface?: 'tray' | 'picker') {
+  const state = placementBrowser;
+  const album = library.albums.find((item) => item.id === state.albumId);
+  const source = album ? photos(new Set(album.photos)) : library.photos;
+  const available = source.filter(({ id }) => !missing.has(id));
+  const shown = browsePhotos(available, state);
+  const empty = !library.photos.length ? 'Import media into the Photo Library to place it here.'
+    : !available.length ? (album ? 'No available media in this album.' : 'No available media in the Photo Library.')
+      : 'No matching photos.';
+  const tray = surface !== 'picker' && workspace.querySelector<HTMLElement>('.tray-photos');
+  if (tray) {
+    tray.innerHTML = shown.map((photo) =>
+      `<button class="tray-photo" data-tray-photo="${escape(photo.id)}" title="${escape(photo.name)}" type="button"
+        data-action="assign-active:${escape(photo.id)}" aria-label="Place ${escape(photo.name)}">${thumb(photo)}</button>`).join('') ||
+      `<p class="hint">${empty}</p>`;
+    tray.scrollTop = state.trayScroll;
+    tray.onscroll = () => { if (showPhotos) state.trayScroll = tray.scrollTop; };
+    mountThumbnails(tray);
+  }
+  const picker = surface !== 'tray' && modal.open && placementPicker && modal.querySelector<HTMLElement>('#placement-results');
+  if (picker && placementPicker) {
+    const layer = findLayer(project()!.composition, placementPicker.layerId);
+    const command = placementPicker.layerId ? 'pick' : 'insert-photo';
+    picker.innerHTML = shown.map((photo) =>
+      `<button type="button" class="picker-card" data-action="${command}:${escape(photo.id)}"
+        aria-label="Use ${escape(photo.name)}" ${layer?.kind === 'frame' ? `aria-pressed="${layer.photoId === photo.id}"` : ''}>
+        ${thumb(photo)}<span class="picker-filename" title="${escape(photo.name)}">${escape(photo.name)}</span></button>`).join('') ||
+      `<p class="picker-empty">${empty}</p>`;
+    picker.scrollTop = state.pickerScroll;
+    picker.onscroll = () => { if (modal.open) state.pickerScroll = picker.scrollTop; };
+    mountThumbnails(picker, true);
+  }
+}
+
+function changePlacementScope(input: HTMLInputElement | HTMLSelectElement) {
+  const [, surface, field] = input.id.split('-');
+  if (field === 'album') placementBrowser.albumId = input.value;
+  else if (field === 'query' || field === 'filter' || field === 'sort') placementBrowser[field] = input.value;
+  placementBrowser.trayScroll = 0;
+  placementBrowser.pickerScroll = 0;
+  const other = root.querySelector<HTMLInputElement | HTMLSelectElement>(`#placement-${surface === 'tray' ? 'picker' : 'tray'}-${field}`);
+  if (other) other.value = input.value;
+  drawPlacementResults();
 }
 
 function editorWidth(host: HTMLElement) {
@@ -732,7 +774,14 @@ function buildEditor() {
 let fillScope = 'carousel';
 
 function syncEditorPanels() {
-  workspace.querySelector<HTMLElement>('#editor-tray')!.hidden = !showPhotos;
+  const tray = workspace.querySelector<HTMLElement>('#editor-tray')!;
+  const results = tray.querySelector<HTMLElement>('.tray-photos')!;
+  if (!tray.hidden && !showPhotos) placementBrowser.trayScroll = results.scrollTop;
+  if (tray.hidden && showPhotos) {
+    tray.hidden = false;
+    results.scrollTop = placementBrowser.trayScroll;
+  }
+  tray.hidden = !showPhotos;
   workspace.querySelector<HTMLElement>('#inspector')!.hidden = !inspectorMode;
   for (const name of ['photos', 'layers', 'fill']) {
     const expanded = name === 'photos' ? showPhotos : inspectorMode === name;
@@ -900,7 +949,7 @@ function paintTextureSample() {
 }
 
 function openModal(contents: string, name: string, className = '') {
-  projectPhotoSelection = undefined;
+  placementPicker = undefined;
   disposePickerThumbnails?.();
   disposePickerThumbnails = undefined;
   modal.className = className;
@@ -968,57 +1017,12 @@ function openPicker(layerId?: string) {
   const current = project();
   const layer = current && findLayer(current.composition, layerId);
   if (!current || (layerId && layer?.kind !== 'frame')) return;
-  const selected = library.photos;
-  openModal(`${modalHeading(layer?.kind === 'frame' && layer.photoId ? 'Replace photo' : 'Add photo', 'Choose from the Photo Library.')}
-    ${selected.length ? `<div class="picker-grid">${selected.map((photo) =>
-      `<button type="button" class="picker-card" data-action="${layerId ? 'pick' : 'insert-photo'}:${escape(photo.id)}" ${missing.has(photo.id) ? 'disabled' : ''}
-        aria-label="Use ${escape(photo.name)}" ${layer?.kind === 'frame' && layer.photoId === photo.id ? 'aria-pressed="true"' : ''}>
-        ${thumb(photo)}<span class="picker-filename" title="${escape(photo.name)}">${escape(photo.name)}</span></button>`).join('')}</div>` :
-      '<p class="picker-empty">Import photos in the Library to place them here.</p>'}
-    <div class="modal-actions">${button(`edit-project-photos:${layerId ?? ''}`, 'Edit selection', selected.length ? '' : 'primary')}</div>`,
-  'Project photo picker', 'picker-dialog');
-  mountThumbnails(modal, true);
-}
-
-function editProjectPhotos(current: Project, layerId: string) {
-  const selection = { ...defaultPhotoBrowseOptions, albumId: '', selected: new Set(current.selected) };
-  openModal(`${modalHeading('Edit project selection', current.name)}
-    ${library.photos.length ? `<form data-form="project-photos" data-picker-layer="${escape(layerId)}">
-      <div class="library-tools project-photo-tools">
-        <label>Album <select id="project-photo-album">${option('', 'All photos')}
-          ${library.albums.length ? `<optgroup label="Albums">${library.albums.map(({ id, name }) => option(id, name)).join('')}</optgroup>` : ''}
-        </select></label>
-        ${photoBrowseControls('project-photo', selection)}
-      </div>
-      <div id="project-photo-results"></div>
-      <div class="modal-actions selection-actions">
-        <span id="selection-count" aria-live="polite">${selection.selected.size} selected</span>
-        ${button('select-shown-project-photos', 'Select all shown')}
-        <button type="submit" class="primary">Save selection</button></div>
-    </form>` : `<p class="picker-empty">Import photos into the library to start a selection.</p>
-      <div class="modal-actions">${button('view:library', 'Open library', 'primary')}</div>`}`, 'Edit project selection', 'picker-dialog');
-  if (!library.photos.length) return;
-  projectPhotoSelection = selection;
-  drawProjectPhotoResults();
-  modal.querySelector<HTMLInputElement>('#project-photo-query')?.focus();
-}
-
-function drawProjectPhotoResults() {
-  const selection = projectPhotoSelection!;
-  const album = library.albums.find((item) => item.id === selection.albumId);
-  const shown = browsePhotos(album ? photos(new Set(album.photos)) : library.photos, selection);
-  const results = modal.querySelector('#project-photo-results')!;
-  results.innerHTML = shown.length ? `<div class="picker-grid">${shown.map((photo) => `<label class="picker-card">
-    <input type="checkbox" name="photo" value="${escape(photo.id)}" ${selection.selected.has(photo.id) ? 'checked' : ''}>
-    ${thumb(photo)}<span class="picker-filename" title="${escape(photo.name)}">${escape(photo.name)}</span>
-  </label>`).join('')}</div>` :
-    `<p class="picker-empty">${album && !album.photos.length ? 'No photos in this album.' : 'No matching photos.'}</p>`;
-  modal.querySelector<HTMLButtonElement>('[data-action="select-shown-project-photos"]')!.disabled = !shown.length;
-  mountThumbnails(results, true);
-}
-
-function updateProjectPhotoCount() {
-  modal.querySelector('#selection-count')!.textContent = `${projectPhotoSelection!.selected.size} selected`;
+  const title = layer?.kind === 'frame' && layer.photoId ? 'Replace media' : 'Choose media';
+  openModal(`${modalHeading(title)}
+    ${placementControls('picker')}
+    <div class="picker-grid" id="placement-results"></div>`, 'Photo Library picker', 'picker-dialog');
+  placementPicker = { layerId };
+  drawPlacementResults('picker');
 }
 
 let pendingFormat: Pick<Composition, 'ratio' | 'customRatio' | 'pageHeight'> | undefined;
@@ -1081,7 +1085,10 @@ function placePhoto(id: string, layer = selectedLayer()) {
   loadEditorImages();
   drawHeader();
   persist(true);
-  if (modal.open) modal.close();
+  if (modal.open) {
+    if (placementPicker) placementBrowser.pickerScroll = modal.querySelector('#placement-results')!.scrollTop;
+    modal.close();
+  }
 }
 
 async function importPaths(paths: string[]) {
@@ -1114,6 +1121,7 @@ async function importPaths(paths: string[]) {
     clearTimeout(renderLibraryTimer);
     renderLibraryTimer = undefined;
     if (view === 'library') drawLibrary();
+    if (view === 'editor') drawPlacementResults();
     if (added) persist();
     announce(added ? `Imported ${added} ${added === 1 ? 'photo' : 'photos'}.` : 'No new JPEG or PNG files found.');
     void refreshMissing().catch(report);
@@ -1195,13 +1203,14 @@ const catalog = () => [...templates, ...library.customTemplates ?? [], blank(fal
 
 function activate(item: Project, destination: View, keepPanels = false) {
   if (!keepPanels) {
-    selectionOnly = false;
     fitEntire = false;
     showCuts = false;
     showPhotos = false;
     inspectorMode = undefined;
   }
   library.active = item.id;
+  placementBrowser = placementBrowsers.get(item.id) ?? { ...defaultPhotoBrowseOptions, albumId: '', trayScroll: 0, pickerScroll: 0 };
+  placementBrowsers.set(item.id, placementBrowser);
   item.updated = Date.now();
   activeSlide = Math.min(item.composition.count - 1, Math.max(0, item.editorSlide ?? 0));
   activeLayer = keepPanels ? undefined : item.editorLayer;
@@ -1337,22 +1346,6 @@ async function act(action: string) {
       drawLibrary();
       if (modal.classList.contains('photo-dialog') && modal.open) drawPhotoPreview();
       break;
-    case 'edit-project-photos':
-      if (view === 'editor' && current) editProjectPhotos(current, arg);
-      break;
-    case 'select-shown-project-photos':
-      if (!projectPhotoSelection) break;
-      for (const input of modal.querySelectorAll<HTMLInputElement>('#project-photo-results input[name="photo"]')) {
-        input.checked = true;
-        projectPhotoSelection.selected.add(input.value);
-      }
-      updateProjectPhotoCount();
-      break;
-    case 'tray-scope':
-      selectionOnly = !selectionOnly;
-      workspace.querySelector('[data-action="tray-scope"]')!.textContent = selectionOnly ? 'Show all photos' : 'Show project selection';
-      if (current) drawProjectPhotos(current);
-      break;
     case 'panel':
       if (arg === 'photos') showPhotos = !showPhotos;
       if (arg === 'layers' || arg === 'fill') inspectorMode = inspectorMode === arg ? undefined : arg;
@@ -1472,8 +1465,12 @@ async function act(action: string) {
       }
       break;
     case 'pick-active': if (layer) openPicker(layer.id); break;
-    case 'assign-active':
-    case 'pick': placePhoto(arg); break;
+    case 'assign-active': placePhoto(arg); break;
+    case 'pick': {
+      const target = current && placementPicker?.layerId && findLayer(current.composition, placementPicker.layerId);
+      if (target) placePhoto(arg, target);
+      break;
+    }
     case 'save-template':
       if (current) askName('Save template', 'save-template', current.name);
       break;
@@ -1625,18 +1622,6 @@ root.addEventListener('submit', (event) => {
     library.projects.push(item);
     activate(item, 'editor');
 
-  } else if (form.dataset.form === 'project-photos' && view === 'editor' && projectPhotoSelection) {
-    const current = project()!;
-    const added = new Set(projectPhotoSelection.selected);
-    const retained = current.selected.filter((id) => added.delete(id));
-    selectionOnly = true;
-    workspace.querySelector('[data-action="tray-scope"]')!.textContent = 'Show all photos';
-    current.selected = [...retained, ...browsePhotos(photos(added), defaultPhotoBrowseOptions).map((photo) => photo.id)];
-    persist(true);
-    drawProjectPhotos(current);
-    const layerId = form.dataset.pickerLayer;
-    if (layerId) openPicker(layerId);
-    else modal.close();
   } else if (form.dataset.form === 'album' && name) {
     const id = crypto.randomUUID();
     library.albums.push({ id, name, photos: [] });
@@ -1661,9 +1646,8 @@ root.addEventListener('input', (event) => {
     libraryPhotoOptions.query = value;
     workspace.querySelector('.library-scroll')!.scrollTop = 0;
     drawLibraryResults();
-  } else if (input.id === 'project-photo-query' && projectPhotoSelection) {
-    projectPhotoSelection.query = value;
-    drawProjectPhotoResults();
+  } else if (input.id.startsWith('placement-') && input.type === 'search') {
+    changePlacementScope(input);
   } else if (input.id === 'thumbnail-size') {
     library.zoom = Number(value);
     workspace.querySelector<HTMLElement>('.photo-grid')?.style.setProperty('--thumb-size', `${value}px`);
@@ -1709,17 +1693,8 @@ root.addEventListener('change', (event) => {
     drawLibraryResults();
     return;
   }
-  if (projectPhotoSelection && input.closest('[data-form="project-photos"]')) {
-    if (input.name === 'photo') {
-      if (input.checked) projectPhotoSelection.selected.add(value);
-      else projectPhotoSelection.selected.delete(value);
-      updateProjectPhotoCount();
-    } else if (input.id === 'project-photo-album' || input.id === 'project-photo-filter' || input.id === 'project-photo-sort') {
-      if (input.id === 'project-photo-album') projectPhotoSelection.albumId = value;
-      else if (input.id === 'project-photo-filter') projectPhotoSelection.filter = value;
-      else projectPhotoSelection.sort = value;
-      drawProjectPhotoResults();
-    }
+  if (input.id.startsWith('placement-')) {
+    if (input.tagName === 'SELECT') changePlacementScope(input);
     return;
   }
   if (input.closest('form') || input.id === 'photo-query') return;
@@ -1943,7 +1918,7 @@ modal.addEventListener('close', () => {
   if (modal.open) return;
   if (libraryVideo) disposeVideo(libraryVideo);
   libraryVideo = undefined;
-  projectPhotoSelection = undefined;
+  placementPicker = undefined;
   pendingFormat = undefined;
   disposePickerThumbnails?.();
   swiping?.dispose();
