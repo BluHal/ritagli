@@ -162,6 +162,88 @@ test('import, select, crop, reopen, swipe and export Portrait', async ({ page })
   expect(await page.evaluate(() => window.testDesktop.confirmations)).toBe(1);
 });
 
+test('Preview swipes across a cut and returns to the same edit', async ({ page }) => {
+  await page.setViewportSize({ width: 760, height: 600 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await mockDesktop(page, false);
+  await page.evaluate(() => {
+    localStorage.setItem('synthetic-library', JSON.stringify({
+      version: 1, photos: [], albums: [], favorites: [], zoom: 170,
+      projects: [{
+        id: 'seam-preview', name: 'Seam study', selected: [], editorSlide: 2, editorLayer: 'seam',
+        updated: Date.now(),
+        composition: {
+          template: 'blank-portrait', ratio: '4:5', count: 6, background: { color: '#efebe1' }, slides: {},
+          layers: [{
+            id: 'seam', kind: 'frame', x: 1020, y: 100, w: 120, h: 200,
+            fill: { color: '#348dad' }, crop: { x: 0.5, y: 0.5, zoom: 1 },
+          }],
+        },
+      }],
+    }));
+  });
+  await page.reload();
+  await page.getByRole('button', { name: 'Seam study', exact: true }).click();
+  await page.getByRole('button', { name: 'Layers', exact: true }).click();
+  const selected = page.getByRole('group', { name: 'Select layer' }).getByRole('button', { name: /^Frame 1/ });
+  await expect(selected).toHaveAttribute('aria-pressed', 'true');
+  const editor = page.getByLabel('Continuous canvas');
+  const offset = await editor.evaluate(async (element) => {
+    const width = element.querySelector('canvas').getBoundingClientRect().width;
+    element.scrollLeft = width * 2.25;
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return element.scrollLeft;
+  });
+
+  const openPreview = page.getByRole('button', { name: 'Preview', exact: true });
+  await openPreview.click();
+  const dialog = page.getByRole('dialog', { name: 'Carousel preview' });
+  const swipe = dialog.getByLabel('Swipe through slides');
+  const counter = dialog.getByText('3 / 6', { exact: true });
+  await expect(counter).toBeVisible();
+  await expect(swipe).toBeFocused();
+  await expect(dialog.getByRole('group', { name: 'Editing tools' })).toHaveCount(0);
+  const viewport = await swipe.boundingBox();
+  const slides = swipe.locator('canvas');
+  const resting = await slides.nth(2).boundingBox();
+  expect(Math.abs(resting.x - viewport.x)).toBeLessThan(2);
+  expect(Math.abs(resting.width - viewport.width)).toBeLessThan(2);
+
+  const centerX = viewport.x + viewport.width / 2;
+  const centerY = viewport.y + viewport.height / 2;
+  await page.mouse.move(centerX, centerY);
+  await page.mouse.down();
+  await page.mouse.move(centerX - viewport.width / 3, centerY, { steps: 5 });
+  const previous = await slides.nth(2).boundingBox();
+  const neighbor = await slides.nth(3).boundingBox();
+  expect(neighbor.x).toBeGreaterThan(viewport.x);
+  expect(neighbor.x).toBeLessThan(viewport.x + viewport.width);
+  expect(Math.abs(previous.x + previous.width - neighbor.x)).toBeLessThan(2);
+  const seam = (canvas, right) => canvas.evaluate((element, rightEdge) => {
+    const context = element.getContext('2d');
+    const y = Math.round(element.height * 0.4);
+    return [...context.getImageData(rightEdge ? element.width - 2 : 1, y, 1, 1).data];
+  }, right);
+  await expect.poll(() => seam(slides.nth(2), true)).toEqual([52, 141, 173, 255]);
+  await expect.poll(() => seam(slides.nth(3), false)).toEqual([52, 141, 173, 255]);
+  await page.mouse.up();
+  await expect(dialog.getByText('4 / 6', { exact: true })).toBeVisible();
+
+  await page.keyboard.press('ArrowRight');
+  await expect(dialog.getByText('5 / 6', { exact: true })).toBeVisible();
+  await page.mouse.wheel(-60, 0);
+  await expect(dialog.getByText('4 / 6', { exact: true })).toBeVisible();
+  await page.keyboard.press('Delete');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(openPreview).toBeFocused();
+  await expect(selected).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByLabel('X', { exact: true })).toHaveValue('1020');
+  expect(await editor.evaluate(element => element.scrollLeft)).toBe(offset);
+  await openPreview.press('Enter');
+  await expect(counter).toBeVisible();
+});
+
 test('fill all 20 Monthly slots, preserve a seam, relink, restore and export square slides', async ({ page }) => {
   test.setTimeout(60_000);
   await mockDesktop(page);
