@@ -7,10 +7,7 @@ mod jpeg_thumbnail;
 use files::{Photo, RelinkResult};
 use serde_json::Value;
 use std::{path::PathBuf, sync::Mutex};
-use tauri::{
-    ipc::{Channel, Response},
-    AppHandle, Manager, State,
-};
+use tauri::{ipc::Response, AppHandle, Manager, State};
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -49,18 +46,8 @@ async fn save_library(app: AppHandle, library: Value) -> Result<()> {
 }
 
 #[tauri::command]
-async fn import_photos(paths: Vec<PathBuf>, batches: Channel<Vec<Photo>>) -> Result<Vec<Photo>> {
-    background(move || {
-        let mut photos = Vec::new();
-        files::scan_batches(&paths, |batch| {
-            photos.extend_from_slice(&batch);
-            // Channel delivery gives the UI early batches. Completion returns the full scan.
-            let _ = batches.send(batch);
-            Ok(())
-        })?;
-        Ok(photos)
-    })
-    .await
+async fn scan_import_candidates(paths: Vec<PathBuf>) -> Result<Vec<Photo>> {
+    background(move || Ok(files::scan_import_candidates(&paths))).await
 }
 
 #[tauri::command]
@@ -109,7 +96,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             load_library,
             save_library,
-            import_photos,
+            scan_import_candidates,
             missing_photos,
             relink_photos,
             photo_image,

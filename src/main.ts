@@ -68,7 +68,13 @@ let inspectorMode: 'layers' | 'fill' | undefined;
 let previewing = false;
 let previewSlide = 0;
 let ready = false;
-let loading = false;
+type ImportReview = {
+  candidates: Photo[];
+  selected: Set<Photo>;
+  onClose?: () => void;
+  opener?: HTMLElement;
+};
+let importReview: ImportReview | undefined;
 let exporting = false;
 let dirty = false;
 let saving: Promise<void> | undefined;
@@ -114,7 +120,6 @@ let swiping: ReturnType<typeof studio> | undefined;
 let disposeThumbnails: (() => void) | undefined;
 let disposePickerThumbnails: (() => void) | undefined;
 let resizeObserver: ResizeObserver | undefined;
-let renderLibraryTimer: ReturnType<typeof setTimeout> | undefined;
 let missingRevision = 0;
 
 const project = () => library.projects.find((item) => item.id === library.active);
@@ -314,7 +319,7 @@ function show(viewName: View) {
   if (view === 'editor') drawEditor();
 }
 
-function mountThumbnails(container: Element, inModal = false) {
+function mountThumbnails(container: Element, inModal = false, resolvePhoto = (key: string) => photoIndex.get(key)) {
   const visible = new Map<Element, AbortController>();
   const observer = new IntersectionObserver((entries) => {
     for (const entry of entries) {
@@ -326,8 +331,8 @@ function mountThumbnails(container: Element, inModal = false) {
         continue;
       }
       if (visible.has(element) || element.firstElementChild) continue;
-      const photo = photoIndex.get(element.dataset.thumbnail ?? '');
-      if (!photo || missing.has(photo.id)) continue;
+      const photo = resolvePhoto(element.dataset.thumbnail ?? '');
+      if (!photo || element.classList.contains('unavailable')) continue;
       const controller = new AbortController();
       visible.set(element, controller);
       void photoImage(photo, 320, controller.signal).then((image) => {
@@ -415,8 +420,8 @@ function drawLibrary() {
       <div class="page-heading">
         <div><h1>${escape(title)}</h1><p id="photo-count" aria-live="polite"></p></div>
         <div class="heading-actions">
-          ${button('import-folder', 'Import folder', '', loading)}
-          ${button('import-photos', 'Import photos', 'light', loading)}
+          ${button('import-folder', 'Import folder')}
+          ${button('import-photos', 'Import photos', 'light')}
         </div>
       </div>
       <div class="library-tools">
@@ -456,8 +461,8 @@ function drawLibraryResults() {
       `<div class="empty-state"><h2>No matching photos</h2>${button('reset-photo-filters', 'Clear filters')}</div>` :
       `<div class="empty-state"><div class="empty-mark" aria-hidden="true"><i></i><i></i><i></i></div>
           <h2>${filter === 'all' ? 'Bring in a shoot' : `No photos in ${escape(title.toLowerCase())}`}</h2>
-          ${filter === 'all' ? '<p>Drop JPEGs, PNGs or folders here.</p>' : ''}
-          ${filter === 'all' ? button('import-folder', 'Choose a folder', 'primary', loading) : album ? button('album-photos', 'Add photos', 'light') : ''}
+          ${filter === 'all' ? '<p>Drop JPEGs, PNGs, MP4 clips or folders here.</p>' : ''}
+          ${filter === 'all' ? button('import-folder', 'Choose a folder', 'primary') : album ? button('album-photos', 'Add photos', 'light') : ''}
         </div>`;
   mountThumbnails(results);
 }
@@ -910,9 +915,9 @@ function openModal(contents: string, name: string, className = '') {
   else modal.querySelector<HTMLButtonElement>('button')?.focus();
 }
 
-function modalHeading(title: string, subtitle = '') {
+function modalHeading(title: string, subtitle = '', closeButton = true) {
   return `<div class="modal-heading"><div><h2>${escape(title)}</h2>${subtitle ? `<p>${escape(subtitle)}</p>` : ''}</div>
-    ${button('close', 'Close')}</div>`;
+    ${closeButton ? button('close', 'Close') : ''}</div>`;
 }
 
 function askName(title: string, action: string, value: string) {
@@ -1084,40 +1089,100 @@ function placePhoto(id: string, layer = selectedLayer()) {
   if (modal.open) modal.close();
 }
 
-async function importPaths(paths: string[]) {
-  if (!paths.length || loading || !ready) return;
-  loading = true;
-  let added = 0;
-  const known = new Set(library.photos.map((photo) => photo.path));
-  announce('Importing photos…');
-  if (view === 'library') drawLibrary();
-  try {
-    await files.import(paths, (batch) => {
-      const previous = added;
-      for (const photo of batch) {
-        if (known.has(photo.path)) continue;
-        const entry = photoIndex.has(photo.id) ? { ...photo, id: crypto.randomUUID() } : photo;
-        known.add(entry.path);
-        photoIndex.set(entry.id, entry);
-        library.photos.push(entry);
-        added++;
-      }
-      if (added > previous && view === 'library' && !renderLibraryTimer) {
-        renderLibraryTimer = setTimeout(() => {
-          renderLibraryTimer = undefined;
-          if (view === 'library') drawLibrary();
-        }, 90);
-      }
-    });
-  } finally {
-    loading = false;
-    clearTimeout(renderLibraryTimer);
-    renderLibraryTimer = undefined;
-    if (view === 'library') drawLibrary();
-    if (added) persist();
-    announce(added ? `Imported ${added} ${added === 1 ? 'photo' : 'photos'}.` : 'No new JPEG or PNG files found.');
-    void refreshMissing().catch(report);
+function drawImportReview(review: ImportReview) {
+  const registered = new Set(library.photos.map((photo) => photo.path));
+  const count = review.candidates.length;
+  openModal(`${modalHeading('Review import', count ? `${count.toLocaleString()} supported ${count === 1 ? 'file' : 'files'} found. Originals stay in place.` : '', false)}
+    ${count ? `<div class="picker-grid import-candidates">${review.candidates.map((photo, index) => `<label class="picker-card">
+      <input type="checkbox" data-import-candidate="${index}" aria-label="${escape(photo.name)}">
+      <span class="thumbnail" data-thumbnail="${index}" aria-hidden="true"></span>
+      <span class="picker-filename" title="${escape(photo.path)}">${escape(photo.name)}</span>
+      ${isClip(photo) || registered.has(photo.path) ? `<span class="import-candidate-detail">${[isClip(photo) && 'Video', registered.has(photo.path) && 'Already in Library'].filter(Boolean).join(' · ')}</span>` : ''}
+    </label>`).join('')}</div>` : '<p class="picker-empty">No supported JPEG, PNG or H.264 MP4 files found.</p>'}
+    <div class="modal-actions selection-actions">
+      ${count ? '<span id="import-count" aria-live="polite">0 selected</span>' : ''}
+      ${button('close', 'Cancel')}
+      ${count ? button('register-import:selected', 'Import selected', '', true) + button('register-import:all', 'Import all', 'primary') : ''}
+    </div>`, 'Review import', 'picker-dialog import-review');
+  if (count) {
+    mountThumbnails(modal, true, (key) => review.candidates[Number(key)]);
+    modal.querySelector<HTMLInputElement>('[data-import-candidate]')?.focus();
   }
+}
+
+function updateImportSelection(input: HTMLInputElement) {
+  const review = importReview;
+  const candidate = review?.candidates[Number(input.dataset.importCandidate)];
+  if (!review || !candidate) return;
+  if (input.checked) review.selected.add(candidate);
+  else review.selected.delete(candidate);
+  const count = review.selected.size;
+  modal.querySelector('#import-count')!.textContent = `${count.toLocaleString()} selected`;
+  const selected = modal.querySelector<HTMLButtonElement>('[data-action="register-import:selected"]')!;
+  const all = modal.querySelector<HTMLButtonElement>('[data-action="register-import:all"]')!;
+  selected.disabled = !count;
+  selected.classList.toggle('primary', !!count);
+  all.classList.toggle('primary', !count);
+}
+
+async function importPaths(paths: string[], onClose?: () => void) {
+  if (!paths.length || importReview || !ready) return;
+  const opener = document.activeElement;
+  const review: ImportReview = { candidates: [], selected: new Set(), onClose, opener: opener instanceof HTMLElement ? opener : undefined };
+  importReview = review;
+  openModal(`${modalHeading('Review import', '', false)}<p role="status">Finding supported files…</p>
+    <div class="modal-actions">${button('close', 'Cancel')}</div>`, 'Review import', 'picker-dialog import-review');
+  try {
+    const candidates = await files.scanImportCandidates(paths);
+    if (importReview !== review || !modal.open) return;
+    review.candidates = candidates.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }) || a.path.localeCompare(b.path));
+    drawImportReview(review);
+  } catch (error) {
+    if (importReview !== review || !modal.open) return;
+    openModal(`${modalHeading('Review import', '', false)}<p role="alert">Could not review the source. ${escape(errorText(error))}</p>
+      <div class="modal-actions">${button('close', 'Cancel')}</div>`, 'Review import', 'picker-dialog import-review');
+  }
+}
+
+function registerImport(candidates: Photo[]) {
+  const known = new Map(library.photos.map((photo) => [photo.path, photo]));
+  let added = 0;
+  const entries = candidates.map((candidate) => {
+    const existing = known.get(candidate.path);
+    if (existing) return existing;
+    const entry = photoIndex.has(candidate.id) ? { ...candidate, id: crypto.randomUUID() } : candidate;
+    photoIndex.set(entry.id, entry);
+    library.photos.push(entry);
+    known.set(entry.path, entry);
+    added++;
+    return entry;
+  });
+  return { entries, added };
+}
+
+function finishImport(scope: string) {
+  const review = importReview;
+  if (!review) return;
+  const candidates = scope === 'all' ? review.candidates : review.candidates.filter((photo) => review.selected.has(photo));
+  if (!candidates.length) return;
+  const { entries, added } = registerImport(candidates);
+  if (added) persist();
+  modal.close();
+  if (!review.onClose) {
+    if (view === 'editor') drawProjectPhotos(project()!);
+    else {
+      filter = 'all';
+      libraryPhotoOptions.query = '';
+      libraryPhotoOptions.filter = 'all';
+      if (view === 'library') drawLibrary();
+      else show('library');
+    }
+  }
+  const reused = entries.length - added;
+  announce(added
+    ? `Imported ${added} ${added === 1 ? 'photo' : 'photos'}.${reused ? ` ${reused} already in the Library.` : ''}`
+    : `${reused === 1 ? 'This original is' : 'These originals are'} already in the Library.`);
+  void refreshMissing().catch(report);
 }
 
 async function relink() {
@@ -1319,6 +1384,7 @@ async function act(action: string) {
       await importPaths(Array.isArray(paths) ? paths : paths ? [paths] : []);
       break;
     }
+    case 'register-import': finishImport(arg); break;
     case 'import-folder': {
       const path = await files.pickFolder();
       if (typeof path === 'string') await importPaths([path]);
@@ -1585,6 +1651,7 @@ root.addEventListener('click', (event) => {
   if (menu && (target || !menu.contains(event.target as Node))) menu.open = false;
   if (target?.dataset.action) {
     const action = target.dataset.action;
+    if (action === 'import-photos' || action === 'import-folder') target.focus();
     void act(action).then(() => {
       if (!target.isConnected && !modal.open && action.startsWith('favorite:')) {
         workspace.querySelector<HTMLButtonElement>(`button[data-action="${CSS.escape(action)}"]`)?.focus({ preventScroll: true });
@@ -1698,6 +1765,11 @@ root.addEventListener('input', (event) => {
 });
 
 root.addEventListener('change', (event) => {
+  const target = event.target;
+  if (target instanceof HTMLInputElement && target.dataset.importCandidate !== undefined) {
+    updateImportSelection(target);
+    return;
+  }
   const input = event.target as HTMLInputElement;
   const value = input.value;
   const current = project();
@@ -1941,6 +2013,8 @@ document.addEventListener('keydown', (event) => {
 
 modal.addEventListener('close', () => {
   if (modal.open) return;
+  const review = importReview;
+  importReview = undefined;
   if (libraryVideo) disposeVideo(libraryVideo);
   libraryVideo = undefined;
   projectPhotoSelection = undefined;
@@ -1950,6 +2024,14 @@ modal.addEventListener('close', () => {
   swiping = undefined;
   if (previewing) editor?.go(activeSlide, false);
   previewing = false;
+  if (review?.onClose) review.onClose();
+  else if (review?.opener) {
+    const action = review.opener.dataset.action;
+    const opener = review.opener.isConnected
+      ? review.opener
+      : action && workspace.querySelector<HTMLElement>(`[data-action="${CSS.escape(action)}"]`);
+    if (opener) opener.focus({ preventScroll: true });
+  }
 });
 
 async function start() {
