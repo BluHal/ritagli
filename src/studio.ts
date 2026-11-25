@@ -1,4 +1,5 @@
-import { defaultCrop, editGeometry, layerWidth, rotatePoint, slideHeight, slideWidth } from './project';
+import { gridGeometry } from './grid';
+import { defaultCrop, editGeometry, findLayer, gridFrames, layerWidth, rotatePoint, slideHeight, slideWidth } from './project';
 import type { Composition, Fill, Layer } from './project';
 import { cropHandles, mediaCrop, renderSlide } from './render';
 
@@ -96,12 +97,14 @@ export function studio(host: HTMLElement, actions: StudioActions, preview = fals
     return bounds ? { x: (clientX - bounds.left) / scale, y: (clientY - bounds.top) / scale } : { x: -1, y: -1 };
   }
 
-  function hit(clientX: number, clientY: number) {
+  function hit(clientX: number, clientY: number, cells = true): Layer | undefined {
     const { x, y } = point(clientX, clientY);
-    return composition.layers.findLast(layer => {
+    const layer = composition.layers.findLast(layer => {
       const local = rotatePoint(layer, x, y, -(layer.rotation ?? 0));
       return local.x >= layer.x && local.y >= layer.y && local.x <= layer.x + layerWidth(layer) && local.y <= layer.y + layer.h;
     });
+    if (layer?.kind !== 'grid' || !cells) return layer;
+    return gridFrames(layer).find(cell => x >= cell.x && y >= cell.y && x <= cell.x + cell.w && y <= cell.y + cell.h) ?? layer;
   }
 
   function go(index: number, smooth = true) {
@@ -137,10 +140,19 @@ export function studio(host: HTMLElement, actions: StudioActions, preview = fals
     if (down.button !== 0 || !(down.target instanceof HTMLCanvasElement)) return;
     down.preventDefault();
     const start = point(down.clientX, down.clientY);
-    const selected = composition.layers.find(layer => layer.id === actions.active);
+    const selected = findLayer(composition, actions.active);
     const handle = actions.crop && selected?.kind === 'frame' && cropHandles({ ...selected, w: layerWidth(selected) })
       .find(handle => Math.hypot(start.x - handle.x, start.y - handle.y) <= 11);
-    const layer = preview ? undefined : handle ? selected : hit(down.clientX, down.clientY);
+    const grid = selected?.kind === 'grid' ? selected : undefined;
+    const divider = grid && gridGeometry(grid.layout, grid.dividers).dividers.find(divider => {
+      const x = grid.x + divider.x * grid.w / 100;
+      const y = grid.y + divider.y * grid.h / 100;
+      return divider.axis === 'x'
+        ? Math.abs(start.x - x) < 7 && start.y >= y && start.y <= y + divider.height * grid.h / 100
+        : Math.abs(start.y - y) < 7 && start.x >= x && start.x <= x + divider.width * grid.w / 100;
+    });
+    const gridHandle = grid && Math.abs(start.x - grid.x - grid.w) <= 12 && Math.abs(start.y - grid.y - grid.h) <= 12;
+    const layer = preview ? undefined : handle || divider || gridHandle ? selected : hit(down.clientX, down.clientY, !down.shiftKey);
     const wasSelected = layer?.id === actions.active;
     const left = host.scrollLeft;
     const old = layer ? structuredClone(layer) : undefined;
@@ -162,6 +174,13 @@ export function studio(host: HTMLElement, actions: StudioActions, preview = fals
         return;
       }
       if (!layer || !old) return;
+      if (divider && grid) {
+        const step = divider.axis === 'x' ? dx * 100 / grid.w : dy * 100 / grid.h;
+        grid.dividers[divider.id] = Math.max(divider.min, Math.min(divider.max, divider.value + step / divider.length));
+        redraw();
+        return;
+      }
+      if (layer.kind === 'frame' && !composition.layers.includes(layer) && !actions.crop && !actions.reframe) return;
       actions.active = layer.id;
       if (wasSelected && (actions.crop || actions.reframe) && layer.kind === 'frame' && old.kind === 'frame' && layer.photoId) {
         const image = images.get(layer.photoId);

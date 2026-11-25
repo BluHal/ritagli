@@ -1,4 +1,4 @@
-import { layerWidth, rotatePoint, slideHeight, slideSize, slideWidth } from './project';
+import { layerWidth, rotatePoint, slideHeight, slideSize, slideWidth, visibleLayers } from './project';
 import type { Composition, Fill, Frame, Rect, Texture } from './project';
 
 export function coverCrop(frame: Frame, width: number, height: number) {
@@ -131,7 +131,7 @@ export function renderSlide(
   if (fill) drawFill(ctx, fill, slideBox);
 
   const galleryColors = ['#84939c', '#ac8776', '#7c8b80', '#b6a491', '#646f7b', '#a9afb2'];
-  for (const [index, layer] of composition.layers.entries()) {
+  for (const [index, layer] of visibleLayers(composition).entries()) {
     const rotation = layer.rotation ?? 0;
     const corners = [[layer.x, layer.y], [layer.x + layerWidth(layer), layer.y], [layer.x, layer.y + layer.h], [layer.x + layerWidth(layer), layer.y + layer.h]];
     const edges = corners.map(([x, y]) => rotatePoint(layer, x, y, rotation).x);
@@ -276,6 +276,14 @@ export function renderSlide(
       } else ctx.fillRect(x + layerWidth(layer) - 10, y + h - 10, 10, 10);
     }
     ctx.restore();
+  }
+  const grid = composition.layers.find(layer => layer.id === guides?.active && layer.kind === 'grid');
+  if (grid?.kind === 'grid') {
+    ctx.strokeStyle = '#645299';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(grid.x, grid.y, grid.w, grid.h);
+    ctx.fillStyle = '#645299';
+    ctx.fillRect(grid.x + grid.w - 10, grid.y + grid.h - 10, 10, 10);
   }
 }
 

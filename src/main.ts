@@ -1,7 +1,8 @@
+import { presets as gridPresets } from './grid';
 import './style.css';
 import { example, featuredTemplates, loadShowcase } from './showcase';
 import {
-  applyTemplate, assignPhoto, defaultCrop, editGeometry, emptyLibrary, exportIssues, importTransfer, layerWidth, makeTransfer, newProject,
+  applyTemplate, assignPhoto, defaultCrop, editGeometry, emptyLibrary, exportIssues, findLayer, gridFrames, mediaFrames, importTransfer, layerWidth, makeTransfer, newProject,
   palette, restoreComposition, setSlideCount, slideWidth, stickerStyles, templates, textureNames,
 } from './project';
 import type { Fill, Photo, Project, Template } from './project';
@@ -81,7 +82,7 @@ let renderLibraryTimer: ReturnType<typeof setTimeout> | undefined;
 let missingRevision = 0;
 
 const project = () => library.projects.find((item) => item.id === library.active);
-const selectedLayer = () => project()?.composition.layers.find((layer) => layer.id === activeLayer);
+const selectedLayer = () => project() && findLayer(project()!.composition, activeLayer);
 const photos = (ids: Iterable<string>) => Array.from(ids, (id) => photoIndex.get(id)).filter((photo): photo is Photo => Boolean(photo));
 
 root.innerHTML = `
@@ -218,13 +219,13 @@ function report(error: unknown) {
 function loadEditorImages() {
   const current = project();
   if (!current) return;
-  const used = new Set(current.composition.layers.flatMap((layer) => layer.kind === 'frame' && layer.photoId ? [layer.photoId] : []));
+  const used = new Set(mediaFrames(current.composition).flatMap((layer) => layer.photoId ? [layer.photoId] : []));
   for (const id of images.keys()) if (!used.has(id)) images.delete(id);
   for (const photo of photos(used)) {
     if (missing.has(photo.id) || images.has(photo.id) || pendingImages.get(photo.id) === photo.path) continue;
     pendingImages.set(photo.id, photo.path);
     void photoImage(photo, 1250).then((image) => {
-      const stillUsed = project()?.composition.layers.some((layer) => layer.kind === 'frame' && layer.photoId === photo.id);
+      const stillUsed = project() && mediaFrames(project()!.composition).some(layer => layer.photoId === photo.id);
       if (stillUsed && !missing.has(photo.id) && photoIndex.get(photo.id)?.path === photo.path) {
         images.set(photo.id, image);
         editor?.redraw();
@@ -704,6 +705,7 @@ function updateInspector() {
         return `<button class="crop-preset" data-action="crop-ratio:${width / height}" aria-pressed="${selected.crop.ratio === width / height}"><span aria-hidden="true" style="aspect-ratio:${width}/${height}"></span>${label}</button>`;
       }) : reframe ? [button('finish-reframe', 'Done reframing')] : [])] : []),
     ...(selected.kind === 'text' ? [button('edit-text', 'Edit text'), button('text-style:handwritten', 'Handwritten'), button('text-style:sans', 'Label'), button('text-style:serif', 'Title')] : []),
+    ...(selected.kind === 'grid' ? [button('grid', 'Grid layout')] : []),
     ...(selected.kind === 'paper-tape' ? [button('rotate-sticker', 'Rotate sticker')] : []),
     button('duplicate-layer', 'Duplicate layer'), button('remove-layer', 'Delete layer'), button('deselect', 'Done'),
   ].join('') : [
@@ -727,7 +729,7 @@ function updateInspector() {
     ${inspectorMode === 'layers' ? `<section>
       <div class="layer-list" role="group" aria-label="Select layer">${current.composition.layers.map((item, index) => {
         const photo = item.kind === 'frame' && item.photoId ? photoIndex.get(item.photoId) : undefined;
-        const title = item.kind === 'text' ? item.text.split('\n')[0] || 'Caption' : item.kind === 'paper-tape' ? stickerStyles[item.style ?? 'tape'] : photo?.name ?? `Frame ${index + 1}`;
+        const title = item.kind === 'text' ? item.text.split('\n')[0] || 'Caption' : item.kind === 'grid' ? 'Grid' : item.kind === 'paper-tape' ? stickerStyles[item.style ?? 'tape'] : photo?.name ?? `Frame ${index + 1}`;
         const slide = layerStartSlide(item.x, current.composition.count) + 1;
         return `<button type="button" class="layer-item" data-layer-id="${escape(item.id)}" data-action="select-layer:${escape(item.id)}" aria-pressed="${activeLayer === item.id}" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown Delete"
           title="${escape(title)}"><span class="layer-sample" aria-hidden="true">
@@ -748,6 +750,9 @@ function updateInspector() {
         ${crop ? '<p class="hint">Drag the photo inside its frame.</p>' : ''}` : ''}
       <label class="field-row">Border <input id="border-color" type="color" value="${escape(layer.border ?? '#f9f4e8')}"></label>
       <label class="field-row">Border width <input id="border-width" type="range" min="0" max="25" value="${layer.borderWidth ?? 0}"></label>
+    </section>` : layer?.kind === 'grid' ? `<section><h2>Grid</h2>
+      <label>Layout <select id="grid-layout">${gridPresets.map(([id, name]) => option(id, name, layer.layout)).join('')}</select></label>
+      <label>Gap <input id="grid-gap" type="range" min="0" max="40" value="${layer.gap}"></label>
     </section>` : layer?.kind === 'text' ? `<section><h2>Caption</h2>
       <textarea id="caption" aria-label="Caption text" rows="3">${escape(layer.text)}</textarea>
       <label class="field-row">Text color <input id="text-color" type="color" value="${escape(layer.color)}"></label>
@@ -898,7 +903,7 @@ function drawPhotoPreview() {
 
 function openPicker(layerId?: string) {
   const current = project();
-  const layer = current?.composition.layers.find((item) => item.id === layerId);
+  const layer = current && findLayer(current.composition, layerId);
   if (!current || (layerId && layer?.kind !== 'frame')) return;
   const selected = library.photos;
   openModal(`${modalHeading(layer?.kind === 'frame' && layer.photoId ? 'Replace photo' : 'Add photo', 'Choose from the Photo Library.')}
@@ -1056,7 +1061,7 @@ async function exportProject() {
   exporting = true;
   drawHeader();
   try {
-    const refs = new Set(composition.layers.flatMap((layer) => layer.kind === 'frame' && layer.photoId ? [layer.photoId] : []));
+    const refs = new Set(mediaFrames(composition).flatMap((layer) => layer.photoId ? [layer.photoId] : []));
     const unavailable = new Set([...await files.missing(photos(refs)), ...[...refs].filter((id) => !photoIndex.has(id))]);
     const issues = exportIssues(composition, unavailable);
     if (issues.missing.length) {
@@ -1074,7 +1079,7 @@ async function exportProject() {
     const slides: number[][] = [];
     for (let i = 0; i < composition.count; i++) {
       announce(`Rendering slide ${i + 1} of ${composition.count}…`);
-      const used = new Set(composition.layers.flatMap((layer) => layer.kind === 'frame' && layer.photoId &&
+      const used = new Set(mediaFrames(composition).flatMap((layer) => layer.photoId &&
         layer.x + layerWidth(layer) > i * slideWidth && layer.x < (i + 1) * slideWidth ? [layer.photoId] : []));
       for (const id of originals.keys()) if (!used.has(id)) originals.delete(id);
       for (const photo of photos(used)) {
@@ -1274,7 +1279,7 @@ async function act(action: string) {
       break;
     }
     case 'select-layer': {
-      const selection = current?.composition.layers.find((item) => item.id === arg);
+      const selection = current && findLayer(current.composition, arg);
       if (!current || !selection) break;
       selectEditorLayer(selection.id);
       crop = false;
@@ -1312,6 +1317,7 @@ async function act(action: string) {
       if (layer && current) {
         const copy = structuredClone(layer);
         copy.id = crypto.randomUUID();
+        if (copy.kind === 'grid') copy.cells.forEach((cell, index) => { cell.id = `${copy.id}:${index}`; });
         editGeometry(current.composition, copy, { x: copy.x + 12, y: copy.y + 12 });
         current.composition.layers.push(copy);
         activeLayer = copy.id;
@@ -1354,15 +1360,25 @@ async function act(action: string) {
       }
       break;
     case 'grid':
-      if (current) {
-        for (const offset of [0, 132]) {
-          const cell = addLayer(current.composition, activeSlide, 'frame');
-          cell.x += offset;
-          cell.w = 126;
-          activeLayer = cell.id;
-        }
-        updateInspector();
+      openModal(`${modalHeading('Grid layouts')}<div class="picker-grid">${gridPresets
+        .map(([id, name]) => button(`grid-layout:${id}`, name)).join('')}</div>`, 'Grid layouts');
+      break;
+    case 'grid-layout':
+      if (current && gridPresets.some(([id]) => id === arg)) {
+        const grid = layer?.kind === 'grid' ? layer : {
+          id: crypto.randomUUID(), kind: 'grid' as const, layout: arg, gap: 6, dividers: {}, cells: [],
+          x: activeSlide * slideWidth + 48, y: 72, w: 264, h: 294,
+        };
+        if (layer !== grid) current.composition.layers.push(grid);
+        if (grid.layout !== arg) grid.dividers = {};
+        grid.layout = arg;
+        gridFrames(grid);
+        activeLayer = grid.id;
+        modal.close();
+        inspectorMode = 'layers';
+        syncEditorPanels();
         buildEditor();
+        loadEditorImages();
         persist(true);
       }
       break;
@@ -1404,7 +1420,9 @@ async function act(action: string) {
     case 'remove-layer': {
       if (!layer || !current) break;
       const layers = current.composition.layers;
-      layers.splice(layers.indexOf(layer), 1);
+      const index = layers.indexOf(layer);
+      if (index >= 0) layers.splice(index, 1);
+      else if (layer.kind === 'frame') delete layer.photoId;
       activeLayer = undefined;
       crop = false;
       reframe = false;
@@ -1608,6 +1626,11 @@ root.addEventListener('change', (event) => {
     const slideLabel = workspace.querySelector('.layer-item[aria-pressed=true] .layer-slide span:last-child');
     if (slideLabel) slideLabel.textContent = String(layerStartSlide(layer.x, current.composition.count) + 1);
     paintLayerSamples();
+  } else if (layer?.kind === 'grid' && input.id === 'grid-layout') {
+    void act(`grid-layout:${value}`);
+    return;
+  } else if (layer?.kind === 'grid' && input.id === 'grid-gap') {
+    layer.gap = Number(value);
   } else if (layer?.kind === 'text' && input.id === 'text-face') {
     if (value === 'serif' || value === 'sans' || value === 'handwritten') layer.font = value;
   } else if (layer?.kind === 'text' && input.id === 'text-align') {

@@ -86,3 +86,13 @@ test('transferring a project uses existing path references and keeps its crop', 
   assert.equal(imported.composition.layers[0].crop.zoom, 2.1);
   assert.notEqual(project.id, imported.id);
 });
+
+test('grid layouts retain placed media when cells are temporarily hidden', async () => {
+  const { gridFrames } = await import('../src/project.ts');
+  const grid = { id: 'grid', kind: 'grid', x: 0, y: 0, w: 300, h: 300, layout: 'two-by-two', gap: 6, dividers: {}, cells: [] };
+  assignPhoto(gridFrames(grid)[3], 'photo-four');
+  grid.layout = 'two-columns';
+  assert.equal(gridFrames(grid).length, 2);
+  grid.layout = 'two-by-two';
+  assert.equal(gridFrames(grid)[3].photoId, 'photo-four');
+});

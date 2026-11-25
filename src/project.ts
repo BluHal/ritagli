@@ -1,3 +1,5 @@
+import { gridGeometry, presets } from './grid.ts';
+
 export type Ratio = '4:5' | '1:1';
 export type Texture = 'cotton' | 'recycled' | 'linen' | 'grain' | 'plaster' | 'watercolor' | 'steel' | 'concrete';
 
@@ -57,7 +59,42 @@ interface PaperTape extends Placement {
   style?: keyof typeof stickerStyles;
 }
 
-export type Layer = Frame | Caption | PaperTape;
+export interface Grid extends Placement {
+  id: string;
+  kind: 'grid';
+  layout: string;
+  gap: number;
+  dividers: Record<string, number>;
+  cells: Frame[];
+}
+
+export type Layer = Frame | Caption | PaperTape | Grid;
+
+export function gridFrames(grid: Grid) {
+  const { cells } = gridGeometry(grid.layout, grid.dividers);
+  return cells.map((cell, index) => {
+    const w = cell.width * grid.w / 100;
+    const h = cell.height * grid.h / 100;
+    const gap = Math.max(0, Math.min(grid.gap, w - 1, h - 1));
+    const placement = { x: grid.x + cell.x * grid.w / 100 + gap / 2, y: grid.y + cell.y * grid.h / 100 + gap / 2,
+      w: w - gap, h: h - gap };
+    grid.cells[index] ??= { ...placement, id: `${grid.id}:${index}`, kind: 'frame', crop: defaultCrop() };
+    Object.assign(grid.cells[index], placement);
+    return grid.cells[index];
+  });
+}
+
+export function visibleLayers(composition: Composition) {
+  return composition.layers.flatMap(layer => layer.kind === 'grid' ? gridFrames(layer) : [layer]);
+}
+
+export function findLayer(composition: Composition, id?: string) {
+  return composition.layers.find(layer => layer.id === id) ?? visibleLayers(composition).find(layer => layer.id === id);
+}
+
+export function mediaFrames(composition: Composition) {
+  return visibleLayers(composition).filter(layer => layer.kind === 'frame');
+}
 
 export interface Composition {
   template: string;
@@ -249,8 +286,7 @@ export function assignPhoto(layer: Frame, photoId: string) {
 export function exportIssues(composition: Composition, unavailable: ReadonlySet<string>) {
   let empty = 0;
   const missing = new Set<string>();
-  for (const layer of composition.layers) {
-    if (layer.kind !== 'frame') continue;
+  for (const layer of mediaFrames(composition)) {
     if (layer.photoId && unavailable.has(layer.photoId)) missing.add(layer.photoId);
     if (!layer.photoId && !layer.fill) empty++;
   }
@@ -259,7 +295,8 @@ export function exportIssues(composition: Composition, unavailable: ReadonlySet<
 
 export function projectPhotoIds(project: Project): Set<string> {
   const ids = new Set(project.selected);
-  for (const layer of [...project.composition.layers, ...project.previous?.layers ?? []]) {
+  const layers = [...project.composition.layers, ...project.previous?.layers ?? []];
+  for (const layer of layers.flatMap(layer => layer.kind === 'grid' ? layer.cells : [layer])) {
     if (layer.kind === 'frame' && layer.photoId) ids.add(layer.photoId);
   }
   return ids;
@@ -281,11 +318,18 @@ function validComposition(value: unknown): value is Composition {
   return isObject(value) && string(value.template) && (value.ratio === '4:5' || value.ratio === '1:1') &&
     number(value.count) && Number.isInteger(value.count) && value.count > 0 && fill(value.background) &&
     isObject(value.slides) && Object.values(value.slides).every(fill) && Array.isArray(value.layers) &&
-    value.layers.every((layer) => {
+    value.layers.every(validLayer);
+}
+
+function validLayer(layer: unknown): layer is Layer {
       if (!isObject(layer) || !string(layer.id) || !number(layer.x) || !number(layer.y) ||
           !number(layer.w) || !number(layer.h) || layer.w <= 0 || layer.h <= 0 ||
           (layer.visibleWidth !== undefined && (!number(layer.visibleWidth) || layer.visibleWidth <= 0))) return false;
       if (layer.rotation !== undefined && !number(layer.rotation)) return false;
+      if (layer.kind === 'grid') return presets.some(([id]) => id === layer.layout) &&
+        number(layer.gap) && layer.gap >= 0 && isObject(layer.dividers) &&
+        Object.values(layer.dividers).every(value => number(value) && value > 0 && value < 1) &&
+        Array.isArray(layer.cells) && layer.cells.every(cell => isObject(cell) && cell.kind === 'frame' && validLayer(cell));
       if (layer.kind === 'paper-tape') return layer.style === undefined || (string(layer.style) && Object.hasOwn(stickerStyles, layer.style));
       if (layer.kind === 'text') return (layer.paperLabel === undefined || typeof layer.paperLabel === 'boolean') && string(layer.text) && string(layer.color) && number(layer.size) && typeof layer.serif === 'boolean';
       return layer.kind === 'frame' && isObject(layer.crop) && number(layer.crop.x) && number(layer.crop.y) &&
@@ -293,7 +337,6 @@ function validComposition(value: unknown): value is Composition {
         (layer.crop.ratio === undefined || (number(layer.crop.ratio) && layer.crop.ratio > 0)) && (layer.photoId === undefined || string(layer.photoId)) &&
         (layer.fill === undefined || fill(layer.fill)) && (layer.border === undefined || string(layer.border)) &&
         (layer.borderWidth === undefined || number(layer.borderWidth));
-    });
 }
 
 export function readTransfer(value: unknown): ReturnType<typeof makeTransfer> {
@@ -335,7 +378,7 @@ export function importTransfer(library: Library, value: unknown): Project {
   const imported = transfer.project;
   imported.selected = [...new Set(imported.selected.map((id) => aliases.get(id) ?? id))];
   for (const composition of [imported.composition, imported.previous]) {
-    for (const layer of composition?.layers ?? []) {
+    for (const layer of composition ? composition.layers.flatMap(layer => layer.kind === 'grid' ? layer.cells : [layer]) : []) {
       if (layer.kind === 'frame' && layer.photoId) layer.photoId = aliases.get(layer.photoId) ?? layer.photoId;
     }
   }
