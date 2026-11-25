@@ -185,7 +185,7 @@ export function studio(host: HTMLElement, actions: StudioActions, preview = fals
       }
       actions.select(layer);
       if (moved && layer) actions.commit();
-      if (!moved && layer?.kind === 'frame' && !actions.crop && event.type !== 'pointercancel') actions.pick(layer.id);
+      if (!moved && layer?.kind === 'frame' && !layer.photoId && !actions.crop && event.type !== 'pointercancel') actions.pick(layer.id);
     };
     host.onpointerup = host.onpointercancel = release;
   };

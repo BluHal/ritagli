@@ -72,6 +72,7 @@ async function createCarousel(page, layout, name = 'Untitled carousel') {
 }
 
 async function selectProjectPhotos(page, names) {
+  if (await page.locator('#editor-tray').isHidden()) await page.getByRole('button', {name: 'Photos', exact: true}).click();
   await page.getByRole('button', { name: 'Edit selection' }).click();
   for (const name of names) await page.getByRole('checkbox', { name, exact: true }).check();
   await page.getByRole('button', { name: 'Save selection' }).click();
@@ -122,7 +123,7 @@ test('import, select, crop, reopen, swipe and export Portrait', async ({ page })
   const first = page.locator('#canvas-host canvas').first();
   await first.click({ position: { x: 155, y: 130 } });
   await expect(page.getByRole('dialog')).toBeVisible();
-  await expect(page.getByRole('button', { name: /^Use Photo/ })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: /^Use Photo/ })).toHaveCount(3);
   await page.getByRole('button', { name: 'Use Photo 01.png' }).click();
   await page.getByRole('button', { name: 'Layers', exact: true }).click();
   await page.getByRole('button', { name: 'Crop photo' }).click();
@@ -319,7 +320,7 @@ test('editor tools and collapsible panels fit the minimum desktop window', async
   await page.setViewportSize({ width: 760, height: 600 });
   await mockDesktop(page);
   await createCarousel(page, /^Portrait/);
-  await page.getByRole('button', { name: 'Close project photos' }).click();
+  await expect(page.locator('#editor-tray')).toBeHidden();
 
   const photos = page.getByRole('button', { name: 'Photos', exact: true });
   const layers = page.getByRole('button', { name: 'Layers', exact: true });
@@ -347,10 +348,11 @@ test('editor tools and collapsible panels fit the minimum desktop window', async
   await expect(photos).toBeFocused();
   expect(await canvasWidth()).toBe(closedWidth);
 
+  await page.getByLabel('Project options').click();
   await page.getByRole('button', { name: 'Add slide' }).click();
   await expect(page.locator('#slide-counter')).toHaveText('Slide 5 of 5');
   await expect(page.getByRole('button', { name: 'Next slide' })).toBeDisabled();
-  await page.getByRole('button', { name: 'Add caption' }).click();
+  await page.getByRole('button', { name: 'Text', exact: true }).click();
   await expect(page.getByRole('textbox', { name: 'Caption text' })).toBeFocused();
   await page.getByLabel('Project options').click();
   await page.getByRole('button', { name: 'Remove last slide' }).click();
@@ -410,6 +412,7 @@ test('project selection combines photos from albums and the full library', async
     await page.getByRole('button', { name: 'Save album' }).click();
   }
   await createCarousel(page, 'Blank 4:5', 'October carousel');
+  await page.getByRole('button', {name: 'Photos', exact: true}).click();
   await page.getByRole('button', { name: 'Edit selection' }).click();
   const selection = page.getByRole('dialog', { name: 'Edit project selection' });
   const album = selection.getByRole('combobox', { name: 'Album' });
@@ -456,11 +459,10 @@ test('catalog creation isolates projects and selection edits preserve placed pho
   await expect(page.getByRole('status')).toHaveText('Imported 3 photos.');
   await expect(page.getByRole('navigation').getByRole('button', { name: 'Editor', exact: true })).toHaveCount(0);
   await createCarousel(page, /^Portrait/, 'First carousel');
-  await page.getByRole('button', { name: 'Close project photos' }).click();
   const canvas = page.locator('#canvas-host canvas').first();
   await canvas.click({ position: { x: 140, y: 125 } });
   const picker = page.getByRole('dialog', { name: 'Project photo picker' });
-  await expect(picker).toContainText('no selected photos');
+  await expect(picker.getByRole('button', {name: /^Use Photo/})).toHaveCount(3);
   await picker.getByRole('button', { name: 'Edit selection' }).click();
   const selection = page.getByRole('dialog', { name: 'Edit project selection' });
   await selection.getByRole('checkbox', { name: 'Photo 01.png' }).check();
@@ -468,7 +470,7 @@ test('catalog creation isolates projects and selection edits preserve placed pho
   await expect(selection.getByRole('checkbox')).toHaveCount(1);
   await selection.getByRole('checkbox', { name: 'Photo 02.png' }).check();
   await selection.getByRole('button', { name: 'Save selection' }).click();
-  await expect(picker.getByRole('button', { name: /^Use Photo/ })).toHaveCount(2);
+  await expect(picker.getByRole('button', { name: /^Use Photo/ })).toHaveCount(3);
   const photo = picker.getByRole('button', { name: 'Use Photo 01.png' });
   await expect(photo.locator('canvas')).toBeVisible();
   const contained = await photo.evaluate((card) => {
@@ -491,7 +493,7 @@ test('catalog creation isolates projects and selection edits preserve placed pho
   await page.getByRole('button', { name: 'Blank 1:1' }).click();
   await page.getByRole('textbox', { name: 'Name' }).fill('Second carousel');
   await page.getByRole('button', { name: 'Create', exact: true }).click();
-  await expect(page.getByRole('button', { name: /^Place Photo/ })).toHaveCount(0);
+  await expect(page.locator('#editor-tray')).toBeHidden();
   await selectProjectPhotos(page, ['Photo 01.png']);
   const projects = await page.evaluate(() => JSON.parse(localStorage.getItem('synthetic-library')).projects);
   expect(projects.map(({ selected, composition }) => [selected, composition.template])).toEqual([
@@ -520,7 +522,7 @@ test('layer drag changes stacking order and Delete protects text inputs', async 
   await layers.first().click();
   await page.keyboard.press('Delete');
   await expect(layers).toHaveCount(3);
-  await page.getByRole('button', { name: 'Add caption' }).click();
+  await page.getByRole('button', { name: 'Text', exact: true }).click();
   const caption = page.getByRole('textbox', { name: 'Caption text' });
   await caption.fill('AB');
   await caption.evaluate((element) => element.setSelectionRange(0, 0));
@@ -557,4 +559,18 @@ test('Home previews finished examples and starts an empty editable Paper Album',
   await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Blank study');
   await page.getByRole('button', { name: 'Create', exact: true }).click();
   await expect(page.getByRole('textbox', { name: 'Project name' })).toHaveValue('Blank study');
+});
+
+test('new editor opens on a continuous canvas with the insertion dock', async ({ page }) => {
+  await mockDesktop(page);
+  await createCarousel(page, /^Portrait/);
+  await expect(page.locator('#editor-tray')).toBeHidden();
+  for (const name of ['Media', 'Text', 'Sticker', 'Frame', 'Grid']) {
+    await expect(page.getByRole('group', { name: 'Editing tools' }).getByRole('button', { name, exact: true })).toBeVisible();
+  }
+  await page.getByRole('button', { name: 'Fit entire carousel' }).click();
+  const host = page.locator('#canvas-host');
+  expect(await host.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  await page.getByRole('button', { name: 'Show cuts' }).click();
+  await expect(page.getByRole('button', { name: 'Show cuts' })).toHaveAttribute('aria-pressed', 'true');
 });
