@@ -110,10 +110,58 @@ function errorText(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
 
+type EditSnapshot = Pick<Project, 'name' | 'composition' | 'previous' | 'selected' | 'editorSlide' | 'editorLayer'>;
+const histories = new Map<string, { past: EditSnapshot[]; present: EditSnapshot; future: EditSnapshot[] }>();
+
+function snapshot(item: Project): EditSnapshot {
+  const { name, composition, previous, selected, editorSlide, editorLayer } = item;
+  return structuredClone({ name, composition, previous, selected, editorSlide, editorLayer });
+}
+
+function updateHistoryButtons() {
+  const history = histories.get(library.active ?? '');
+  for (const [action, count] of [['undo', history?.past.length], ['redo', history?.future.length]] as const) {
+    const control = workspace.querySelector<HTMLButtonElement>(`[data-action="${action}"]`);
+    if (control) control.disabled = !count;
+  }
+}
+
+function travelHistory(action: 'undo' | 'redo') {
+  const current = project();
+  const history = current && histories.get(current.id);
+  if (!current || !history) return;
+  const [source, destination] = action === 'undo' ? [history.past, history.future] : [history.future, history.past];
+  const next = source.pop();
+  if (!next) return;
+  destination.push(snapshot(current));
+  Object.assign(current, structuredClone(next));
+  history.present = snapshot(current);
+  activeLayer = current.editorLayer;
+  activeSlide = current.editorSlide ?? 0;
+  crop = false;
+  current.updated = Date.now();
+  persist();
+  show('editor');
+}
+
 function persist(touch = false) {
   if (!ready) return;
   const current = project();
-  if (touch && current) current.updated = Date.now();
+  if (touch && current) {
+    current.updated = Date.now();
+    current.editorLayer = activeLayer;
+    const history = histories.get(current.id);
+    if (history) {
+      const next = snapshot(current);
+      if (JSON.stringify(next) !== JSON.stringify(history.present)) {
+        history.past.push(history.present);
+        if (history.past.length > 60) history.past.shift();
+        history.present = next;
+        history.future = [];
+      }
+    }
+    updateHistoryButtons();
+  }
   dirty = true;
   if (saving) return;
   saveLabel('Saving…');
@@ -487,6 +535,8 @@ function drawEditor() {
         </details>
       </div>
       <div class="editor-actions">
+        ${editorButton('undo', 'Undo', 'back', { compact: true })}
+        ${editorButton('redo', 'Redo', 'forward', { compact: true })}
         ${editorButton('panel:photos', 'Photos', 'photos', { controls: 'editor-tray' })}
         ${editorButton('panel:fill', 'Fill', 'fill', { controls: 'inspector' })}
         ${editorButton('preview', 'Preview', 'play')}
@@ -504,7 +554,7 @@ function drawEditor() {
         </div>
       </aside>
       <section class="editor-center" aria-label="Carousel">
-        <div class="canvas-host ${showCuts ? 'show-cuts' : ''}" id="canvas-host" tabindex="0" aria-label="Continuous canvas"></div>
+        <div class="canvas-host ${showCuts ? 'show-cuts' : ''} ${fitEntire ? 'fit-entire' : ''}" id="canvas-host" tabindex="0" aria-label="Continuous canvas"></div>
         <div class="slide-navigation" role="group" aria-label="Slides">
           <button data-action="fit" aria-pressed="${fitEntire}">Fit entire carousel</button>
           <button data-action="cuts" aria-pressed="${showCuts}">Show cuts</button>
@@ -522,6 +572,7 @@ function drawEditor() {
     </div>
   `;
   syncEditorPanels();
+  updateHistoryButtons();
   drawHeader();
   buildEditor();
   drawProjectPhotos(current);
@@ -550,6 +601,16 @@ function editorWidth(host: HTMLElement) {
   return Math.max(1, Math.floor(Math.min(640, (host.clientWidth - 32) / visible, (host.clientHeight - 48) * (isSquare ? 1 : 0.8))));
 }
 
+function selectEditorLayer(id?: string) {
+  const current = project();
+  activeLayer = id;
+  if (!current || current.editorLayer === id) return;
+  current.editorLayer = id;
+  const history = histories.get(current.id);
+  if (history) history.present.editorLayer = id;
+  persist();
+}
+
 function buildEditor() {
   const current = project();
   const host = workspace.querySelector<HTMLElement>('#canvas-host');
@@ -559,7 +620,7 @@ function buildEditor() {
     composition: current.composition, missing, images, active: activeLayer, slide: activeSlide, size: editorWidth(host), crop,
     select: (layer) => {
       if (activeLayer !== layer?.id && crop) { crop = false; queueMicrotask(buildEditor); }
-      activeLayer = layer?.id;
+      selectEditorLayer(layer?.id);
       updateInspector();
       editor?.select(activeLayer);
     },
@@ -982,16 +1043,23 @@ const blank = (square: boolean): Template => ({
 });
 const catalog = [...templates, blank(false), blank(true)];
 
-function activate(item: Project, destination: View) {
-  selectionOnly = false;
-  fitEntire = false;
-  showCuts = false;
-  showPhotos = false;
-  inspectorMode = undefined;
+function activate(item: Project, destination: View, keepPanels = false) {
+  if (!keepPanels) {
+    selectionOnly = false;
+    fitEntire = false;
+    showCuts = false;
+    showPhotos = false;
+    inspectorMode = undefined;
+  }
   library.active = item.id;
   item.updated = Date.now();
   activeSlide = Math.min(item.composition.count - 1, Math.max(0, item.editorSlide ?? 0));
-  activeLayer = undefined;
+  activeLayer = keepPanels ? undefined : item.editorLayer;
+  if (keepPanels) {
+    item.editorLayer = undefined;
+    persist(true);
+  }
+  if (!histories.has(item.id)) histories.set(item.id, { past: [], present: snapshot(item), future: [] });
   crop = false;
   fillScope = 'carousel';
   persist();
@@ -1089,11 +1157,11 @@ async function act(action: string) {
       applyTemplate(current, template);
       current.editorSlide = 0;
       current.updated = Date.now();
-      activate(current, 'editor');
+      activate(current, 'editor', true);
       break;
     }
     case 'restore':
-      if (current) { restoreComposition(current); current.updated = Date.now(); activate(current, 'editor'); }
+      if (current) { restoreComposition(current); current.updated = Date.now(); activate(current, 'editor', true); }
       break;
     case 'import-photos': {
       const paths = await files.pickPhotos();
@@ -1151,15 +1219,18 @@ async function act(action: string) {
     case 'select-layer': {
       const selection = current?.composition.layers.find((item) => item.id === arg);
       if (!current || !selection) break;
-      activeLayer = selection.id;
+      selectEditorLayer(selection.id);
       crop = false;
       activeSlide = layerStartSlide(selection.x, current.composition.count);
       updateInspector();
       buildEditor();
       break;
     }
+    case 'undo':
+    case 'redo': travelHistory(command); break;
     case 'fit':
       fitEntire = !fitEntire;
+      workspace.querySelector('#canvas-host')?.classList.toggle('fit-entire', fitEntire);
       workspace.querySelector('[data-action="fit"]')?.setAttribute('aria-pressed', String(fitEntire));
       buildEditor();
       break;
@@ -1169,7 +1240,7 @@ async function act(action: string) {
       workspace.querySelector('[data-action="cuts"]')?.setAttribute('aria-pressed', String(showCuts));
       break;
     case 'deselect':
-      activeLayer = undefined;
+      selectEditorLayer();
       crop = false;
       updateInspector();
       buildEditor();
@@ -1588,6 +1659,11 @@ document.addEventListener('keydown', (event) => {
   if (!(target instanceof HTMLElement)) return;
   if (target.matches('input, textarea, select') || target.isContentEditable) return;
   if (!modal.open && view === 'editor') {
+    if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === 'z') {
+      event.preventDefault();
+      travelHistory(event.shiftKey ? 'redo' : 'undo');
+      return;
+    }
     if (selectedLayer() && (event.key === 'Delete' || event.key === 'Backspace') &&
         !event.repeat && !event.metaKey && !event.ctrlKey && !event.altKey) {
       event.preventDefault();

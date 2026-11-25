@@ -370,5 +370,6 @@ dialog form button { justify-self: end; }
 .example-card > span:last-child { color: var(--muted); }
 @media (max-width: 640px) { .showcase { grid-template-columns: 1fr; } }
 
-.canvas-host .film { padding-inline: 16px; margin-inline: auto; }
+.canvas-host .film { padding-inline: 16px max(16px, calc(100% - var(--slide-width) - 16px)); }
+.canvas-host.fit-entire .film { padding-inline: 16px; margin-inline: auto; }
 .editor-dock { justify-content: center; }

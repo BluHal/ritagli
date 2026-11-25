@@ -69,6 +69,7 @@ export interface Project {
   composition: Composition;
   previous?: Composition;
   editorSlide?: number;
+  editorLayer?: string;
 }
 
 export interface Library {

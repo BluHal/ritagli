@@ -574,3 +574,25 @@ test('new editor opens on a continuous canvas with the insertion dock', async ({
   await page.getByRole('button', { name: 'Show cuts' }).click();
   await expect(page.getByRole('button', { name: 'Show cuts' })).toHaveAttribute('aria-pressed', 'true');
 });
+
+test('dragging a frame is one undoable edit and redo survives reopening', async ({ page }) => {
+  await mockDesktop(page);
+  await createCarousel(page, /^Portrait/);
+  const canvas = await page.locator('#canvas-host canvas').first().boundingBox();
+  await page.mouse.move(canvas.x + canvas.width * 0.3, canvas.y + canvas.height * 0.3);
+  await page.mouse.down();
+  await page.mouse.move(canvas.x + canvas.width * 0.45, canvas.y + canvas.height * 0.4, { steps: 12 });
+  await page.mouse.up();
+  await page.getByRole('button', { name: 'Layers', exact: true }).click();
+  const x = page.getByLabel('X', { exact: true });
+  const moved = await x.inputValue();
+  expect(Number(moved)).toBeGreaterThan(25);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(x).toHaveValue('24');
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(x).toHaveValue(moved);
+  await page.reload();
+  await page.getByRole('button', { name: 'Untitled carousel', exact: true }).click();
+  await page.getByRole('button', { name: 'Layers', exact: true }).click();
+  await expect(x).toHaveValue(moved);
+});
