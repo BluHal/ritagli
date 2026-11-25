@@ -1,6 +1,6 @@
 import { defaultCrop, editGeometry, layerWidth, slideHeight, slideWidth } from './project';
 import type { Composition, Fill, Layer } from './project';
-import { coverCrop, renderSlide } from './render';
+import { cropHandles, mediaCrop, renderSlide } from './render';
 
 interface StudioActions {
   composition: Composition;
@@ -10,6 +10,8 @@ interface StudioActions {
   slide: number;
   size: number;
   crop: boolean;
+  reframe?: boolean;
+  toggleReframe?: () => void;
   select: (layer?: Layer) => void;
   pick: (id: string) => void;
   commit: () => void;
@@ -49,7 +51,7 @@ export function studio(host: HTMLElement, actions: StudioActions, preview = fals
 
   function paintCanvas(canvas: HTMLCanvasElement) {
     renderSlide(canvas, composition, canvases.get(canvas)!, (id) => images.get(id),
-      preview ? undefined : { missing, active: actions.active });
+      preview ? undefined : { missing, active: actions.active, crop: actions.crop });
   }
 
   let animation = 0;
@@ -132,11 +134,15 @@ export function studio(host: HTMLElement, actions: StudioActions, preview = fals
   host.onpointerdown = (down) => {
     if (down.button !== 0 || !(down.target instanceof HTMLCanvasElement)) return;
     down.preventDefault();
-    const layer = preview ? undefined : hit(down.clientX, down.clientY);
     const start = point(down.clientX, down.clientY);
+    const selected = composition.layers.find(layer => layer.id === actions.active);
+    const handle = actions.crop && selected?.kind === 'frame' && cropHandles({ ...selected, w: layerWidth(selected) })
+      .find(handle => Math.hypot(start.x - handle.x, start.y - handle.y) <= 11);
+    const layer = preview ? undefined : handle ? selected : hit(down.clientX, down.clientY);
+    const wasSelected = layer?.id === actions.active;
     const left = host.scrollLeft;
     const old = layer ? structuredClone(layer) : undefined;
-    const resize = layer && actions.active === layer.id && !actions.crop &&
+    const resize = layer && actions.active === layer.id && !actions.crop && !actions.reframe &&
       start.x >= layer.x + layerWidth(layer) - 12 && start.y >= layer.y + layer.h - 12;
     let moved = false;
     if (preview) {
@@ -155,10 +161,16 @@ export function studio(host: HTMLElement, actions: StudioActions, preview = fals
       }
       if (!layer || !old) return;
       actions.active = layer.id;
-      if (actions.crop && layer.kind === 'frame' && old.kind === 'frame' && layer.photoId) {
+      if (wasSelected && (actions.crop || actions.reframe) && layer.kind === 'frame' && old.kind === 'frame' && layer.photoId) {
         const image = images.get(layer.photoId);
         if (image) {
-          const covered = coverCrop(old, image.naturalWidth, image.naturalHeight);
+          const covered = mediaCrop(old, image.naturalWidth, image.naturalHeight).destination;
+          if (handle) {
+            const delta = 2 * (dx * handle.dx / old.w + dy * handle.dy / old.h);
+            layer.crop.zoom = Math.min(4, Math.max(1, old.crop.zoom * Math.exp(-delta)));
+            redraw();
+            return;
+          }
           layer.crop.x = Math.min(1, Math.max(0, old.crop.x - dx / Math.max(1, covered.w - old.w)));
           layer.crop.y = Math.min(1, Math.max(0, old.crop.y - dy / Math.max(1, covered.h - old.h)));
         }
@@ -185,7 +197,10 @@ export function studio(host: HTMLElement, actions: StudioActions, preview = fals
       }
       actions.select(layer);
       if (moved && layer) actions.commit();
-      if (!moved && layer?.kind === 'frame' && !layer.photoId && !actions.crop && event.type !== 'pointercancel') actions.pick(layer.id);
+      if (!moved && layer?.kind === 'frame' && event.type !== 'pointercancel') {
+        if (!layer.photoId) actions.pick(layer.id);
+        else if (wasSelected && !actions.crop) actions.toggleReframe?.();
+      }
     };
     host.onpointerup = host.onpointercancel = release;
   };

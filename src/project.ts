@@ -32,7 +32,7 @@ export interface Frame extends Placement {
   fill?: Fill;
   border?: string;
   borderWidth?: number;
-  crop: { x: number; y: number; zoom: number };
+  crop: { x: number; y: number; zoom: number; ratio?: number };
 }
 
 export interface Caption extends Placement {
@@ -229,7 +229,6 @@ export function editGeometry(composition: Composition, layer: Layer, edits: Part
 
 export function assignPhoto(layer: Frame, photoId: string) {
   layer.photoId = photoId;
-  layer.crop = defaultCrop();
 }
 
 export function exportIssues(composition: Composition, unavailable: ReadonlySet<string>) {
@@ -274,7 +273,8 @@ function validComposition(value: unknown): value is Composition {
       if (layer.kind === 'paper-tape') return true;
       if (layer.kind === 'text') return (layer.paperLabel === undefined || typeof layer.paperLabel === 'boolean') && string(layer.text) && string(layer.color) && number(layer.size) && typeof layer.serif === 'boolean';
       return layer.kind === 'frame' && isObject(layer.crop) && number(layer.crop.x) && number(layer.crop.y) &&
-        number(layer.crop.zoom) && layer.crop.zoom >= 1 && (layer.photoId === undefined || string(layer.photoId)) &&
+        number(layer.crop.zoom) && layer.crop.zoom >= 1 &&
+        (layer.crop.ratio === undefined || (number(layer.crop.ratio) && layer.crop.ratio > 0)) && (layer.photoId === undefined || string(layer.photoId)) &&
         (layer.fill === undefined || fill(layer.fill)) && (layer.border === undefined || string(layer.border)) &&
         (layer.borderWidth === undefined || number(layer.borderWidth));
     });

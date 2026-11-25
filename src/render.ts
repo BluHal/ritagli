@@ -12,6 +12,26 @@ export function coverCrop(frame: Frame, width: number, height: number) {
   };
 }
 
+export function mediaCrop(frame: Frame, width: number, height: number) {
+  const ratio = frame.crop.ratio ?? width / height;
+  const sourceWidth = Math.min(width, height * ratio);
+  const sourceHeight = Math.min(height, width / ratio);
+  return {
+    source: { x: (width - sourceWidth) * frame.crop.x, y: (height - sourceHeight) * frame.crop.y, w: sourceWidth, h: sourceHeight },
+    destination: coverCrop(frame, sourceWidth, sourceHeight),
+  };
+}
+
+export function drawFrameImage(ctx: CanvasRenderingContext2D, frame: Frame, image: HTMLImageElement) {
+  const { source, destination } = mediaCrop(frame, image.naturalWidth, image.naturalHeight);
+  ctx.drawImage(image, source.x, source.y, source.w, source.h, destination.x, destination.y, destination.w, destination.h);
+}
+
+export function cropHandles(frame: Rect) {
+  return [[0, 0], [0.5, 0], [1, 0], [0, 0.5], [1, 0.5], [0, 1], [0.5, 1], [1, 1]]
+    .map(([x, y]) => ({ x: frame.x + frame.w * x, y: frame.y + frame.h * y, dx: x - 0.5, dy: y - 0.5 }));
+}
+
 const textures = new Map<Texture, HTMLCanvasElement>();
 
 function tile(texture: Texture) {
@@ -93,6 +113,7 @@ interface Guides {
   active?: string;
   missing: ReadonlySet<string>;
   gallery?: boolean;
+  crop?: boolean;
 }
 
 export function renderSlide(
@@ -155,12 +176,11 @@ export function renderSlide(
       const image = layer.photoId ? imageFor(layer.photoId) : undefined;
       if (layer.fill) drawFill(ctx, layer.fill, layer);
       if (image) {
-        const crop = coverCrop(layer, image.naturalWidth, image.naturalHeight);
         ctx.save();
         ctx.beginPath();
         ctx.rect(x, y, w, h);
         ctx.clip();
-        ctx.drawImage(image, crop.x, crop.y, crop.w, crop.h);
+        drawFrameImage(ctx, layer, image);
         ctx.restore();
       } else if (guides && (!layer.fill || layer.photoId)) {
         const missing = layer.photoId && guides.missing.has(layer.photoId);
@@ -218,7 +238,13 @@ export function renderSlide(
       ctx.lineWidth = 2;
       ctx.strokeRect(x, y, layerWidth(layer), h);
       ctx.fillStyle = '#645299';
-      ctx.fillRect(x + layerWidth(layer) - 10, y + h - 10, 10, 10);
+      if (guides.crop && layer.kind === 'frame' && layer.photoId) {
+        for (const handle of cropHandles({ ...layer, w: layerWidth(layer) })) {
+          ctx.fillStyle = '#fffaf0';
+          ctx.fillRect(handle.x - 4, handle.y - 4, 8, 8);
+          ctx.strokeRect(handle.x - 4, handle.y - 4, 8, 8);
+        }
+      } else ctx.fillRect(x + layerWidth(layer) - 10, y + h - 10, 10, 10);
     }
     ctx.restore();
   }

@@ -6,7 +6,7 @@ import {
 } from './project';
 import type { Fill, Photo, Project, Template } from './project';
 import { files, photoImage } from './desktop';
-import { coverCrop, drawFill, jpegSlide, renderSlide } from './render';
+import { drawFrameImage, drawFill, jpegSlide, renderSlide } from './render';
 import { addLayer, fillStyle, gallery, studio } from './studio';
 
 type View = 'home' | 'library' | 'projects' | 'templates' | 'change-template' | 'editor';
@@ -54,6 +54,8 @@ let projectPhotoSelection: (PhotoBrowseOptions & { albumId: string; selected: Se
 let activeLayer: string | undefined;
 let activeSlide = 0;
 let crop = false;
+let reframe = false;
+const cropRatios = ['1:1', '2:3', '3:4', '4:3', '4:5', '9:16', '16:9'];
 let fitEntire = false;
 let showCuts = false;
 let showPhotos = false;
@@ -139,6 +141,7 @@ function travelHistory(action: 'undo' | 'redo') {
   activeLayer = current.editorLayer;
   activeSlide = current.editorSlide ?? 0;
   crop = false;
+  reframe = false;
   current.updated = Date.now();
   persist();
   show('editor');
@@ -617,9 +620,10 @@ function buildEditor() {
   if (!current || !host) return;
   editor?.dispose();
   editor = studio(host, {
-    composition: current.composition, missing, images, active: activeLayer, slide: activeSlide, size: editorWidth(host), crop,
+    composition: current.composition, missing, images, active: activeLayer, slide: activeSlide, size: editorWidth(host), crop, reframe,
+    toggleReframe: () => { reframe = !reframe; updateInspector(); buildEditor(); },
     select: (layer) => {
-      if (activeLayer !== layer?.id && crop) { crop = false; queueMicrotask(buildEditor); }
+      if (activeLayer !== layer?.id && (crop || reframe)) { crop = false; reframe = false; queueMicrotask(buildEditor); }
       selectEditorLayer(layer?.id);
       updateInspector();
       editor?.select(activeLayer);
@@ -650,7 +654,11 @@ function updateInspector() {
   const tools = workspace.querySelector('.editor-tools');
   const selected = selectedLayer();
   if (tools) tools.innerHTML = selected ? [
-    ...(selected.kind === 'frame' ? [button('pick-active', selected.photoId ? 'Replace media' : 'Choose media'), button('crop', 'Crop media')] : []),
+    ...(selected.kind === 'frame' ? [button('pick-active', selected.photoId ? 'Replace media' : 'Choose media'), button('crop', crop ? 'Done cropping' : 'Crop media', '', !selected.photoId),
+      ...(crop ? cropRatios.map(label => {
+        const [width, height] = label.split(':').map(Number);
+        return `<button class="crop-preset" data-action="crop-ratio:${width / height}" aria-pressed="${selected.crop.ratio === width / height}"><span aria-hidden="true" style="aspect-ratio:${width}/${height}"></span>${label}</button>`;
+      }) : reframe ? [button('finish-reframe', 'Done reframing')] : [])] : []),
     button('duplicate-layer', 'Duplicate layer'), button('remove-layer', 'Delete layer'), button('deselect', 'Done'),
   ].join('') : [
     editorButton('media', 'Media', 'photos'), editorButton('add-text', 'Text', 'caption'),
@@ -739,8 +747,7 @@ function paintLayerSamples() {
     ctx.clip();
     if (layer.fill) drawFill(ctx, layer.fill, layer);
     if (image) {
-      const cropBox = coverCrop(layer, image.naturalWidth, image.naturalHeight);
-      ctx.drawImage(image, cropBox.x, cropBox.y, cropBox.w, cropBox.h);
+      drawFrameImage(ctx, layer, image);
     }
     ctx.restore();
   }
@@ -936,6 +943,7 @@ function placePhoto(id: string, layer = selectedLayer()) {
   if (!existingImage) assignPhoto(layer, id);
   activeLayer = layer.id;
   crop = false;
+  reframe = false;
   updateInspector();
   buildEditor();
   loadEditorImages();
@@ -1061,6 +1069,7 @@ function activate(item: Project, destination: View, keepPanels = false) {
   }
   if (!histories.has(item.id)) histories.set(item.id, { past: [], present: snapshot(item), future: [] });
   crop = false;
+  reframe = false;
   fillScope = 'carousel';
   persist();
   show(destination);
@@ -1221,6 +1230,7 @@ async function act(action: string) {
       if (!current || !selection) break;
       selectEditorLayer(selection.id);
       crop = false;
+      reframe = false;
       activeSlide = layerStartSlide(selection.x, current.composition.count);
       updateInspector();
       buildEditor();
@@ -1242,6 +1252,7 @@ async function act(action: string) {
     case 'deselect':
       selectEditorLayer();
       crop = false;
+      reframe = false;
       updateInspector();
       buildEditor();
       break;
@@ -1309,6 +1320,7 @@ async function act(action: string) {
       if (current) {
         activeLayer = addLayer(current.composition, activeSlide, command === 'add-frame' ? 'frame' : 'text').id;
         crop = false;
+        reframe = false;
         inspectorMode = 'layers';
         syncEditorPanels();
         buildEditor();
@@ -1326,13 +1338,29 @@ async function act(action: string) {
       layers.splice(layers.indexOf(layer), 1);
       activeLayer = undefined;
       crop = false;
+      reframe = false;
       updateInspector();
       buildEditor();
       loadEditorImages();
       persist(true);
       break;
     }
+    case 'finish-reframe':
+      reframe = false;
+      updateInspector();
+      buildEditor();
+      break;
+    case 'crop-ratio':
+      if (crop && layer?.kind === 'frame') {
+        layer.crop.ratio = Number(arg);
+        updateInspector();
+        editor?.redraw();
+        persist(true);
+      }
+      break;
     case 'crop':
+      if (layer?.kind !== 'frame' || !layer.photoId) break;
+      reframe = false;
       crop = !crop;
       updateInspector();
       buildEditor();

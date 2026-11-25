@@ -373,3 +373,5 @@ dialog form button { justify-self: end; }
 .canvas-host .film { padding-inline: 16px max(16px, calc(100% - var(--slide-width) - 16px)); }
 .canvas-host.fit-entire .film { padding-inline: 16px; margin-inline: auto; }
 .editor-dock { justify-content: center; }
+.crop-preset { display: grid; place-items: center; gap: 4px; font-size: 11px; }
+.crop-preset span { display: block; width: 14px; max-height: 20px; border: 1px solid currentColor; }
