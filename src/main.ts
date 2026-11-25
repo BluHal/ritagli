@@ -1,3 +1,5 @@
+import { disposeVideo, isClip, isVideo, openVideo } from './video';
+import type { Media } from './video';
 import { presets as gridPresets } from './grid';
 import './style.css';
 import { example, featuredTemplates, loadShowcase } from './showcase';
@@ -71,7 +73,40 @@ let dirty = false;
 let saving: Promise<void> | undefined;
 let photoIndex = new Map<string, Photo>();
 const missing = new Set<string>();
-const images = new Map<string, HTMLImageElement>();
+const images = new Map<string, Media>();
+let playback = 0;
+let playbackStarted = 0;
+
+function removeMedia(id: string) {
+  const source = images.get(id);
+  if (source && isVideo(source)) disposeVideo(source);
+  images.delete(id);
+}
+
+function updatePlayback(now: number) {
+  playback = 0;
+  const videos = [...images.values()].filter(isVideo);
+  if (view !== 'editor' || !videos.length) {
+    for (const video of videos) video.pause();
+    playbackStarted = 0;
+    return;
+  }
+  playbackStarted ||= now;
+  const duration = Math.max(...videos.map(video => video.duration));
+  const time = ((now - playbackStarted) / 1000) % duration;
+  for (const video of videos) {
+    if (time >= video.duration) {
+      video.pause();
+      if (video.currentTime < video.duration - 0.05) video.currentTime = video.duration;
+    } else {
+      if (Math.abs(video.currentTime - time) > 0.15) video.currentTime = time;
+      if (video.paused) void video.play().catch(report);
+    }
+  }
+  editor?.redraw();
+  swiping?.redraw();
+  playback = requestAnimationFrame(updatePlayback);
+}
 const pendingImages = new Map<string, string>();
 let editor: ReturnType<typeof studio> | undefined;
 let swiping: ReturnType<typeof studio> | undefined;
@@ -196,7 +231,7 @@ async function refreshMissing() {
   if (revision !== missingRevision) return;
   const reported = new Set(unavailable);
   const changed = [...missing].some((id) => !reported.has(id)) || unavailable.some((id) => !missing.has(id));
-  for (const id of unavailable) images.delete(id);
+  for (const id of unavailable) removeMedia(id);
   missing.clear();
   unavailable.forEach((id) => missing.add(id));
   if (changed) {
@@ -220,18 +255,19 @@ function loadEditorImages() {
   const current = project();
   if (!current) return;
   const used = new Set(mediaFrames(current.composition).flatMap((layer) => layer.photoId ? [layer.photoId] : []));
-  for (const id of images.keys()) if (!used.has(id)) images.delete(id);
+  for (const id of images.keys()) if (!used.has(id)) removeMedia(id);
   for (const photo of photos(used)) {
     if (missing.has(photo.id) || images.has(photo.id) || pendingImages.get(photo.id) === photo.path) continue;
     pendingImages.set(photo.id, photo.path);
-    void photoImage(photo, 1250).then((image) => {
+    void (isClip(photo) ? openVideo(photo) : photoImage(photo, 1250)).then((image) => {
       const stillUsed = project() && mediaFrames(project()!.composition).some(layer => layer.photoId === photo.id);
       if (stillUsed && !missing.has(photo.id) && photoIndex.get(photo.id)?.path === photo.path) {
         images.set(photo.id, image);
+        if (isVideo(image) && !playback) playback = requestAnimationFrame(updatePlayback);
         editor?.redraw();
         swiping?.redraw();
         paintLayerSamples();
-      }
+      } else if (isVideo(image)) disposeVideo(image);
     }).catch((error) => { report(error); void refreshMissing().catch(report); }).finally(() => {
       if (pendingImages.get(photo.id) === photo.path) pendingImages.delete(photo.id);
     });
@@ -260,6 +296,9 @@ function show(viewName: View) {
   editor = undefined;
   disposeThumbnails?.();
   view = viewName;
+  if (view !== 'editor') {
+    for (const id of images.keys()) removeMedia(id);
+  }
   root.classList.toggle('editing', view === 'editor');
   drawHeader();
   if (view === 'library') drawLibrary();
@@ -882,7 +921,11 @@ function inspectPhoto(index: number) {
   drawPhotoPreview();
 }
 
+let libraryVideo: HTMLVideoElement | undefined;
+
 function drawPhotoPreview() {
+  if (libraryVideo) disposeVideo(libraryVideo);
+  libraryVideo = undefined;
   const photo = photoIndex.get(previewIds[previewIndex]);
   if (!photo) return;
   openModal(`${modalHeading(photo.name, `${previewIndex + 1} of ${previewIds.length}`)}
@@ -893,7 +936,15 @@ function drawPhotoPreview() {
       ${button(`favorite:${photo.id}`, library.favorites.includes(photo.id) ? 'Remove favorite' : 'Favorite')}
     </div>`, 'Photo preview', 'photo-dialog');
   const container = modal.querySelector('#photo-large')!;
-  if (!missing.has(photo.id)) void photoImage(photo, 1600).then((image) => {
+  if (isClip(photo) && !missing.has(photo.id)) {
+    void openVideo(photo).then(video => {
+      if (!container.isConnected) { disposeVideo(video); return; }
+      libraryVideo = video;
+      video.controls = true;
+      video.setAttribute('aria-label', photo.name);
+      container.replaceChildren(video);
+    }).catch(report);
+  } else if (!missing.has(photo.id)) void photoImage(photo, 1600).then((image) => {
     if (!container.isConnected) return;
     image.alt = photo.name;
     container.replaceChildren(image);
@@ -1064,9 +1115,10 @@ async function relink() {
   const result = await files.relink(folder, library.photos);
   const replacements = new Map(result.photos.map((photo) => [photo.id, photo]));
   library.photos = library.photos.map((photo) => replacements.get(photo.id) ?? photo);
-  for (const photo of result.photos) images.delete(photo.id);
+  for (const photo of result.photos) removeMedia(photo.id);
   updateIndex();
   await refreshMissing();
+  if (view === 'editor') loadEditorImages();
   persist();
   announce(`Relinked ${result.photos.length} ${result.photos.length === 1 ? 'photo' : 'photos'}.${result.ambiguous ? ` ${result.ambiguous} could not be matched uniquely.` : ''}`);
 }
@@ -1858,6 +1910,8 @@ document.addEventListener('keydown', (event) => {
 
 modal.addEventListener('close', () => {
   if (modal.open) return;
+  if (libraryVideo) disposeVideo(libraryVideo);
+  libraryVideo = undefined;
   projectPhotoSelection = undefined;
   pendingFormat = undefined;
   disposePickerThumbnails?.();

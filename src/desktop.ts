@@ -1,3 +1,4 @@
+import { isClip, videoPoster } from './video';
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -5,7 +6,7 @@ import { confirm, open, save } from '@tauri-apps/plugin-dialog';
 import type { Library, Photo } from './project';
 
 export const files = {
-  pickPhotos: () => open({ multiple: true, filters: [{ name: 'Photos', extensions: ['jpg', 'jpeg', 'png'] }] }),
+  pickPhotos: () => open({ multiple: true, filters: [{ name: 'Photos and clips', extensions: ['jpg', 'jpeg', 'png', 'mp4'] }] }),
   pickFolder: () => open({ directory: true }),
   import: async (paths: string[], receive: (photos: Photo[]) => void) => {
     const photos = await invoke<Photo[]>('import_photos', { paths, batches: new Channel(receive) });
@@ -47,6 +48,7 @@ const queue = new Set<() => void>();
 let running = 0;
 
 async function loadImage(photo: Photo, size?: number) {
+  if (isClip(photo)) return videoPoster(photo, size);
   const bytes = await invoke<ArrayBuffer>('photo_image', { photo, size });
   const url = URL.createObjectURL(new Blob([bytes]));
   try {

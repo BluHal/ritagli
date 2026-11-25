@@ -83,6 +83,11 @@ async fn photo_image(app: AppHandle, photo: Photo, size: Option<u32>) -> Result<
 }
 
 #[tauri::command]
+async fn video_bytes(photo: Photo) -> Result<Response> {
+    background(move || files::video_bytes(&photo.path).map(Response::new)).await
+}
+
+#[tauri::command]
 async fn export_slides(folder: PathBuf, slides: Vec<Vec<u8>>) -> Result<()> {
     background(move || files::export_slides(&folder, slides)).await
 }
@@ -108,6 +113,7 @@ fn main() {
             missing_photos,
             relink_photos,
             photo_image,
+            video_bytes,
             export_slides,
             read_project,
             write_project

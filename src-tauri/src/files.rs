@@ -71,12 +71,31 @@ fn is_photo(path: &Path) -> bool {
         })
 }
 
+fn is_video(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("mp4"))
+}
+
+pub fn video_bytes(path: &Path) -> Result<Vec<u8>> {
+    if !is_video(path) {
+        return Err(disk_error(path, "Expected an MP4 clip"));
+    }
+    let metadata = fs::metadata(path).map_err(|error| disk_error(path, error))?;
+    if metadata.len() > 128 * 1024 * 1024 {
+        return Err(disk_error(path, "MP4 clips must be 128 MiB or smaller"));
+    }
+    fs::read(path).map_err(|error| disk_error(path, error))
+}
+
 fn photo_paths(root: &Path) -> impl Iterator<Item = PathBuf> {
     WalkDir::new(root)
         .follow_links(false)
         .into_iter()
         .filter_map(std::result::Result::ok)
-        .filter(|entry| entry.file_type().is_file() && is_photo(entry.path()))
+        .filter(|entry| {
+            entry.file_type().is_file() && (is_photo(entry.path()) || is_video(entry.path()))
+        })
         .map(|entry| entry.into_path())
 }
 

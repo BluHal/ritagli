@@ -1,3 +1,5 @@
+import { mediaDimensions } from './video';
+import type { Media } from './video';
 import { gridGeometry } from './grid';
 import { defaultCrop, editGeometry, findLayer, gridFrames, layerWidth, rotatePoint, slideHeight, slideWidth } from './project';
 import type { Composition, Fill, Layer } from './project';
@@ -6,7 +8,7 @@ import { cropHandles, mediaCrop, renderSlide } from './render';
 interface StudioActions {
   composition: Composition;
   missing: Set<string>;
-  images: Map<string, HTMLImageElement>;
+  images: ReadonlyMap<string, Media>;
   active?: string;
   slide: number;
   size: number;
@@ -185,7 +187,8 @@ export function studio(host: HTMLElement, actions: StudioActions, preview = fals
       if (wasSelected && (actions.crop || actions.reframe) && layer.kind === 'frame' && old.kind === 'frame' && layer.photoId) {
         const image = images.get(layer.photoId);
         if (image) {
-          const covered = mediaCrop(old, image.naturalWidth, image.naturalHeight).destination;
+          const { width, height } = mediaDimensions(image);
+          const covered = mediaCrop(old, width, height).destination;
           if (handle) {
             const delta = 2 * (dx * handle.dx / old.w + dy * handle.dy / old.h);
             layer.crop.zoom = Math.min(4, Math.max(1, old.crop.zoom * Math.exp(-delta)));

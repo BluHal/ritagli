@@ -1,3 +1,5 @@
+import { mediaDimensions } from './video';
+import type { Media } from './video';
 import { layerWidth, rotatePoint, slideHeight, slideSize, slideWidth, visibleLayers } from './project';
 import type { Composition, Fill, Frame, Rect, Texture } from './project';
 
@@ -22,8 +24,9 @@ export function mediaCrop(frame: Frame, width: number, height: number) {
   };
 }
 
-export function drawFrameImage(ctx: CanvasRenderingContext2D, frame: Frame, image: HTMLImageElement) {
-  const { source, destination } = mediaCrop(frame, image.naturalWidth, image.naturalHeight);
+export function drawFrameImage(ctx: CanvasRenderingContext2D, frame: Frame, image: Media) {
+  const { width, height } = mediaDimensions(image);
+  const { source, destination } = mediaCrop(frame, width, height);
   ctx.drawImage(image, source.x, source.y, source.w, source.h, destination.x, destination.y, destination.w, destination.h);
 }
 
@@ -118,7 +121,7 @@ interface Guides {
 
 export function renderSlide(
   canvas: HTMLCanvasElement, composition: Composition, slide: number,
-  imageFor: (id: string) => HTMLImageElement | undefined, guides?: Guides,
+  imageFor: (id: string) => Media | undefined, guides?: Guides,
 ) {
   const ctx = canvas.getContext('2d')!;
   const height = slideHeight(composition);
@@ -287,7 +290,7 @@ export function renderSlide(
   }
 }
 
-export function jpegSlide(composition: Composition, slide: number, images: Map<string, HTMLImageElement>) {
+export function jpegSlide(composition: Composition, slide: number, images: Map<string, Media>) {
   const canvas = document.createElement('canvas');
   const { width, height } = slideSize(composition);
   canvas.width = width;
