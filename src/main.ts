@@ -3,9 +3,9 @@ import './style.css';
 import { example, featuredTemplates, loadShowcase } from './showcase';
 import {
   applyTemplate, assignPhoto, defaultCrop, editGeometry, emptyLibrary, exportIssues, findLayer, gridFrames, mediaFrames, importTransfer, layerWidth, makeTransfer, newProject,
-  palette, restoreComposition, setSlideCount, slideWidth, stickerStyles, templates, textureNames,
+  palette, projectRatios, restoreComposition, setSlideCount, slideHeight, slideWidth, validCustomRatio, stickerStyles, templates, textureNames,
 } from './project';
-import type { Fill, Photo, Project, Template } from './project';
+import type { Composition, Fill, Photo, Project, Ratio, Template } from './project';
 import { files, photoImage } from './desktop';
 import { drawFrameImage, drawFill, jpegSlide, renderSlide } from './render';
 import { addLayer, fillStyle, gallery, studio } from './studio';
@@ -577,6 +577,7 @@ function drawEditor() {
             ${button('view:library', 'Library')}
             ${button('view:change-template', 'Change template')}
             ${button('restore', 'Restore layout', '', !current.previous)}
+            ${button('format', 'Project format')}
             ${button('add-slide', 'Add slide')}
             ${button('remove-slide', 'Remove last slide', '', current.composition.count <= 1)}
           </div>
@@ -644,9 +645,9 @@ function drawProjectPhotos(current: Project) {
 }
 
 function editorWidth(host: HTMLElement) {
-  const isSquare = project()?.composition.ratio === '1:1';
+  const composition = project()!.composition;
   const visible = fitEntire ? project()!.composition.count : Math.min(2, project()!.composition.count);
-  return Math.max(1, Math.floor(Math.min(640, (host.clientWidth - 32) / visible, (host.clientHeight - 48) * (isSquare ? 1 : 0.8))));
+  return Math.max(1, Math.floor(Math.min(640, (host.clientWidth - 32) / visible, (host.clientHeight - 48) * slideWidth / slideHeight(composition))));
 }
 
 function selectEditorLayer(id?: string) {
@@ -958,26 +959,42 @@ function updateProjectPhotoCount() {
   modal.querySelector('#selection-count')!.textContent = `${projectPhotoSelection!.selected.size} selected`;
 }
 
-function showPreview(template?: Template) {
+let pendingFormat: Pick<Composition, 'ratio' | 'customRatio'> | undefined;
+
+function chooseFormat(composition: Composition) {
+  openModal(`${modalHeading('Project format')}
+    <form data-form="format">
+      <label>Ratio <select name="ratio">${projectRatios.map(ratio => option(ratio, ratio === 'custom' ? 'Custom' : ratio, composition.ratio)).join('')}</select></label>
+      <div class="geometry">
+        <label>Custom width <input type="number" name="width" min="1" value="${composition.customRatio?.width ?? 4}"></label>
+        <label>Custom height <input type="number" name="height" min="1" value="${composition.customRatio?.height ?? 5}"></label>
+      </div>
+      <p role="alert" id="format-error"></p>
+      <button type="submit" class="primary">Preview format</button>
+    </form>`, 'Project format');
+}
+
+function showPreview(template?: Template, format?: typeof pendingFormat) {
   const sample = template && example(template);
-  const composition = sample?.composition ?? project()?.composition;
+  const current = project()?.composition;
+  const composition = sample?.composition ?? (format && current ? { ...current, ...format } : current);
   if (!composition) return;
   previewing = true;
-  const title = template?.name ?? 'Carousel preview';
+  const title = template?.name ?? (format ? 'Format preview' : 'Carousel preview');
   previewSlide = template ? 0 : activeSlide;
   openModal(`${modalHeading(title)}
     <div id="swipe" class="swipe" tabindex="0" aria-label="Swipe through slides"></div>
     <div class="modal-actions preview-actions">${button('preview-prev', 'Previous')}<span id="preview-counter" aria-live="polite"></span>${button('preview-next', 'Next')}
-    ${template ? button(`create-from:${template.id}`, 'Use this template', 'primary') : ''}</div>`,
+    ${template ? button(`create-from:${template.id}`, 'Use this template', 'primary') : format ? button('apply-format', 'Apply format', 'primary') : ''}</div>`,
   title, 'swipe-dialog');
   const host = modal.querySelector<HTMLElement>('#swipe')!;
-  const width = Math.max(180, Math.floor(Math.min(modal.clientWidth - 44, (window.innerHeight - 245) * (composition.ratio === '4:5' ? 0.8 : 1), 480)));
+  const width = Math.max(180, Math.floor(Math.min(modal.clientWidth - 44, (window.innerHeight - 245) * slideWidth / slideHeight(composition), 480)));
   host.style.width = `${width}px`;
   swiping = studio(host, {
     composition, missing, images: sample?.images ?? images, slide: previewSlide, size: width, crop: false,
     select: () => {}, pick: () => {}, commit: () => {}, slideChanged: slide => {
       previewSlide = slide;
-      if (!template) setActiveSlide(slide);
+      if (!template && !format) setActiveSlide(slide);
       modal.querySelector('#preview-counter')!.textContent = `${slide + 1} / ${composition.count}`;
     },
   }, true);
@@ -1385,6 +1402,18 @@ async function act(action: string) {
     case 'pick-active': if (layer) openPicker(layer.id); break;
     case 'assign-active':
     case 'pick': placePhoto(arg); break;
+    case 'format':
+      if (current) chooseFormat(current.composition);
+      break;
+    case 'apply-format':
+      if (current && pendingFormat) {
+        Object.assign(current.composition, pendingFormat);
+        modal.close();
+        buildEditor();
+        persist(true);
+      }
+      pendingFormat = undefined;
+      break;
     case 'preview': showPreview(); break;
     case 'preview-prev': swiping?.go(previewSlide - 1); break;
     case 'preview-next': swiping?.go(previewSlide + 1); break;
@@ -1494,7 +1523,18 @@ root.addEventListener('submit', (event) => {
   event.preventDefault();
   const values = new FormData(form);
   const name = String(values.get('name') ?? '').trim();
-  if (form.dataset.form.startsWith('new:') && name && (view === 'templates' || view === 'home')) {
+  if (form.dataset.form === 'format') {
+    const ratio = projectRatios.find(ratio => ratio === values.get('ratio'));
+    const width = Number(values.get('width'));
+    const height = Number(values.get('height'));
+    if (!ratio) return;
+    if (ratio === 'custom' && !validCustomRatio(width, height)) {
+      form.querySelector('#format-error')!.textContent = 'Enter a custom height between 10% and 400% of its width.';
+      return;
+    }
+    pendingFormat = { ratio: ratio as Ratio, customRatio: ratio === 'custom' ? { width, height } : project()?.composition.customRatio };
+    showPreview(undefined, pendingFormat);
+  } else if (form.dataset.form.startsWith('new:') && name && (view === 'templates' || view === 'home')) {
     const templateId = form.dataset.form.slice(4);
     const template = catalog.find((item) => item.id === templateId);
     if (!template) return;
@@ -1819,6 +1859,7 @@ document.addEventListener('keydown', (event) => {
 modal.addEventListener('close', () => {
   if (modal.open) return;
   projectPhotoSelection = undefined;
+  pendingFormat = undefined;
   disposePickerThumbnails?.();
   swiping?.dispose();
   swiping = undefined;

@@ -25,7 +25,7 @@ export function gallery(composition: Composition) {
   for (let index = 0; index < composition.count; index++) {
     const canvas = document.createElement('canvas');
     canvas.width = 120;
-    canvas.height = slideHeight(composition.ratio) / 3;
+    canvas.height = slideHeight(composition) / 3;
     canvas.setAttribute('aria-hidden', 'true');
     renderSlide(canvas, composition, index, () => undefined, { missing: new Set(), gallery: true });
     strip.append(canvas);
@@ -39,7 +39,7 @@ export function fillStyle(fill: Fill | undefined) {
 
 export function studio(host: HTMLElement, actions: StudioActions, preview = false) {
   const { composition, images, missing } = actions;
-  const height = slideHeight(composition.ratio);
+  const height = slideHeight(composition);
   const width = actions.size;
   const scale = width / slideWidth;
   const track = document.createElement('div');

@@ -121,7 +121,7 @@ export function renderSlide(
   imageFor: (id: string) => HTMLImageElement | undefined, guides?: Guides,
 ) {
   const ctx = canvas.getContext('2d')!;
-  const height = slideHeight(composition.ratio);
+  const height = slideHeight(composition);
   const start = slide * slideWidth;
   ctx.setTransform(canvas.width / slideWidth, 0, 0, canvas.height / height, -start * canvas.width / slideWidth, 0);
   ctx.imageSmoothingQuality = 'high';

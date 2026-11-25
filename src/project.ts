@@ -1,6 +1,7 @@
 import { gridGeometry, presets } from './grid.ts';
 
-export type Ratio = '4:5' | '1:1';
+export const projectRatios = ['4:5', '3:4', '9:16', '1:1', 'custom'] as const;
+export type Ratio = typeof projectRatios[number];
 export type Texture = 'cotton' | 'recycled' | 'linen' | 'grain' | 'plaster' | 'watercolor' | 'steel' | 'concrete';
 
 export interface Photo {
@@ -99,6 +100,7 @@ export function mediaFrames(composition: Composition) {
 export interface Composition {
   template: string;
   ratio: Ratio;
+  customRatio?: { width: number; height: number };
   count: number;
   background: Fill;
   slides: Record<number, Fill>;
@@ -136,8 +138,18 @@ export interface Template {
 }
 
 export const slideWidth = 360;
-export const slideHeight = (ratio: Ratio) => ratio === '4:5' ? 450 : 360;
-export const slideSize = (composition: Composition) => ({ width: 1080, height: slideHeight(composition.ratio) * 3 });
+export function slideSize(composition: Composition) {
+  const [width, height] = composition.ratio === 'custom'
+    ? [composition.customRatio?.width ?? 4, composition.customRatio?.height ?? 5]
+    : composition.ratio.split(':').map(Number);
+  return { width: 1080, height: Math.round(1080 * height / width) };
+}
+export const slideHeight = (composition: Composition) => slideSize(composition).height / 3;
+
+export function validCustomRatio(width: number, height: number) {
+  return Number.isInteger(width) && Number.isInteger(height) && width > 0 && height > 0 &&
+    height / width >= 0.1 && height / width <= 4;
+}
 export const defaultCrop = () => ({ x: 0.5, y: 0.5, zoom: 1 });
 export const palette = ['#efebe1', '#fbfaf6', '#242a2f', '#afbdb2', '#c9ad91', '#b7c7d9', '#c68e7b', '#675c70'];
 export const textureNames: Record<Texture, string> = {
@@ -269,7 +281,7 @@ export function rotatePoint(layer: Layer, x: number, y: number, angle: number) {
 
 export function editGeometry(composition: Composition, layer: Layer, edits: Partial<Rect>) {
   const width = composition.count * slideWidth;
-  const height = slideHeight(composition.ratio);
+  const height = slideHeight(composition);
   if (edits.w !== undefined) {
     layer.w = Math.min(width * 2, Math.max(12, edits.w));
     delete layer.visibleWidth;
@@ -315,7 +327,9 @@ const fill = (value: unknown): value is Fill => isObject(value) && string(value.
   (value.intensity === undefined || number(value.intensity));
 
 function validComposition(value: unknown): value is Composition {
-  return isObject(value) && string(value.template) && (value.ratio === '4:5' || value.ratio === '1:1') &&
+  return isObject(value) && string(value.template) && projectRatios.some(ratio => ratio === value.ratio) &&
+    (value.ratio !== 'custom' || (isObject(value.customRatio) && number(value.customRatio.width) && number(value.customRatio.height) &&
+      validCustomRatio(value.customRatio.width, value.customRatio.height))) &&
     number(value.count) && Number.isInteger(value.count) && value.count > 0 && fill(value.background) &&
     isObject(value.slides) && Object.values(value.slides).every(fill) && Array.isArray(value.layers) &&
     value.layers.every(validLayer);
