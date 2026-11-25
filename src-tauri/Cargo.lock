@@ -398,6 +398,7 @@ name = "contact-sheet"
 version = "0.1.0"
 dependencies = [
  "blake3",
+ "cc",
  "image",
  "serde",
  "serde_json",

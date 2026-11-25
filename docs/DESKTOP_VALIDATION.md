@@ -15,6 +15,19 @@ The native run reimported the folder without duplicates, reopened the saved Port
 
 The automated Playwright WebKit tests use a simulated desktop connection. They compare the pixels immediately on both sides of a slide boundary in the preview and decoded JPEGs, exercise drag and keyboard navigation, and verify project selection, favorites, albums, and template switching. The Rust tests cover local file scanning, thumbnail caching, atomic snapshots, folder relinking, and non-overwriting export.
 
+### JPEG thumbnail loading
+
+An isolated release-profile Tauri run imported 1,674 paths linked to eight distinct synthetic 6000 × 4000 JPEGs. Both decoders used the same interface. The native command handled the folder scan and image requests, and WKWebView measured from the scripted folder selection until the thumbnails appeared. Results are medians of three imports per condition. The first viewport contained 12 thumbnails.
+
+| Thumbnail cache | Decoder | First thumbnail | All visible thumbnails |
+| --- | --- | ---: | ---: |
+| Empty | Full image decode | 276 ms | 600 ms |
+| Empty | Apple Image I/O | 191 ms | 350 ms |
+| Populated | Full image decode | 115 ms | 144 ms |
+| Populated | Apple Image I/O | 112 ms | 150 ms |
+
+A WebKit regression test holds four requests in progress while jumping to the end of a 1,674-photo grid. When those requests finish, the next four serve the newly visible area.
+
 ## Windows
 
 The Microsoft Windows installer and the WebView2 workflow remain unverified. Repeat the native import, relink, Monthly stress test, and export checks on Windows before confirming the stack across both target platforms.

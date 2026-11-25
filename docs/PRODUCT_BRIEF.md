@@ -7,8 +7,8 @@ Build an installable, offline carousel editor for macOS and Windows. The primary
 ## Primary workflow
 
 1. Import a shoot into the photo library and review the images at a comfortable size.
-2. Select the photos to publish. Keep this selection with the carousel project and allow edits to it later.
-3. Browse templates. Show the aspect ratio, slide count, and number of photo slots on each preview. Prioritize layouts with room for the selection and keep the full catalog available. A smaller template can help the user narrow the selection. Also offer a blank canvas.
+2. Browse the template catalog to create a project or start with a blank canvas. Show the aspect ratio, slide count, and number of photo slots on each template preview.
+3. Open Project Photos in the editor and choose photos for this project from the photo library. Save the selection with the project and allow edits to it later.
 4. Open a template with empty photo slots. Clicking a slot opens a picker limited to the project's selected photos. Clicking a filled slot can replace the photo. Support dragging photos from the project selection onto the canvas as well.
 5. Refine the composition, swipe through the preview, and export the slides to disk.
 
@@ -16,7 +16,7 @@ Build an installable, offline carousel editor for macOS and Windows. The primary
 
 - Register JPEG and PNG files from file pickers or Finder and File Explorer drag and drop. Import folders recursively. Reimporting a folder adds new paths without duplicating existing library entries.
 - Store file references and small generated thumbnails. Retain the original files at their current locations. Use original image data for export.
-- Provide a chronological All Photos view, zoomable thumbnails, user-created albums, a Favorites view, and a large preview navigable with arrow keys. A photo may belong to multiple albums. Global favorites and project selections are independent.
+- Provide an All Photos view with filename search, favorites and missing-original filters, sorting by file modification date or name, zoomable thumbnails, user-created albums, a Favorites view, and a large preview navigable with arrow keys. A photo may belong to multiple albums. Global favorites and project selections are independent.
 - Identify missing originals in the library and in projects. Let the user choose a replacement folder to relink its photos together while preserving album membership and project edits.
 
 ## Projects and editing
@@ -25,7 +25,8 @@ Build an installable, offline carousel editor for macOS and Windows. The primary
 - Offer a basic transferable project file as a lower priority. It stores edits and photo references. The receiving computer can relink the separately available originals.
 - Show a continuous horizontal canvas with slide boundaries visible during editing. A photo or texture can span a boundary. Support moving, resizing, and layering photo frames. Cropping adjusts the image inside the frame and remains editable.
 - Treat the applied template as an editable starting point. Allow adding, moving, resizing, and removing frames, editing titles and captions, and changing simple borders and fills.
-- Switching templates retains the selected photos and opens the new layout with empty slots. The user can restore the prior composition. Allow adding blank slides at the end and removing slides from the end without reflowing earlier slides.
+- Changing the template from within a project asks for confirmation, retains the selected photos, and opens the new layout with empty slots. In this flow, prioritize layouts with room for the selection and keep the full catalog available. The user can restore the prior composition. Allow adding blank slides at the end and removing slides from the end without reflowing earlier slides.
+- Removing a photo from the project selection preserves any placements and crops in the composition. Support dragging to reorder layers and pressing Delete to remove the selected layer.
 
 ## Built-in templates
 

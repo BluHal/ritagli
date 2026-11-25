@@ -83,12 +83,6 @@ export function studio(host: HTMLElement, actions: StudioActions, preview = fals
     canvas.width = Math.round(width * pixelRatio);
     canvas.height = Math.round(height * scale * pixelRatio);
     canvas.style.height = `${height * scale}px`;
-    if (!preview) {
-      const number = document.createElement('span');
-      number.className = 'slide-number';
-      number.textContent = `Slide ${String(index + 1).padStart(2, '0')}`;
-      panel.append(number);
-    }
     panel.append(canvas);
     track.append(panel);
     canvases.set(canvas, index);

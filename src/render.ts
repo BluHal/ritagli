@@ -150,23 +150,38 @@ export function renderSlide(
           gradient.addColorStop(1, '#3f4a53');
           ctx.fillStyle = gradient;
         } else {
-          ctx.fillStyle = missing ? '#e6b7aa' : '#d2d7d2';
+          ctx.fillStyle = missing ? '#e6b7aa' : '#d5d3df';
         }
         ctx.fillRect(x, y, w, h);
         if (!guides.gallery) {
-          ctx.strokeStyle = missing ? '#985e50' : '#74827e';
+          const visible = layerWidth(layer);
+          const centerX = x + visible / 2;
+          const centerY = y + h / 2;
+          ctx.strokeStyle = missing ? '#985e50' : '#8b859e';
           ctx.lineWidth = 1;
-          ctx.setLineDash([5, 4]);
-          ctx.strokeRect(x + 0.5, y + 0.5, Math.max(0, w - 1), Math.max(0, h - 1));
-          ctx.setLineDash([]);
-          const label = missing ? 'Missing original' : (layer.photoId ? 'Loading…' : 'Add photo');
-          if (w > 54 && h > 34) {
-            ctx.fillStyle = '#394c47';
+          ctx.strokeRect(x + 0.5, y + 0.5, Math.max(0, visible - 1), Math.max(0, h - 1));
+          if (!layer.photoId) {
+            const radius = Math.min(16, visible / 4, h / 4);
+            ctx.fillStyle = '#383447';
+            ctx.beginPath();
+            ctx.arc(centerX, centerY, radius, 0, 2 * Math.PI);
+            ctx.fill();
+            const arm = radius * 0.42;
+            ctx.strokeStyle = '#f5f1ff';
+            ctx.lineWidth = Math.min(1.8, radius / 4);
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(centerX - arm, centerY);
+            ctx.lineTo(centerX + arm, centerY);
+            ctx.moveTo(centerX, centerY - arm);
+            ctx.lineTo(centerX, centerY + arm);
+            ctx.stroke();
+          } else if (visible > 54 && h > 34) {
+            ctx.fillStyle = '#383447';
             ctx.font = '11px Arial, sans-serif';
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
-            ctx.fillText(label, x + w / 2, y + h / 2, w - 12);
-            ctx.textAlign = 'start';
+            ctx.fillText(missing ? 'Missing original' : 'Loading…', centerX, centerY, visible - 12);
           }
         }
       }
@@ -178,10 +193,10 @@ export function renderSlide(
       }
     }
     if (guides?.active === layer.id) {
-      ctx.strokeStyle = '#286961';
+      ctx.strokeStyle = '#645299';
       ctx.lineWidth = 2;
-      ctx.strokeRect(x, y, w, h);
-      ctx.fillStyle = '#286961';
+      ctx.strokeRect(x, y, layerWidth(layer), h);
+      ctx.fillStyle = '#645299';
       ctx.fillRect(x + layerWidth(layer) - 10, y + h - 10, 10, 10);
     }
     ctx.restore();

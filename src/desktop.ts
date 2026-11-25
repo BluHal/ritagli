@@ -43,54 +43,76 @@ export const files = {
 };
 
 const cache = new Map<string, Promise<HTMLImageElement>>();
-const queue: (() => void)[] = [];
+const queue = new Set<() => void>();
 let running = 0;
 
-async function imageUrl(photo: Photo, size?: number) {
+async function loadImage(photo: Photo, size?: number) {
   const bytes = await invoke<ArrayBuffer>('photo_image', { photo, size });
-  return URL.createObjectURL(new Blob([bytes]));
+  const url = URL.createObjectURL(new Blob([bytes]));
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    return image;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }
 
-export function photoImage(photo: Photo, size?: number): Promise<HTMLImageElement> {
-  const key = JSON.stringify([photo.path, size]);
-  const previous = size && cache.get(key);
+function cachedImage(key: string) {
+  const previous = cache.get(key);
   if (previous) {
     cache.delete(key);
     cache.set(key, previous);
-    return previous;
   }
+  return previous;
+}
 
-  const result = new Promise<HTMLImageElement>((resolve, reject) => {
-    const start = async () => {
-      running++;
-      try {
-        const url = await imageUrl(photo, size);
-        try {
-          const image = new Image();
-          image.src = url;
-          await image.decode();
-          resolve(image);
-        } finally {
-          URL.revokeObjectURL(url);
-        }
-      } catch (error) {
-        cache.delete(key);
-        reject(error);
-      } finally {
-        running--;
-        queue.shift()?.();
-      }
+function startQueuedImages() {
+  for (const start of queue) {
+    if (running >= 4) break;
+    queue.delete(start);
+    start();
+  }
+}
+
+export function photoImage(photo: Photo, size?: number, signal?: AbortSignal): Promise<HTMLImageElement> {
+  if (signal?.aborted) return Promise.reject(signal.reason);
+  const key = size ? JSON.stringify([photo.path, size]) : undefined;
+  const cached = key && cachedImage(key);
+  if (cached) return cached;
+
+  return new Promise((resolve, reject) => {
+    const cancel = () => {
+      queue.delete(start);
+      reject(signal?.reason);
     };
-    if (running < 4) void start();
-    else queue.push(() => void start());
+    const start = () => {
+      signal?.removeEventListener('abort', cancel);
+      const previous = key && cachedImage(key);
+      if (previous) {
+        resolve(previous);
+        return;
+      }
+      running++;
+      const result = loadImage(photo, size);
+      if (key) {
+        cache.set(key, result);
+        if (cache.size > 120) {
+          const oldest = cache.keys().next().value;
+          if (oldest) cache.delete(oldest);
+        }
+      }
+      void result.then(resolve, (error) => {
+        if (key && cache.get(key) === result) cache.delete(key);
+        reject(error);
+      }).finally(() => {
+        running--;
+        startQueuedImages();
+      });
+    };
+    queue.add(start);
+    signal?.addEventListener('abort', cancel, { once: true });
+    startQueuedImages();
   });
-
-  if (size) {
-    cache.set(key, result);
-    if (cache.size > 120) {
-      const oldest = cache.keys().next().value;
-      if (oldest) cache.delete(oldest);
-    }
-  }
-  return result;
 }

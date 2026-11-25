@@ -16,7 +16,7 @@ async function mockDesktop(page) {
     }
     const image = new Promise((resolve) => synthetic.toBlob(async (blob) => resolve(await blob.arrayBuffer()), 'image/png'));
 
-    const state = window.testDesktop = { missing: [], exports: [], confirmations: 0, imported: photos.slice(0, 3), accept: true };
+    const state = window.testDesktop = { missing: [], exports: [], confirmations: 0, imported: photos.slice(0, 3), accept: true, imageRequests: [], heldImages: [] };
     window.__TAURI_INTERNALS__ = {
       metadata: { currentWebview: { label: 'main' }, currentWindow: { label: 'main' } },
       transformCallback: () => ++callback,
@@ -31,7 +31,10 @@ async function mockDesktop(page) {
           case 'import_photos':
             setTimeout(() => payload.batches.onmessage(state.imported), 100);
             return state.imported;
-          case 'photo_image': return image;
+          case 'photo_image':
+            state.imageRequests.push(payload.photo.id);
+            if (state.holdImages) await new Promise((resolve) => state.heldImages.push(resolve));
+            return image;
           case 'missing_photos': return payload.photos.filter((photo) => state.missing.includes(photo.id)).map((photo) => photo.id);
           case 'relink_photos': {
             const linked = payload.photos.filter((photo) => state.missing.includes(photo.id)).map((photo) => ({ ...photo, path: photo.path.replace('/shoot/', '/moved/') }));
@@ -51,8 +54,6 @@ async function mockDesktop(page) {
   await expect(page.getByRole('heading', { name: 'All photos' })).toBeVisible();
 }
 
-const nav = (page, name) => page.getByRole('navigation').getByRole('button', { name });
-
 async function exportDimensions(page) {
   await page.getByRole('button', { name: 'Export JPEGs' }).click();
   await expect(page.getByRole('status')).toContainText('Exported');
@@ -62,6 +63,46 @@ async function exportDimensions(page) {
     return [filename, bitmap.width, bitmap.height];
   })));
 }
+
+async function createCarousel(page, layout, name = 'Untitled carousel') {
+  await page.getByRole('button', { name: 'New carousel' }).click();
+  await page.getByRole('button', { name: layout }).click();
+  await page.getByRole('textbox', { name: 'Name' }).fill(name);
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+}
+
+async function selectProjectPhotos(page, names) {
+  await page.getByRole('button', { name: 'Edit selection' }).click();
+  for (const name of names) await page.getByRole('checkbox', { name, exact: true }).check();
+  await page.getByRole('button', { name: 'Save selection' }).click();
+}
+
+test('scrolling a large import drops queued thumbnails outside the visible grid', async ({ page }) => {
+  await mockDesktop(page);
+  await page.evaluate(() => {
+    const desktop = window.testDesktop;
+    desktop.holdImages = true;
+    desktop.imported = Array.from({ length: 1674 }, (_, index) => ({
+      id: String(index), path: `/shoot/${index}.jpg`, name: `${index}.jpg`, modified: 1674 - index,
+    }));
+  });
+  await page.getByRole('button', { name: 'Import folder' }).click();
+  await expect(page.getByRole('status')).toHaveText('Imported 1674 photos.');
+  await page.waitForFunction(() => window.testDesktop.heldImages.length === 4);
+  await page.locator('.library-scroll').evaluate(async (element) => {
+    element.scrollTop = element.scrollHeight;
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
+  await page.evaluate(() => window.testDesktop.heldImages.splice(0).forEach((release) => release()));
+  await page.waitForFunction(() => window.testDesktop.imageRequests.length >= 8);
+  const nextRequests = await page.evaluate(() => window.testDesktop.imageRequests.slice(4, 8).map(Number));
+  expect(nextRequests.every((index) => index >= 1640)).toBe(true);
+  await page.evaluate(() => {
+    window.testDesktop.holdImages = false;
+    window.testDesktop.heldImages.splice(0).forEach((release) => release());
+  });
+  await expect(page.getByRole('button', { name: 'Preview 1673.jpg', exact: true }).locator('canvas')).toBeVisible();
+});
 
 test('import, select, crop, reopen, swipe and export Portrait', async ({ page }) => {
   await mockDesktop(page);
@@ -73,19 +114,17 @@ test('import, select, crop, reopen, swipe and export Portrait', async ({ page })
   await expect(page.getByRole('img', { name: 'Photo 01.png' })).toBeVisible();
   await page.keyboard.press('ArrowRight');
   await expect(page.getByRole('img', { name: 'Photo 02.png' })).toBeVisible();
-  await page.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
 
-  await page.getByRole('button', { name: 'New carousel' }).click();
-  await page.getByRole('textbox', { name: 'Name' }).fill('Synthetic shoot');
-  await page.getByRole('button', { name: 'Create' }).click();
-  await page.getByRole('button', { name: 'Select Photo 01.png for project' }).click();
-  await page.getByRole('button', { name: 'Choose a template' }).click();
-  await page.getByRole('button', { name: /^Portrait/ }).click();
+  await createCarousel(page, /^Portrait/, 'Synthetic shoot');
+  await selectProjectPhotos(page, ['Photo 01.png']);
+  await page.getByRole('button', { name: 'Close project photos' }).click();
   const first = page.locator('#canvas-host canvas').first();
   await first.click({ position: { x: 155, y: 130 } });
   await expect(page.getByRole('dialog')).toBeVisible();
   await expect(page.getByRole('button', { name: /^Use Photo/ })).toHaveCount(1);
   await page.getByRole('button', { name: 'Use Photo 01.png' }).click();
+  await page.getByRole('button', { name: 'Layers', exact: true }).click();
   await page.getByRole('button', { name: 'Crop photo' }).click();
   await page.getByRole('slider', { name: 'Zoom' }).fill('1.75');
   const point = await first.boundingBox();
@@ -113,7 +152,7 @@ test('import, select, crop, reopen, swipe and export Portrait', async ({ page })
   await page.mouse.move(swipe.x + swipe.width / 2 - 115, swipe.y + swipe.height / 2, { steps: 12 });
   await page.mouse.up();
   await expect(page.locator('#preview-counter')).toHaveText('3 / 4');
-  await page.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
   expect(await exportDimensions(page)).toEqual([
     ['01.jpg', 1080, 1350], ['02.jpg', 1080, 1350], ['03.jpg', 1080, 1350], ['04.jpg', 1080, 1350],
   ]);
@@ -126,25 +165,32 @@ test('fill all 20 Monthly slots, preserve a seam, relink, restore and export squ
   await page.evaluate(() => { window.testDesktop.imported = window.testDesktop.photos; });
   await page.getByRole('button', { name: 'Import photos' }).click();
   await expect(page.getByRole('status')).toHaveText('Imported 20 photos.');
-  for (let slot = 1; slot <= 20; slot++) {
-    await page.getByRole('button', { name: `Select Photo ${String(slot).padStart(2, '0')}.png for project` }).click();
-  }
-  await page.getByRole('button', { name: 'Choose a template' }).click();
+  await createCarousel(page, 'Blank 4:5');
+  await selectProjectPhotos(page, Array.from({ length: 20 }, (_, index) => `Photo ${String(index + 1).padStart(2, '0')}.png`));
+  await page.getByLabel('Project options').click();
+  await page.getByRole('button', { name: 'Change template' }).click();
   await expect(page.locator('.template-card').first()).toHaveAccessibleName(/Monthly/);
   await expect(page.locator('.template-card')).toHaveCount(9);
   await page.getByRole('button', { name: /^Monthly/ }).click();
+  await page.getByRole('button', { name: 'Apply template' }).click();
   await expect(page.locator('#slide-counter')).toHaveText('Slide 1 of 8');
-  const frameIds = await page.locator('#active-layer option').evaluateAll((options) =>
-    options.filter((option) => option.textContent.startsWith('Frame')).map((option) => option.value));
+  await page.getByRole('button', { name: 'Layers', exact: true }).click();
+  const frameIds = await page.getByRole('group', { name: 'Select layer' }).getByRole('button', { name: /^Frame / })
+    .evaluateAll((buttons) => buttons.map((button) => button.dataset.action).reverse());
+  const selectLayer = (action) => page.locator(`button[data-action="${action}"]`).click();
   expect(frameIds).toHaveLength(20);
   for (const [index, frameId] of frameIds.entries()) {
-    await page.getByLabel('Select layer').selectOption(frameId);
+    await selectLayer(frameId);
     await page.getByRole('button', { name: `Place Photo ${String(index + 1).padStart(2, '0')}.png` }).click();
   }
-  await page.getByLabel('Select layer').selectOption(frameIds[1]);
+  await selectLayer(frameIds[1]);
   await page.getByLabel('X', { exact: true }).fill('298');
   await page.getByLabel('X', { exact: true }).press('Tab');
-  await page.getByRole('button', { name: 'Front', exact: true }).click();
+  const layer = page.locator(`button[data-action="${frameIds[1]}"]`);
+  await layer.focus();
+  const higherLayers = await layer.evaluate((row) => [...row.parentElement.children].indexOf(row));
+  for (let index = 0; index < higherLayers; index++) await page.keyboard.press('Alt+ArrowUp');
+  await page.getByRole('button', { name: 'Fill', exact: true }).click();
   await page.getByLabel('Texture').selectOption('steel');
   await page.getByRole('slider', { name: 'Intensity' }).fill('0.4');
   await expect(page.locator('#save-state')).toHaveText('Saved locally');
@@ -163,7 +209,7 @@ test('fill all 20 Monthly slots, preserve a seam, relink, restore and export squ
   await page.getByRole('button', { name: 'Next', exact: true }).click();
   await expect.poll(async () => (await edge(preview.nth(1), false))[2]).toBeGreaterThan(120);
   const rightPreview = await edge(preview.nth(1), false);
-  await page.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
 
   expect((await exportDimensions(page)).length).toBe(8);
   const exported = await page.evaluate(async () => {
@@ -192,11 +238,24 @@ test('fill all 20 Monthly slots, preserve a seam, relink, restore and export squ
   await page.getByRole('button', { name: 'Choose replacement folder' }).click();
   await expect(page.getByRole('status')).toHaveText('Relinked 1 photo.');
 
+  await page.getByLabel('Project options').click();
   await page.getByRole('button', { name: 'Change template' }).click();
   await page.getByRole('button', { name: /^Diptychs/ }).click();
+  await page.getByRole('dialog', { name: 'Confirm template change' }).getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('button', { name: 'Back to project' }).click();
+  await expect(page.getByRole('button', { name: 'Next slide' })).toBeEnabled();
+  const templateId = () => page.evaluate(() => JSON.parse(localStorage.getItem('synthetic-library')).projects[0].composition.template);
+  expect(await templateId()).toBe('monthly');
+  await page.getByLabel('Project options').click();
+  await page.getByRole('button', { name: 'Change template' }).click();
+  await page.getByRole('button', { name: /^Diptychs/ }).click();
+  await page.getByRole('button', { name: 'Apply template' }).click();
   await expect(page.getByRole('heading', { name: 'Project photos' }).locator('..')).toContainText('20');
+  await page.getByLabel('Project options').click();
   await page.getByRole('button', { name: 'Restore layout' }).click();
-  await expect(page.locator('#active-layer option')).toHaveCount(26);
+  await page.getByRole('button', { name: 'Layers', exact: true }).click();
+  await expect(page.getByRole('group', { name: 'Select layer' }).getByRole('button')).toHaveCount(25);
+  await page.getByLabel('Project options').click();
   await page.getByRole('button', { name: 'Restore layout' }).click();
   await page.evaluate(() => { window.testDesktop.accept = false; window.testDesktop.exports = []; });
   await page.getByRole('button', { name: 'Export JPEGs' }).click();
@@ -207,7 +266,7 @@ test('fill all 20 Monthly slots, preserve a seam, relink, restore and export squ
     ['01.jpg', 1080, 1080], ['02.jpg', 1080, 1080], ['03.jpg', 1080, 1080], ['04.jpg', 1080, 1080],
   ]);
 
-  await nav(page, 'Projects').click();
+  await page.getByRole('button', { name: 'Projects', exact: true }).click();
   await page.getByRole('button', { name: 'Duplicate' }).click();
   await expect(page.getByRole('heading', { name: 'Untitled carousel Copy' })).toBeVisible();
 });
@@ -217,11 +276,9 @@ test('favorites, album membership and project selection stay independent', async
   await page.getByRole('button', { name: 'Import folder' }).click();
   await expect(page.getByRole('status')).toHaveText('Imported 3 photos.');
   await page.getByRole('button', { name: 'Favorite Photo 01.png' }).click();
-  await page.getByRole('button', { name: 'Select Photo 02.png for project' }).click();
   await page.getByRole('button', { name: 'Favorites', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Preview Photo 01.png' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Preview Photo 02.png' })).toHaveCount(0);
-  await expect(page.getByText('1 selected', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: '+', exact: true }).click();
   await page.getByRole('textbox', { name: 'Name' }).fill('Shortlist');
   await page.getByRole('button', { name: 'Create' }).click();
@@ -232,7 +289,8 @@ test('favorites, album membership and project selection stay independent', async
   await expect(page.getByRole('button', { name: 'Preview Photo 02.png' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Preview Photo 03.png' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Preview Photo 01.png' })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Open editor' }).click();
+  await createCarousel(page, /^Portrait/);
+  await selectProjectPhotos(page, ['Photo 02.png']);
   await expect(page.getByRole('button', { name: 'Place Photo 02.png' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Place Photo 03.png' })).toHaveCount(0);
   const source = await page.getByRole('button', { name: 'Place Photo 02.png' }).boundingBox();
@@ -241,15 +299,231 @@ test('favorites, album membership and project selection stay independent', async
   await page.mouse.down();
   await page.mouse.move(target.x + target.width * 0.4, target.y + target.height * 0.4, { steps: 12 });
   await page.mouse.up();
+  await page.getByRole('button', { name: 'Layers', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Replace photo' })).toBeVisible();
 
   await page.evaluate(() => { window.testDesktop.missing = ['photo-2']; });
   await page.getByRole('button', { name: 'Export JPEGs' }).click();
   await page.getByRole('button', { name: 'Choose replacement folder' }).click();
   await expect(page.getByRole('status')).toHaveText('Relinked 1 photo.');
-  await nav(page, 'Library').click();
+  await page.getByLabel('Project options').click();
+  await page.getByRole('button', { name: 'Library', exact: true }).click();
   await page.getByRole('button', { name: 'All photos', exact: true }).click();
   await page.getByRole('button', { name: 'Import folder' }).click();
   await expect(page.getByRole('status')).toHaveText('Imported 1 photo.');
   await expect(page.getByRole('button', { name: 'Preview Photo 02.png' })).toHaveCount(2);
+});
+
+test('editor tools and collapsible panels fit the minimum desktop window', async ({ page }) => {
+  await page.setViewportSize({ width: 760, height: 600 });
+  await mockDesktop(page);
+  await createCarousel(page, /^Portrait/);
+  await page.getByRole('button', { name: 'Close project photos' }).click();
+
+  const photos = page.getByRole('button', { name: 'Photos', exact: true });
+  const layers = page.getByRole('button', { name: 'Layers', exact: true });
+  const fill = page.getByRole('button', { name: 'Fill', exact: true });
+  const canvas = page.getByLabel('Continuous canvas');
+  const canvasWidth = () => canvas.evaluate((host) => host.clientWidth);
+  const closedWidth = await canvasWidth();
+  await expect(photos).toHaveAttribute('aria-expanded', 'false');
+  await expect(layers).toHaveAttribute('aria-expanded', 'false');
+  await photos.click();
+  await layers.click();
+  await expect(page.getByRole('complementary', { name: 'Project photos' })).toBeVisible();
+  await expect(page.getByRole('complementary', { name: 'Layers' })).toBeVisible();
+  expect(await canvasWidth()).toBeLessThan(closedWidth);
+  expect(await canvasWidth()).toBeGreaterThan(300);
+
+  await fill.click();
+  await expect(layers).toHaveAttribute('aria-expanded', 'false');
+  await expect(fill).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('Escape');
+  await expect(fill).toBeFocused();
+  await expect(fill).toHaveAttribute('aria-expanded', 'false');
+  await expect(photos).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('Escape');
+  await expect(photos).toBeFocused();
+  expect(await canvasWidth()).toBe(closedWidth);
+
+  await page.getByRole('button', { name: 'Add slide' }).click();
+  await expect(page.locator('#slide-counter')).toHaveText('Slide 5 of 5');
+  await expect(page.getByRole('button', { name: 'Next slide' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Add caption' }).click();
+  await expect(page.getByRole('textbox', { name: 'Caption text' })).toBeFocused();
+  await page.getByLabel('Project options').click();
+  await page.getByRole('button', { name: 'Remove last slide' }).click();
+  await expect(page.locator('#slide-counter')).toHaveText('Slide 4 of 4');
+});
+
+test('All Photos filters, sorts, and previews the matching photos', async ({ page }) => {
+  await mockDesktop(page);
+  await page.evaluate(() => { window.testDesktop.missing = ['photo-3']; });
+  await page.getByRole('button', { name: 'Import folder' }).click();
+  await expect(page.getByRole('button', { name: 'Relink 1 missing' })).toBeVisible();
+  const tiles = page.getByRole('button', { name: /^Preview Photo/ });
+  const sort = page.getByRole('combobox', { name: 'Sort', exact: true });
+  const filter = page.getByRole('combobox', { name: 'Filter', exact: true });
+  await expect(tiles.first()).toHaveAccessibleName('Preview Photo 01.png');
+  await sort.selectOption('modified-asc');
+  await expect(tiles.first()).toHaveAccessibleName('Preview Photo 03.png');
+  await sort.selectOption('name-asc');
+  await expect(tiles.first()).toHaveAccessibleName('Preview Photo 01.png');
+  await sort.selectOption('name-desc');
+  await expect(tiles.first()).toHaveAccessibleName('Preview Photo 03.png');
+  await page.getByRole('button', { name: 'Favorite Photo 02.png' }).click();
+  await filter.selectOption('favorites');
+  await expect(tiles).toHaveCount(1);
+  await expect(tiles.first()).toHaveAccessibleName('Preview Photo 02.png');
+  await filter.selectOption('missing');
+  await expect(tiles).toHaveCount(1);
+  await expect(tiles.first()).toHaveAccessibleName('Preview Photo 03.png');
+  await page.getByRole('searchbox', { name: 'Search photos' }).fill('01.PNG');
+  await expect(page.getByRole('heading', { name: 'No matching photos' })).toBeVisible();
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await expect(tiles).toHaveCount(3);
+  await page.getByRole('searchbox', { name: 'Search photos' }).fill('02.PNG');
+  await tiles.first().click();
+  await expect(page.getByRole('dialog')).toContainText('1 of 1');
+});
+
+test('project selection combines photos from albums and the full library', async ({ page }) => {
+  await mockDesktop(page);
+  await page.evaluate(() => {
+    window.testDesktop.imported = window.testDesktop.photos.slice(0, 5);
+    window.testDesktop.missing = ['photo-5'];
+  });
+  await page.getByRole('button', { name: 'Import folder' }).click();
+  await expect(page.getByRole('status')).toHaveText('Imported 5 photos.');
+  await page.getByRole('button', { name: 'Favorite Photo 03.png' }).click();
+
+  for (const [name, photoNames] of [
+    ['October', ['Photo 01.png', 'Photo 02.png']],
+    ['November', ['Photo 02.png', 'Photo 03.png']],
+  ]) {
+    await page.getByRole('button', { name: '+', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Name' }).fill(name);
+    await page.getByRole('button', { name: 'Create', exact: true }).click();
+    await page.getByRole('button', { name: 'Add photos', exact: true }).click();
+    for (const photoName of photoNames) await page.getByRole('checkbox', { name: photoName, exact: true }).check();
+    await page.getByRole('button', { name: 'Save album' }).click();
+  }
+  await createCarousel(page, 'Blank 4:5', 'October carousel');
+  await page.getByRole('button', { name: 'Edit selection' }).click();
+  const selection = page.getByRole('dialog', { name: 'Edit project selection' });
+  const album = selection.getByRole('combobox', { name: 'Album' });
+  const filter = selection.getByRole('combobox', { name: 'Filter' });
+  const cards = selection.getByRole('checkbox');
+  const selectShown = selection.getByRole('button', { name: 'Select all shown' });
+
+  await album.selectOption({ label: 'October' });
+  await expect(cards).toHaveCount(2);
+  await expect(cards.first()).toHaveAccessibleName('Photo 01.png');
+  await selection.getByRole('combobox', { name: 'Sort' }).selectOption('modified-asc');
+  await expect(cards.first()).toHaveAccessibleName('Photo 02.png');
+  await selectShown.click();
+  await expect(selection.locator('#selection-count')).toHaveText('2 selected');
+
+  await album.selectOption({ label: 'November' });
+  await expect(selection.getByRole('checkbox', { name: 'Photo 02.png' })).toBeChecked();
+  await filter.selectOption('favorites');
+  await expect(cards).toHaveCount(1);
+  await expect(cards.first()).toHaveAccessibleName('Photo 03.png');
+  await selectShown.click();
+  await expect(selection.locator('#selection-count')).toHaveText('3 selected');
+
+  await filter.selectOption('missing');
+  await expect(selection.getByText('No matching photos.')).toBeVisible();
+  await expect(selectShown).toBeDisabled();
+  await album.selectOption({ label: 'All photos' });
+  await expect(cards).toHaveCount(1);
+  await expect(cards.first()).toHaveAccessibleName('Photo 05.png');
+  await filter.selectOption('all');
+  await selection.getByRole('searchbox').fill('04.PNG');
+  await expect(cards).toHaveCount(1);
+  await cards.first().check();
+  await expect(selection.locator('#selection-count')).toHaveText('4 selected');
+  await selection.getByRole('button', { name: 'Save selection' }).click();
+  await expect(page.getByRole('button', { name: /^Place Photo/ })).toHaveCount(4);
+  await expect(page.getByRole('button', { name: 'Place Photo 04.png' })).toBeVisible();
+});
+
+test('catalog creation isolates projects and selection edits preserve placed photos', async ({ page }) => {
+  await page.setViewportSize({ width: 760, height: 600 });
+  await mockDesktop(page);
+  await page.getByRole('button', { name: 'Import folder' }).click();
+  await expect(page.getByRole('status')).toHaveText('Imported 3 photos.');
+  await expect(page.getByRole('navigation').getByRole('button', { name: 'Editor', exact: true })).toHaveCount(0);
+  await createCarousel(page, /^Portrait/, 'First carousel');
+  await page.getByRole('button', { name: 'Close project photos' }).click();
+  const canvas = page.locator('#canvas-host canvas').first();
+  await canvas.click({ position: { x: 140, y: 125 } });
+  const picker = page.getByRole('dialog', { name: 'Project photo picker' });
+  await expect(picker).toContainText('no selected photos');
+  await picker.getByRole('button', { name: 'Edit selection' }).click();
+  const selection = page.getByRole('dialog', { name: 'Edit project selection' });
+  await selection.getByRole('checkbox', { name: 'Photo 01.png' }).check();
+  await selection.getByRole('searchbox').fill('Photo 02');
+  await expect(selection.getByRole('checkbox')).toHaveCount(1);
+  await selection.getByRole('checkbox', { name: 'Photo 02.png' }).check();
+  await selection.getByRole('button', { name: 'Save selection' }).click();
+  await expect(picker.getByRole('button', { name: /^Use Photo/ })).toHaveCount(2);
+  const photo = picker.getByRole('button', { name: 'Use Photo 01.png' });
+  await expect(photo.locator('canvas')).toBeVisible();
+  const contained = await photo.evaluate((card) => {
+    const bounds = card.getBoundingClientRect();
+    return [...card.querySelectorAll('canvas, .picker-filename')].every((child) => {
+      const rect = child.getBoundingClientRect();
+      return rect.left >= bounds.left && rect.right <= bounds.right && rect.bottom <= bounds.bottom;
+    });
+  });
+  expect(contained).toBe(true);
+  await photo.click();
+  await page.getByRole('button', { name: 'Photos', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit selection' }).click();
+  await selection.getByRole('checkbox', { name: 'Photo 01.png' }).uncheck();
+  await selection.getByRole('button', { name: 'Save selection' }).click();
+  await expect(page.getByRole('button', { name: 'Place Photo 01.png' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Place Photo 02.png' })).toBeVisible();
+  await page.getByRole('button', { name: 'Projects', exact: true }).click();
+  await page.getByRole('button', { name: 'Templates', exact: true }).click();
+  await page.getByRole('button', { name: 'Blank 1:1' }).click();
+  await page.getByRole('textbox', { name: 'Name' }).fill('Second carousel');
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(page.getByRole('button', { name: /^Place Photo/ })).toHaveCount(0);
+  await selectProjectPhotos(page, ['Photo 01.png']);
+  const projects = await page.evaluate(() => JSON.parse(localStorage.getItem('synthetic-library')).projects);
+  expect(projects.map(({ selected, composition }) => [selected, composition.template])).toEqual([
+    [['photo-2'], 'portrait'], [['photo-1'], 'blank-square'],
+  ]);
+  expect(projects[0].composition.layers[0].photoId).toBe('photo-1');
+});
+
+test('layer drag changes stacking order and Delete protects text inputs', async ({ page }) => {
+  await mockDesktop(page);
+  await createCarousel(page, /^Portrait/);
+  await page.getByRole('button', { name: 'Layers', exact: true }).click();
+  const layers = page.getByRole('group', { name: 'Select layer' }).getByRole('button');
+  const order = () => layers.evaluateAll((rows) => rows.map((row) => row.dataset.layerId));
+  const original = await order();
+  const source = await layers.nth(2).boundingBox();
+  const target = await layers.first().boundingBox();
+  await page.mouse.move(source.x + source.width - 14, source.y + source.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(target.x + target.width - 14, target.y + 8, { steps: 9 });
+  await page.mouse.up();
+  expect(await order()).toEqual([original[2], original[0], original[1], original[3]]);
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('synthetic-library')).projects[0]
+    .composition.layers.map((layer) => layer.id))).toEqual([original[3], original[1], original[0], original[2]]);
+
+  await layers.first().click();
+  await page.keyboard.press('Delete');
+  await expect(layers).toHaveCount(3);
+  await page.getByRole('button', { name: 'Add caption' }).click();
+  const caption = page.getByRole('textbox', { name: 'Caption text' });
+  await caption.fill('AB');
+  await caption.evaluate((element) => element.setSelectionRange(0, 0));
+  await caption.press('Delete');
+  await expect(caption).toHaveValue('B');
+  await expect(layers).toHaveCount(4);
 });

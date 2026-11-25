@@ -245,7 +245,14 @@ pub fn photo_image(cache: &Path, path: &Path, size: Option<u32>) -> Result<Vec<u
         }
         Ok(bytes)
     };
-    let bytes = decode().map_err(|error| disk_error(path, error))?;
+    #[cfg(target_os = "macos")]
+    let native_thumbnail = crate::jpeg_thumbnail::load(path, size);
+    #[cfg(not(target_os = "macos"))]
+    let native_thumbnail = None;
+    let bytes = match native_thumbnail {
+        Some(bytes) => bytes,
+        None => decode().map_err(|error| disk_error(path, error))?,
+    };
     if fs::create_dir_all(cache).is_ok() {
         if let Ok(mut temp) = NamedTempFile::new_in(cache) {
             if temp.write_all(&bytes).is_ok() {
@@ -401,6 +408,37 @@ mod tests {
             photo_image(&cache, &source, None)?,
             fs::read(&source).unwrap()
         );
+        Ok(())
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn native_jpeg_thumbnails_apply_orientation_and_keep_the_original() -> Result<()> {
+        let root = tempdir().unwrap();
+        let cache = root.path().join("cache");
+        let source = root.path().join("synthetic 景色.JPEG");
+        let mut original = Vec::new();
+        let mut encoder = JpegEncoder::new(&mut original);
+        // Little-endian TIFF directory with EXIF orientation 6 (90° clockwise).
+        encoder
+            .set_exif_metadata(vec![
+                0x49, 0x49, 0x2a, 0, 8, 0, 0, 0, 1, 0, 0x12, 1, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 0,
+                0, 0,
+            ])
+            .unwrap();
+        encoder.encode_image(&RgbImage::new(640, 480)).unwrap();
+        fs::write(&source, &original).unwrap();
+
+        let native =
+            crate::jpeg_thumbnail::load(&source, 320).expect("expected a native thumbnail");
+        assert_eq!(
+            image::load_from_memory(&native).unwrap().dimensions(),
+            (240, 320)
+        );
+        let thumbnail = photo_image(&cache, &source, Some(320))?;
+        assert_eq!(thumbnail, native);
+        assert_eq!(photo_image(&cache, &source, Some(320))?, thumbnail);
+        assert_eq!(photo_image(&cache, &source, None)?, original);
         Ok(())
     }
 

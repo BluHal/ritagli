@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod files;
+#[cfg(target_os = "macos")]
+mod jpeg_thumbnail;
 
 use files::{Photo, RelinkResult};
 use serde_json::Value;
