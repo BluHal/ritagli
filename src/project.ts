@@ -36,7 +36,7 @@ export interface Frame extends Placement {
   fill?: Fill;
   border?: string;
   borderWidth?: number;
-  crop: { x: number; y: number; zoom: number; ratio?: number };
+  crop: { x: number; y: number; zoom: number; ratio?: number; bounds?: Rect };
 }
 
 export interface Caption extends Placement {
@@ -73,15 +73,20 @@ export type Layer = Frame | Caption | PaperTape | Grid;
 
 export function gridFrames(grid: Grid) {
   const { cells } = gridGeometry(grid.layout, grid.dividers);
-  return cells.map((cell, index) => {
+  return cells.flatMap((cell, index) => {
     const w = cell.width * grid.w / 100;
     const h = cell.height * grid.h / 100;
     const gap = Math.max(0, Math.min(grid.gap, w - 1, h - 1));
     const placement = { x: grid.x + cell.x * grid.w / 100 + gap / 2, y: grid.y + cell.y * grid.h / 100 + gap / 2,
       w: w - gap, h: h - gap };
     grid.cells[index] ??= { ...placement, id: `${grid.id}:${index}`, kind: 'frame', crop: defaultCrop() };
-    Object.assign(grid.cells[index], placement);
-    return grid.cells[index];
+    const frame = grid.cells[index];
+    Object.assign(frame, placement);
+    const remaining = grid.visibleWidth === undefined ? w : grid.x + grid.visibleWidth - frame.x;
+    if (remaining <= 0) return [];
+    if (remaining < frame.w) frame.visibleWidth = remaining;
+    else delete frame.visibleWidth;
+    return [frame];
   });
 }
 
@@ -101,6 +106,7 @@ export interface Composition {
   template: string;
   ratio: Ratio;
   customRatio?: { width: number; height: number };
+  pageHeight?: number;
   count: number;
   background: Fill;
   slides: Record<number, Fill>;
@@ -138,6 +144,7 @@ export interface Template {
   background: Fill;
   slides?: Composition['slides'];
   customRatio?: Composition['customRatio'];
+  pageHeight?: number;
 }
 
 export const slideWidth = 360;
@@ -147,7 +154,11 @@ export function slideSize(composition: Composition) {
     : composition.ratio.split(':').map(Number);
   return { width: 1080, height: Math.round(1080 * height / width) };
 }
-export const slideHeight = (composition: Composition) => slideSize(composition).height / 3;
+export const slideHeight = (composition: Composition) => composition.pageHeight ?? slideSize(composition).height / 3;
+export function compositionSlideWidth(composition: Composition) {
+  const size = slideSize(composition);
+  return slideHeight(composition) * size.width / size.height;
+}
 
 export function validCustomRatio(width: number, height: number) {
   return Number.isInteger(width) && Number.isInteger(height) && width > 0 && height > 0 &&
@@ -242,17 +253,18 @@ function instantiate(template: Template): Composition {
   return {
     template: template.id, ratio: template.ratio, count: template.count,
     background: { ...template.background }, slides: structuredClone(template.slides ?? {}),
-    ...(template.customRatio ? { customRatio: { ...template.customRatio } } : {}), layers: structuredClone(template.layers),
+    ...(template.customRatio ? { customRatio: { ...template.customRatio } } : {}),
+    ...(template.pageHeight ? { pageHeight: template.pageHeight } : {}), layers: structuredClone(template.layers),
   };
 }
 
 export function saveTemplate(composition: Composition, name: string): Template {
-  const { ratio, count, background, slides, customRatio, layers } = structuredClone(composition);
+  const { ratio, count, background, slides, customRatio, pageHeight, layers } = structuredClone(composition);
   for (const layer of layers) {
     if (layer.kind === 'frame') delete layer.photoId;
     if (layer.kind === 'grid') for (const cell of layer.cells) delete cell.photoId;
   }
-  return { id: crypto.randomUUID(), name, ratio, count, background, slides, customRatio, layers };
+  return { id: crypto.randomUUID(), name, ratio, count, background, slides, customRatio, pageHeight, layers };
 }
 
 export function newProject(template: Template, name = 'Untitled carousel'): Project {
@@ -272,7 +284,7 @@ export function restoreComposition(project: Project) {
 export function setSlideCount(composition: Composition, count: number) {
   const previous = composition.count;
   composition.count = Math.max(1, Math.trunc(count));
-  const edge = Math.min(previous, composition.count) * slideWidth;
+  const edge = Math.min(previous, composition.count) * compositionSlideWidth(composition);
   composition.layers = composition.layers.filter((layer) => layer.x < edge);
   for (const layer of composition.layers) {
     if (layer.x + layerWidth(layer) > edge) layer.visibleWidth = edge - layer.x;
@@ -292,8 +304,17 @@ export function rotatePoint(layer: Layer, x: number, y: number, angle: number) {
   return { x: cx + dx * Math.cos(angle) - dy * Math.sin(angle), y: cy + dx * Math.sin(angle) + dy * Math.cos(angle) };
 }
 
+export function layerIntersectsSlide(layer: Layer, slide: number, width: number) {
+  const edge = layer.x + layerWidth(layer);
+  const bottom = layer.y + layer.h;
+  const angle = layer.rotation ?? 0;
+  const corners = [[layer.x, layer.y], [edge, layer.y], [layer.x, bottom], [edge, bottom]];
+  const horizontal = corners.map(([x, y]) => rotatePoint(layer, x, y, angle).x);
+  return Math.max(...horizontal) > slide * width && Math.min(...horizontal) < (slide + 1) * width;
+}
+
 export function editGeometry(composition: Composition, layer: Layer, edits: Partial<Rect>) {
-  const width = composition.count * slideWidth;
+  const width = composition.count * compositionSlideWidth(composition);
   const height = slideHeight(composition);
   if (edits.w !== undefined) {
     layer.w = Math.min(width * 2, Math.max(12, edits.w));
@@ -343,6 +364,7 @@ function validComposition(value: unknown): value is Composition {
   return isObject(value) && string(value.template) && projectRatios.some(ratio => ratio === value.ratio) &&
     (value.ratio !== 'custom' || (isObject(value.customRatio) && number(value.customRatio.width) && number(value.customRatio.height) &&
       validCustomRatio(value.customRatio.width, value.customRatio.height))) &&
+    (value.pageHeight === undefined || (number(value.pageHeight) && value.pageHeight > 0)) &&
     number(value.count) && Number.isInteger(value.count) && value.count > 0 && fill(value.background) &&
     isObject(value.slides) && Object.values(value.slides).every(fill) && Array.isArray(value.layers) &&
     value.layers.every(validLayer);
@@ -361,6 +383,10 @@ function validLayer(layer: unknown): layer is Layer {
       if (layer.kind === 'text') return (layer.paperLabel === undefined || typeof layer.paperLabel === 'boolean') && string(layer.text) && string(layer.color) && number(layer.size) && typeof layer.serif === 'boolean';
       return layer.kind === 'frame' && isObject(layer.crop) && number(layer.crop.x) && number(layer.crop.y) &&
         number(layer.crop.zoom) && layer.crop.zoom >= 1 &&
+        (layer.crop.bounds === undefined || (isObject(layer.crop.bounds) &&
+          number(layer.crop.bounds.x) && number(layer.crop.bounds.y) && number(layer.crop.bounds.w) && number(layer.crop.bounds.h) &&
+          layer.crop.bounds.x >= 0 && layer.crop.bounds.y >= 0 && layer.crop.bounds.w > 0 && layer.crop.bounds.h > 0 &&
+          layer.crop.bounds.x + layer.crop.bounds.w <= 1.000001 && layer.crop.bounds.y + layer.crop.bounds.h <= 1.000001)) &&
         (layer.crop.ratio === undefined || (number(layer.crop.ratio) && layer.crop.ratio > 0)) && (layer.photoId === undefined || string(layer.photoId)) &&
         (layer.fill === undefined || fill(layer.fill)) && (layer.border === undefined || string(layer.border)) &&
         (layer.borderWidth === undefined || number(layer.borderWidth));

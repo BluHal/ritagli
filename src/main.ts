@@ -5,8 +5,8 @@ import { presets as gridPresets } from './grid';
 import './style.css';
 import { example, featuredTemplates, loadShowcase } from './showcase';
 import {
-  applyTemplate, assignPhoto, defaultCrop, editGeometry, emptyLibrary, exportIssues, findLayer, gridFrames, mediaFrames, importTransfer, layerWidth, makeTransfer, newProject,
-  palette, projectRatios, restoreComposition, saveTemplate, setSlideCount, slideHeight, slideWidth, validCustomRatio, stickerStyles, templates, textureNames,
+  applyTemplate, assignPhoto, defaultCrop, editGeometry, emptyLibrary, exportIssues, findLayer, gridFrames, mediaFrames, importTransfer, layerIntersectsSlide, layerWidth, makeTransfer, newProject,
+  palette, projectRatios, restoreComposition, saveTemplate, setSlideCount, slideHeight, compositionSlideWidth, validCustomRatio, stickerStyles, templates, textureNames,
 } from './project';
 import type { Composition, Fill, Photo, Project, Ratio, Template } from './project';
 import { files, photoImage } from './desktop';
@@ -541,7 +541,7 @@ function drawTemplates(changing: boolean) {
     choice.className = 'template-card';
     choice.type = 'button';
     choice.dataset.action = `${action}:${item.id}`;
-    choice.append(gallery({ template: item.id, ratio: item.ratio, count: Math.min(item.count, 4), background: item.background, slides: item.slides ?? {}, customRatio: item.customRatio, layers: item.layers }));
+    choice.append(gallery({ template: item.id, ratio: item.ratio, count: Math.min(item.count, 4), background: item.background, slides: item.slides ?? {}, customRatio: item.customRatio, pageHeight: item.pageHeight, layers: item.layers }));
     const details = document.createElement('div');
     details.className = 'card-details';
     details.innerHTML = `<h2>${escape(item.name)}</h2><p>${item.ratio === 'custom' ? `${item.customRatio?.width}:${item.customRatio?.height}` : item.ratio} · ${item.count} slides · ${slotCount(item)} photo slots</p>`;
@@ -574,7 +574,7 @@ function editCanvasText() {
   host.querySelector('.canvas-caption')?.remove();
   const bounds = first.getBoundingClientRect();
   const hostBounds = host.getBoundingClientRect();
-  const scale = bounds.width / slideWidth;
+  const scale = bounds.width / compositionSlideWidth(project()!.composition);
   const input = document.createElement('textarea');
   input.className = 'canvas-caption';
   input.setAttribute('aria-label', 'Edit text on canvas');
@@ -696,7 +696,7 @@ function drawProjectPhotos(current: Project) {
 function editorWidth(host: HTMLElement) {
   const composition = project()!.composition;
   const visible = fitEntire ? project()!.composition.count : Math.min(2, project()!.composition.count);
-  return Math.max(1, Math.floor(Math.min(640, (host.clientWidth - 32) / visible, (host.clientHeight - 48) * slideWidth / slideHeight(composition))));
+  return Math.max(1, Math.floor(Math.min(640, (host.clientWidth - 32) / visible, (host.clientHeight - 48) * compositionSlideWidth(composition) / slideHeight(composition))));
 }
 
 function selectEditorLayer(id?: string) {
@@ -742,7 +742,7 @@ function syncEditorPanels() {
 }
 
 function layerStartSlide(x: number, count: number) {
-  return Math.min(count - 1, Math.max(0, Math.floor(x / slideWidth)));
+  return Math.min(count - 1, Math.max(0, Math.floor(x / compositionSlideWidth(project()!.composition))));
 }
 
 function updateInspector() {
@@ -756,7 +756,8 @@ function updateInspector() {
       }) : reframe ? [button('finish-reframe', 'Done reframing')] : [])] : []),
     ...(selected.kind === 'text' ? [button('edit-text', 'Edit text'), button('text-style:handwritten', 'Handwritten'), button('text-style:sans', 'Label'), button('text-style:serif', 'Title')] : []),
     ...(selected.kind === 'grid' ? [button('grid', 'Grid layout')] : []),
-    ...(selected.kind === 'paper-tape' ? [button('rotate-sticker', 'Rotate sticker')] : []),
+    ...(selected.kind === 'paper-tape' || (selected.kind === 'frame' && project()?.composition.layers.includes(selected))
+      ? [button('rotate-layer', selected.kind === 'paper-tape' ? 'Rotate sticker' : 'Rotate frame')] : []),
     button('duplicate-layer', 'Duplicate layer'), button('remove-layer', 'Delete layer'), button('deselect', 'Done'),
   ].join('') : [
     editorButton('media', 'Media', 'photos'), editorButton('add-text', 'Text', 'caption'),
@@ -790,7 +791,7 @@ function updateInspector() {
           <span class="layer-grip" aria-hidden="true">${icon('grip')}</span></button>`;
       }).reverse().join('') || '<p class="hint">Add a frame or caption to start layering.</p>'}</div>
       ${layer ? `<div class="button-row">${button('remove-layer', 'Delete', 'warning')}</div>
-        <div class="geometry">${fields.map((field, index) => `<label>${['X', 'Y', 'Width', 'Height'][index]}<input type="number" data-geometry="${field}" value="${Math.round(layer[field])}"></label>`).join('')}</div>` : ''}
+        <div class="geometry">${(current.composition.layers.includes(layer) ? fields : []).map((field, index) => `<label>${['X', 'Y', 'Width', 'Height'][index]}<input type="number" data-geometry="${field}" value="${Math.round(layer[field])}"></label>`).join('')}</div>` : ''}
     </section>
     ${layer?.kind === 'frame' ? `<section><h2>Photo</h2>
       ${layer.photoId && missing.has(layer.photoId) ? '<p class="warning">Missing original</p>' : ''}
@@ -1020,7 +1021,7 @@ function updateProjectPhotoCount() {
   modal.querySelector('#selection-count')!.textContent = `${projectPhotoSelection!.selected.size} selected`;
 }
 
-let pendingFormat: Pick<Composition, 'ratio' | 'customRatio'> | undefined;
+let pendingFormat: Pick<Composition, 'ratio' | 'customRatio' | 'pageHeight'> | undefined;
 
 function chooseFormat(composition: Composition) {
   openModal(`${modalHeading('Project format')}
@@ -1049,7 +1050,7 @@ function showPreview(template?: Template, format?: typeof pendingFormat) {
     ${template ? button(`create-from:${template.id}`, 'Use this template', 'primary') : format ? button('apply-format', 'Apply format', 'primary') : ''}</div>`,
   title, 'swipe-dialog');
   const host = modal.querySelector<HTMLElement>('#swipe')!;
-  const width = Math.max(180, Math.floor(Math.min(modal.clientWidth - 44, (window.innerHeight - 245) * slideWidth / slideHeight(composition), 480)));
+  const width = Math.max(180, Math.floor(Math.min(modal.clientWidth - 44, (window.innerHeight - 245) * compositionSlideWidth(composition) / slideHeight(composition), 480)));
   host.style.width = `${width}px`;
   swiping = studio(host, {
     composition, missing, images: sample?.images ?? images, slide: previewSlide, size: width, crop: false,
@@ -1161,7 +1162,7 @@ async function exportProject() {
     for (let i = 0; i < composition.count; i++) {
       announce(`Rendering slide ${i + 1} of ${composition.count}…`);
       const used = new Set(mediaFrames(composition).flatMap((layer) => layer.photoId &&
-        layer.x + layerWidth(layer) > i * slideWidth && layer.x < (i + 1) * slideWidth ? [layer.photoId] : []));
+        layerIntersectsSlide(layer, i, compositionSlideWidth(composition)) ? [layer.photoId] : []));
       for (const [id, source] of originals) {
         if (used.has(id)) continue;
         if (isVideo(source)) disposeVideo(source);
@@ -1418,8 +1419,8 @@ async function act(action: string) {
       openModal(`${modalHeading('Stickers')}<div class="button-row">${Object.entries(stickerStyles)
         .map(([style, label]) => button(`insert-sticker:${style}`, label)).join('')}</div>`, 'Stickers');
       break;
-    case 'rotate-sticker':
-      if (layer?.kind === 'paper-tape') {
+    case 'rotate-layer':
+      if (layer && (layer.kind === 'paper-tape' || layer.kind === 'frame')) {
         layer.rotation = ((layer.rotation ?? 0) + Math.PI / 12) % (Math.PI * 2);
         editor?.redraw();
         persist(true);
@@ -1439,7 +1440,7 @@ async function act(action: string) {
     case 'insert-sticker':
       if (current && Object.hasOwn(stickerStyles, arg)) {
         modal.close();
-        const tape = { id: crypto.randomUUID(), kind: 'paper-tape' as const, style: arg as keyof typeof stickerStyles, x: activeSlide * slideWidth + 55, y: 80, w: 80, h: 24 };
+        const tape = { id: crypto.randomUUID(), kind: 'paper-tape' as const, style: arg as keyof typeof stickerStyles, x: activeSlide * compositionSlideWidth(current.composition) + 55, y: 80, w: 80, h: 24 };
         current.composition.layers.push(tape);
         activeLayer = tape.id;
         updateInspector();
@@ -1455,7 +1456,7 @@ async function act(action: string) {
       if (current && gridPresets.some(([id]) => id === arg)) {
         const grid = layer?.kind === 'grid' ? layer : {
           id: crypto.randomUUID(), kind: 'grid' as const, layout: arg, gap: 6, dividers: {}, cells: [],
-          x: activeSlide * slideWidth + 48, y: 72, w: 264, h: 294,
+          x: activeSlide * compositionSlideWidth(current.composition) + 48, y: 72, w: 264, h: 294,
         };
         if (layer !== grid) current.composition.layers.push(grid);
         if (grid.layout !== arg) grid.dividers = {};
@@ -1542,6 +1543,7 @@ async function act(action: string) {
       break;
     case 'crop-ratio':
       if (crop && layer?.kind === 'frame') {
+        delete layer.crop.bounds;
         layer.crop.ratio = Number(arg);
         updateInspector();
         editor?.redraw();
@@ -1613,7 +1615,7 @@ root.addEventListener('submit', (event) => {
       form.querySelector('#format-error')!.textContent = 'Enter a custom height between 10% and 400% of its width.';
       return;
     }
-    pendingFormat = { ratio: ratio as Ratio, customRatio: ratio === 'custom' ? { width, height } : project()?.composition.customRatio };
+    pendingFormat = { ratio: ratio as Ratio, pageHeight: slideHeight(project()!.composition), customRatio: ratio === 'custom' ? { width, height } : project()?.composition.customRatio };
     showPreview(undefined, pendingFormat);
   } else if (form.dataset.form.startsWith('new:') && name && (view === 'templates' || view === 'home')) {
     const templateId = form.dataset.form.slice(4);

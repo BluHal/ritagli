@@ -41,12 +41,10 @@ export async function mp4Slide(composition: Composition, slide: number, original
     }));
     draw();
     recorder.start();
-    void Promise.all(clips.map(clip => clip.play())).catch(() => {
-      if (recorder.state !== 'inactive') recorder.stop();
-    });
+    const playing = Promise.all(clips.map(clip => clip.play()));
     timer = setInterval(draw, 1000 / 30);
     stopTimer = setTimeout(() => { if (recorder.state !== 'inactive') recorder.stop(); }, duration * 1000);
-    return await recording;
+    return await Promise.race([recording, playing.then(() => recording)]);
   } finally {
     clearInterval(timer);
     clearTimeout(stopTimer);

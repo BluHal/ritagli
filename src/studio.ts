@@ -1,9 +1,9 @@
 import { mediaDimensions } from './video';
 import type { Media } from './video';
 import { gridGeometry } from './grid';
-import { defaultCrop, editGeometry, findLayer, gridFrames, layerWidth, rotatePoint, slideHeight, slideWidth } from './project';
+import { defaultCrop, editGeometry, findLayer, gridFrames, layerWidth, rotatePoint, slideHeight, compositionSlideWidth } from './project';
 import type { Composition, Fill, Layer } from './project';
-import { cropHandles, mediaCrop, renderSlide } from './render';
+import { cropEditor, cropHandles, mediaCrop, renderSlide } from './render';
 
 interface StudioActions {
   composition: Composition;
@@ -27,7 +27,7 @@ export function gallery(composition: Composition) {
   for (let index = 0; index < composition.count; index++) {
     const canvas = document.createElement('canvas');
     canvas.width = 120;
-    canvas.height = slideHeight(composition) / 3;
+    canvas.height = Math.max(1, Math.round(120 * slideHeight(composition) / compositionSlideWidth(composition)));
     canvas.setAttribute('aria-hidden', 'true');
     renderSlide(canvas, composition, index, () => undefined, { missing: new Set(), gallery: true });
     strip.append(canvas);
@@ -43,7 +43,7 @@ export function studio(host: HTMLElement, actions: StudioActions, preview = fals
   const { composition, images, missing } = actions;
   const height = slideHeight(composition);
   const width = actions.size;
-  const scale = width / slideWidth;
+  const scale = width / compositionSlideWidth(composition);
   const track = document.createElement('div');
   track.className = preview ? 'film preview-film' : 'film';
   track.style.setProperty('--slide-width', `${width}px`);
@@ -143,8 +143,11 @@ export function studio(host: HTMLElement, actions: StudioActions, preview = fals
     down.preventDefault();
     const start = point(down.clientX, down.clientY);
     const selected = findLayer(composition, actions.active);
-    const handle = actions.crop && selected?.kind === 'frame' && cropHandles({ ...selected, w: layerWidth(selected) })
-      .find(handle => Math.hypot(start.x - handle.x, start.y - handle.y) <= 11);
+    const selectedMedia = selected?.kind === 'frame' && selected.photoId ? images.get(selected.photoId) : undefined;
+    const cropView = actions.crop && selected?.kind === 'frame' && selectedMedia ? cropEditor(selected, selectedMedia) : undefined;
+    const cropPoint = selected ? rotatePoint(selected, start.x, start.y, -(selected.rotation ?? 0)) : start;
+    const handle = cropView && cropHandles(cropView.selection)
+      .find(handle => Math.hypot(cropPoint.x - handle.x, cropPoint.y - handle.y) <= 11);
     const grid = selected?.kind === 'grid' ? selected : undefined;
     const divider = grid && gridGeometry(grid.layout, grid.dividers).dividers.find(divider => {
       const x = grid.x + divider.x * grid.w / 100;
@@ -158,8 +161,9 @@ export function studio(host: HTMLElement, actions: StudioActions, preview = fals
     const wasSelected = layer?.id === actions.active;
     const left = host.scrollLeft;
     const old = layer ? structuredClone(layer) : undefined;
+    const localStart = layer ? rotatePoint(layer, start.x, start.y, -(layer.rotation ?? 0)) : start;
     const resize = layer && actions.active === layer.id && !actions.crop && !actions.reframe &&
-      start.x >= layer.x + layerWidth(layer) - 12 && start.y >= layer.y + layer.h - 12;
+      localStart.x >= layer.x + layerWidth(layer) - 12 && localStart.y >= layer.y + layer.h - 12;
     let moved = false;
     if (preview) {
       dragging = true;
@@ -188,18 +192,34 @@ export function studio(host: HTMLElement, actions: StudioActions, preview = fals
         const image = images.get(layer.photoId);
         if (image) {
           const { width, height } = mediaDimensions(image);
-          const covered = mediaCrop(old, width, height).destination;
-          if (handle) {
-            const delta = 2 * (dx * handle.dx / old.w + dy * handle.dy / old.h);
-            layer.crop.zoom = Math.min(4, Math.max(1, old.crop.zoom * Math.exp(-delta)));
+          const { source, destination } = mediaCrop(old, width, height);
+          const local = rotatePoint(old, start.x + dx, start.y + dy, -(old.rotation ?? 0));
+          const deltaX = local.x - cropPoint.x;
+          const deltaY = local.y - cropPoint.y;
+          const limit = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
+          if (handle && cropView) {
+            const x1 = source.x / width;
+            const y1 = source.y / height;
+            const x2 = x1 + source.w / width;
+            const y2 = y1 + source.h / height;
+            const min = Math.min(0.025, (x2 - x1) / 2, (y2 - y1) / 2);
+            const left = handle.dx < 0 ? limit(x1 + deltaX / cropView.image.w, 0, x2 - min) : x1;
+            const right = handle.dx > 0 ? limit(x2 + deltaX / cropView.image.w, x1 + min, 1) : x2;
+            const top = handle.dy < 0 ? limit(y1 + deltaY / cropView.image.h, 0, y2 - min) : y1;
+            const bottom = handle.dy > 0 ? limit(y2 + deltaY / cropView.image.h, y1 + min, 1) : y2;
+            layer.crop.bounds = { x: left, y: top, w: right - left, h: bottom - top };
+            delete layer.crop.ratio;
             redraw();
             return;
           }
-          layer.crop.x = Math.min(1, Math.max(0, old.crop.x - dx / Math.max(1, covered.w - old.w)));
-          layer.crop.y = Math.min(1, Math.max(0, old.crop.y - dy / Math.max(1, covered.h - old.h)));
+          const overflowX = destination.w * (old.crop.bounds?.w ?? 1) * width / source.w - old.w;
+          const overflowY = destination.h * (old.crop.bounds?.h ?? 1) * height / source.h - old.h;
+          layer.crop.x = limit(old.crop.x - deltaX / Math.max(1, overflowX), 0, 1);
+          layer.crop.y = limit(old.crop.y - deltaY / Math.max(1, overflowY), 0, 1);
         }
       } else if (resize) {
-        editGeometry(composition, layer, { w: layerWidth(old) + dx, h: old.h + dy });
+        const local = rotatePoint(old, start.x + dx, start.y + dy, -(old.rotation ?? 0));
+        editGeometry(composition, layer, { w: layerWidth(old) + local.x - localStart.x, h: old.h + local.y - localStart.y });
       } else {
         editGeometry(composition, layer, { x: old.x + dx, y: old.y + dy });
       }
@@ -243,7 +263,7 @@ export function studio(host: HTMLElement, actions: StudioActions, preview = fals
 }
 
 export function addLayer(composition: Composition, slide: number, kind: 'frame' | 'text') {
-  const box = { id: crypto.randomUUID(), x: slide * slideWidth + 55, y: 80, w: 250, h: 250 };
+  const box = { id: crypto.randomUUID(), x: slide * compositionSlideWidth(composition) + 55, y: 80, w: 250, h: 250 };
   const layer: Layer = kind === 'frame' ? { ...box, kind, crop: defaultCrop() } :
     { ...box, kind, h: 56, text: 'New caption', size: 24, color: '#242a2f', serif: true };
   composition.layers.push(layer);

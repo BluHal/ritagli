@@ -113,3 +113,16 @@ test('custom templates preserve styling and clear media even in hidden grid cell
   assert.equal(grid.cells[3].photoId, 'clip');
   assert.equal(copy.composition.slides[1].color, '#eeeeee');
 });
+
+test('removing the final slide clips grids without blocking export for hidden media', async () => {
+  const { gridFrames } = await import('../src/project.ts');
+  const { composition } = newProject(templates[0]);
+  composition.count = 2;
+  const grid = { id: 'grid', kind: 'grid', x: 310, y: 20, w: 140, h: 200, layout: 'two-columns', gap: 0, dividers: {}, cells: [] };
+  assignPhoto(gridFrames(grid)[1], 'missing');
+  composition.layers = [grid];
+  setSlideCount(composition, 1);
+  assert.deepEqual(exportIssues(composition, new Set(['missing'])), { empty: 1, missing: [] });
+  setSlideCount(composition, 2);
+  assert.equal(gridFrames(grid).length, 1);
+});

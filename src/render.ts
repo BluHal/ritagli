@@ -1,6 +1,6 @@
 import { mediaDimensions } from './video';
 import type { Media } from './video';
-import { layerWidth, rotatePoint, slideHeight, slideSize, slideWidth, visibleLayers } from './project';
+import { layerIntersectsSlide, layerWidth, slideHeight, slideSize, compositionSlideWidth, visibleLayers } from './project';
 import type { Composition, Fill, Frame, Rect, Texture } from './project';
 
 export function coverCrop(frame: Frame, width: number, height: number) {
@@ -15,13 +15,28 @@ export function coverCrop(frame: Frame, width: number, height: number) {
 }
 
 export function mediaCrop(frame: Frame, width: number, height: number) {
-  const ratio = frame.crop.ratio ?? width / height;
-  const sourceWidth = Math.min(width, height * ratio);
-  const sourceHeight = Math.min(height, width / ratio);
+  const bounds = frame.crop.bounds ?? { x: 0, y: 0, w: 1, h: 1 };
+  const availableWidth = bounds.w * width;
+  const availableHeight = bounds.h * height;
+  const ratio = frame.crop.ratio ?? availableWidth / availableHeight;
+  const sourceWidth = Math.min(availableWidth, availableHeight * ratio);
+  const sourceHeight = Math.min(availableHeight, availableWidth / ratio);
   return {
-    source: { x: (width - sourceWidth) * frame.crop.x, y: (height - sourceHeight) * frame.crop.y, w: sourceWidth, h: sourceHeight },
+    source: { x: bounds.x * width + (availableWidth - sourceWidth) * frame.crop.x,
+      y: bounds.y * height + (availableHeight - sourceHeight) * frame.crop.y, w: sourceWidth, h: sourceHeight },
     destination: coverCrop(frame, sourceWidth, sourceHeight),
   };
+}
+
+export function cropEditor(frame: Frame, media: Media) {
+  const { width, height } = mediaDimensions(media);
+  const scale = Math.min(layerWidth(frame) / width, frame.h / height);
+  const image = { x: frame.x + (layerWidth(frame) - width * scale) / 2, y: frame.y + (frame.h - height * scale) / 2,
+    w: width * scale, h: height * scale };
+  const { source } = mediaCrop(frame, width, height);
+  const selection = { x: image.x + source.x * scale, y: image.y + source.y * scale,
+    w: source.w * scale, h: source.h * scale };
+  return { image, selection };
 }
 
 export function drawFrameImage(ctx: CanvasRenderingContext2D, frame: Frame, image: Media) {
@@ -125,6 +140,7 @@ export function renderSlide(
 ) {
   const ctx = canvas.getContext('2d')!;
   const height = slideHeight(composition);
+  const slideWidth = compositionSlideWidth(composition);
   const start = slide * slideWidth;
   ctx.setTransform(canvas.width / slideWidth, 0, 0, canvas.height / height, -start * canvas.width / slideWidth, 0);
   ctx.imageSmoothingQuality = 'high';
@@ -136,9 +152,7 @@ export function renderSlide(
   const galleryColors = ['#84939c', '#ac8776', '#7c8b80', '#b6a491', '#646f7b', '#a9afb2'];
   for (const [index, layer] of visibleLayers(composition).entries()) {
     const rotation = layer.rotation ?? 0;
-    const corners = [[layer.x, layer.y], [layer.x + layerWidth(layer), layer.y], [layer.x, layer.y + layer.h], [layer.x + layerWidth(layer), layer.y + layer.h]];
-    const edges = corners.map(([x, y]) => rotatePoint(layer, x, y, rotation).x);
-    if (Math.max(...edges) <= start || Math.min(...edges) >= start + slideWidth) continue;
+    if (!layerIntersectsSlide(layer, slide, slideWidth)) continue;
     const { x, y, w, h } = layer;
     ctx.save();
     if (rotation) {
@@ -270,10 +284,18 @@ export function renderSlide(
       ctx.lineWidth = 2;
       ctx.strokeRect(x, y, layerWidth(layer), h);
       ctx.fillStyle = '#645299';
-      if (guides.crop && layer.kind === 'frame' && layer.photoId) {
-        for (const handle of cropHandles({ ...layer, w: layerWidth(layer) })) {
+      const media = layer.kind === 'frame' && layer.photoId ? imageFor(layer.photoId) : undefined;
+      if (guides.crop && layer.kind === 'frame' && media) {
+        const { image, selection } = cropEditor(layer, media);
+        ctx.fillStyle = '#24212b';
+        ctx.fillRect(x, y, layerWidth(layer), h);
+        ctx.drawImage(media, image.x, image.y, image.w, image.h);
+        ctx.strokeStyle = '#fffaf0';
+        ctx.strokeRect(selection.x, selection.y, selection.w, selection.h);
+        for (const handle of cropHandles(selection)) {
           ctx.fillStyle = '#fffaf0';
           ctx.fillRect(handle.x - 4, handle.y - 4, 8, 8);
+          ctx.strokeStyle = '#645299';
           ctx.strokeRect(handle.x - 4, handle.y - 4, 8, 8);
         }
       } else ctx.fillRect(x + layerWidth(layer) - 10, y + h - 10, 10, 10);
