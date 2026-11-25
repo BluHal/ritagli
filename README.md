@@ -1,4 +1,4 @@
-# Contact Sheet
+# Ritagli
 
 An offline photo carousel editor for macOS and Windows. Select photos from a local library, compose them across slides using editable templates, and export numbered JPEGs.
 

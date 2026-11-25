@@ -274,7 +274,7 @@ export function readTransfer(value: unknown): ReturnType<typeof makeTransfer> {
   if (!isObject(value) || value.version !== 1 || !isObject(value.project) ||
       !Array.isArray(value.photos) || !value.photos.every((photo) => isObject(photo) &&
         string(photo.id) && string(photo.name) && string(photo.path) && number(photo.modified))) {
-    throw new Error('This is not a supported Contact Sheet project file.');
+    throw new Error('This is not a supported Ritagli project file.');
   }
   const project = value.project;
   if (!string(project.id) || !string(project.name) || !number(project.updated) ||

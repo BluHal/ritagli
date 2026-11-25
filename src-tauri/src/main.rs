@@ -113,5 +113,5 @@ fn main() {
             write_project
         ])
         .run(tauri::generate_context!())
-        .expect("failed to run Contact Sheet");
+        .expect("failed to run Ritagli");
 }

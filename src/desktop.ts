@@ -34,9 +34,9 @@ export const files = {
     `${empty} photo ${empty === 1 ? 'slot is' : 'slots are'} empty. Export the visible composition anyway?`,
     { title: 'Export slides', kind: 'warning', okLabel: 'Export anyway' },
   ),
-  openProject: () => open({ filters: [{ name: 'Contact Sheet project', extensions: ['carousel'] }] }),
+  openProject: () => open({ filters: [{ name: 'Ritagli project', extensions: ['carousel'] }] }),
   saveProject: (name: string) => save({ defaultPath: `${name.replace(/[\\/:*?"<>|]/g, '-')}.carousel`, filters: [
-    { name: 'Contact Sheet project', extensions: ['carousel'] },
+    { name: 'Ritagli project', extensions: ['carousel'] },
   ] }),
   readProject: (path: string) => invoke<unknown>('read_project', { path }),
   writeProject: (path: string, project: unknown) => invoke<void>('write_project', { path, project }),

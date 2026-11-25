@@ -79,7 +79,7 @@ const photos = (ids: Iterable<string>) => Array.from(ids, (id) => photoIndex.get
 
 root.innerHTML = `
   <header class="app-header">
-    <button class="brand" data-action="view:library"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>Contact Sheet</button>
+    <button class="brand" data-action="view:library"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>Ritagli</button>
     <nav aria-label="Workspace">
       ${button('view:library', 'Library')}${button('view:projects', 'Projects')}${button('view:templates', 'Templates')}
     </nav>

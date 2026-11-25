@@ -1,6 +1,6 @@
-# Contact Sheet
+# Ritagli
 
-Contact Sheet is an offline workspace for selecting photos and composing carousels.
+Ritagli is an offline workspace for selecting photos and composing carousels.
 
 ## Language
 
