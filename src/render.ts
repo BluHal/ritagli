@@ -127,7 +127,7 @@ export function drawFill(ctx: CanvasRenderingContext2D, fill: Fill, box: Rect) {
   ctx.restore();
 }
 
-interface Guides {
+export interface Guides {
   active?: string;
   missing: ReadonlySet<string>;
   gallery?: boolean;
