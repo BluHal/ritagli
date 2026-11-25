@@ -42,9 +42,15 @@ export interface Caption extends Placement {
   color: string;
   size: number;
   serif: boolean;
+  paperLabel?: boolean;
 }
 
-export type Layer = Frame | Caption;
+interface PaperTape extends Placement {
+  id: string;
+  kind: 'paper-tape';
+}
+
+export type Layer = Frame | Caption | PaperTape;
 
 export interface Composition {
   template: string;
@@ -132,11 +138,13 @@ export const templates: Template[] = [
     ? [frame(i, 23, 65, 151, 290, 7), frame(i, 186, 65, 151, 290, 7)]
     : [frame(i, 23, 39, 308, 234, 7), frame(i, 178, 286, 153, 133, 7)]), { color: '#c8cdc9', texture: 'grain', intensity: 0.4 }),
   template('paper', 'Paper Album', 5, [
-    frame(0, 25, 43, 233, 292, 8), frame(0, 174, 212, 161, 166, 8), text(0, 25, 391, 'A few favorites', 21, true),
-    frame(1, 42, 104, 306, 238, 9), text(1, 42, 356, 'From the album', 19, true),
+    frame(0, 25, 43, 233, 292, 8), frame(0, 174, 212, 161, 166, 8), text(0, 25, 391, 'Lunar field notes', 21, true),
+    frame(1, 42, 104, 382, 238, 9), text(1, 42, 356, 'Along the crater rim', 19, true),
+    { id: '', kind: 'paper-tape', x: 36, y: 31, w: 77, h: 23 },
+    { ...text(0, 183, 31, 'APOLLO 11', 13), w: 92, h: 23, paperLabel: true },
     frame(2, 24, 46, 234, 225, 8), frame(2, 142, 180, 195, 211, 8),
     frame(3, 48, 54, 243, 278, 8), frame(3, 189, 255, 139, 143, 8),
-    frame(4, 25, 97, 180, 241, 8), frame(4, 166, 62, 169, 213, 8), text(4, 32, 361, 'Keep this one', 20, true),
+    frame(4, 25, 97, 180, 241, 8), frame(4, 166, 62, 169, 213, 8), { ...text(4, 32, 361, 'July 1969', 20, true), w: 112, h: 32, paperLabel: true },
   ], { color: '#e7dccc', texture: 'recycled', intensity: 0.65 }),
   template('wide', 'Wide to Detail', 5, [
     frame(0, 22, 90, 445, 276),
@@ -262,7 +270,8 @@ function validComposition(value: unknown): value is Composition {
       if (!isObject(layer) || !string(layer.id) || !number(layer.x) || !number(layer.y) ||
           !number(layer.w) || !number(layer.h) || layer.w <= 0 || layer.h <= 0 ||
           (layer.visibleWidth !== undefined && (!number(layer.visibleWidth) || layer.visibleWidth <= 0))) return false;
-      if (layer.kind === 'text') return string(layer.text) && string(layer.color) && number(layer.size) && typeof layer.serif === 'boolean';
+      if (layer.kind === 'paper-tape') return true;
+      if (layer.kind === 'text') return (layer.paperLabel === undefined || typeof layer.paperLabel === 'boolean') && string(layer.text) && string(layer.color) && number(layer.size) && typeof layer.serif === 'boolean';
       return layer.kind === 'frame' && isObject(layer.crop) && number(layer.crop.x) && number(layer.crop.y) &&
         number(layer.crop.zoom) && layer.crop.zoom >= 1 && (layer.photoId === undefined || string(layer.photoId)) &&
         (layer.fill === undefined || fill(layer.fill)) && (layer.border === undefined || string(layer.border)) &&

@@ -1,14 +1,15 @@
 import './style.css';
+import { example, featuredTemplates, loadShowcase } from './showcase';
 import {
   applyTemplate, assignPhoto, defaultCrop, editGeometry, emptyLibrary, exportIssues, importTransfer, layerWidth, makeTransfer, newProject,
   palette, restoreComposition, setSlideCount, slideWidth, templates, textureNames,
 } from './project';
 import type { Fill, Photo, Project, Template } from './project';
 import { files, photoImage } from './desktop';
-import { coverCrop, drawFill, jpegSlide } from './render';
+import { coverCrop, drawFill, jpegSlide, renderSlide } from './render';
 import { addLayer, fillStyle, gallery, studio } from './studio';
 
-type View = 'library' | 'projects' | 'templates' | 'change-template' | 'editor';
+type View = 'home' | 'library' | 'projects' | 'templates' | 'change-template' | 'editor';
 type PhotoBrowseOptions = { query: string; filter: string; sort: string };
 const root = document.querySelector<HTMLElement>('#app')!;
 const escape = (value: string) => value.replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
@@ -45,7 +46,7 @@ function editorButton(action: string, label: string, glyph: keyof typeof icons, 
 }
 
 let library = emptyLibrary();
-let view: View = 'library';
+let view: View = 'home';
 let filter = 'all';
 const defaultPhotoBrowseOptions = { query: '', filter: 'all', sort: 'modified-desc' };
 const libraryPhotoOptions = { ...defaultPhotoBrowseOptions };
@@ -56,6 +57,7 @@ let crop = false;
 let showPhotos = false;
 let inspectorMode: 'layers' | 'fill' | undefined;
 let previewing = false;
+let previewSlide = 0;
 let ready = false;
 let loading = false;
 let exporting = false;
@@ -79,9 +81,9 @@ const photos = (ids: Iterable<string>) => Array.from(ids, (id) => photoIndex.get
 
 root.innerHTML = `
   <header class="app-header">
-    <button class="brand" data-action="view:library"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>Ritagli</button>
+    <button class="brand" aria-label="Ritagli Home" data-action="view:home"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>Ritagli</button>
     <nav aria-label="Workspace">
-      ${button('view:library', 'Library')}${button('view:projects', 'Projects')}${button('view:templates', 'Templates')}
+      ${button('view:home', 'Home')}${button('view:library', 'Library')}${button('view:projects', 'Projects')}${button('view:templates', 'Templates')}
     </nav>
     <div id="header-actions"></div>
   </header>
@@ -206,6 +208,7 @@ function show(viewName: View) {
   root.classList.toggle('editing', view === 'editor');
   drawHeader();
   if (view === 'library') drawLibrary();
+  if (view === 'home') drawHome();
   if (view === 'projects') drawProjects();
   if (view === 'templates' || view === 'change-template') drawTemplates(view === 'change-template');
   if (view === 'editor') drawEditor();
@@ -359,6 +362,38 @@ function drawLibraryResults() {
   mountThumbnails(results);
 }
 
+function drawHome() {
+  const recent = [...library.projects].sort((a, b) => b.updated - a.updated).slice(0, 6);
+  workspace.className = 'page home-page';
+  workspace.innerHTML = `
+    <div class="page-heading"><h1>Home</h1>${button('create-from:blank-portrait', 'Start blank', 'primary')}</div>
+    <section class="recent-projects"><h2>Recent projects</h2>${recent.length
+      ? recent.map(item => button(`open:${item.id}`, item.name)).join('')
+      : '<p>Your saved carousels will appear here.</p>'}</section>
+    <section class="showcase" aria-label="Template examples"></section>`;
+  const showcase = workspace.querySelector('.showcase')!;
+  for (const item of featuredTemplates) {
+    const card = document.createElement('button');
+    card.className = 'example-card';
+    card.dataset.action = `example:${item.id}`;
+    card.setAttribute('aria-label', `Preview ${item.name}`);
+    card.innerHTML = `<span class="example-art"></span><strong>${item.name}</strong>
+      <span>${item.ratio} · ${item.count} slides · ${slotCount(item)} photo slots</span>`;
+    showcase.append(card);
+    const sample = example(item);
+    void loadShowcase().then(() => {
+      if (!card.isConnected) return;
+      for (let slide = 0; slide < (item.id === 'paper' ? 2 : 1); slide++) {
+        const canvas = document.createElement('canvas');
+        canvas.width = 480;
+        canvas.height = 600;
+        renderSlide(canvas, sample.composition, slide, id => sample.images.get(id));
+        card.firstElementChild!.append(canvas);
+      }
+    }).catch(report);
+  }
+}
+
 function drawProjects() {
   const projects = [...library.projects].sort((a, b) => b.updated - a.updated);
   workspace.className = 'page';
@@ -423,8 +458,6 @@ function setActiveSlide(slide: number) {
     workspace.querySelector<HTMLButtonElement>('[data-action="prev-slide"]')!.disabled = slide === 0;
     workspace.querySelector<HTMLButtonElement>('[data-action="next-slide"]')!.disabled = slide === current.composition.count - 1;
   }
-  const previewCount = modal.querySelector<HTMLElement>('#preview-counter');
-  if (previewCount) previewCount.textContent = `${slide + 1} / ${current.composition.count}`;
   const slideOption = workspace.querySelector<HTMLOptionElement>('#fill-scope option[value=slide]');
   if (slideOption) slideOption.textContent = `Slide ${slide + 1}`;
   if (workspace.querySelector<HTMLSelectElement>('#fill-scope')?.value === 'slide') paintFillControls();
@@ -565,7 +598,7 @@ function updateInspector() {
     ${inspectorMode === 'layers' ? `<section>
       <div class="layer-list" role="group" aria-label="Select layer">${current.composition.layers.map((item, index) => {
         const photo = item.kind === 'frame' && item.photoId ? photoIndex.get(item.photoId) : undefined;
-        const title = item.kind === 'text' ? item.text.split('\n')[0] || 'Caption' : photo?.name ?? `Frame ${index + 1}`;
+        const title = item.kind === 'text' ? item.text.split('\n')[0] || 'Caption' : item.kind === 'paper-tape' ? 'Paper tape' : photo?.name ?? `Frame ${index + 1}`;
         const slide = layerStartSlide(item.x, current.composition.count) + 1;
         return `<button type="button" class="layer-item" data-layer-id="${escape(item.id)}" data-action="select-layer:${escape(item.id)}" aria-pressed="${activeLayer === item.id}" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown Delete"
           title="${escape(title)}"><span class="layer-sample" aria-hidden="true">
@@ -790,21 +823,30 @@ function updateProjectPhotoCount() {
   modal.querySelector('#selection-count')!.textContent = `${projectPhotoSelection!.selected.size} selected`;
 }
 
-function showPreview() {
-  const composition = project()?.composition;
+function showPreview(template?: Template) {
+  const sample = template && example(template);
+  const composition = sample?.composition ?? project()?.composition;
   if (!composition) return;
   previewing = true;
-  openModal(`${modalHeading('Carousel preview')}
+  const title = template?.name ?? 'Carousel preview';
+  previewSlide = template ? 0 : activeSlide;
+  openModal(`${modalHeading(title)}
     <div id="swipe" class="swipe" tabindex="0" aria-label="Swipe through slides"></div>
-    <div class="modal-actions preview-actions">${button('preview-prev', 'Previous')}<span id="preview-counter" aria-live="polite"></span>${button('preview-next', 'Next')}</div>`,
-  'Carousel preview', 'swipe-dialog');
+    <div class="modal-actions preview-actions">${button('preview-prev', 'Previous')}<span id="preview-counter" aria-live="polite"></span>${button('preview-next', 'Next')}
+    ${template ? button(`create-from:${template.id}`, 'Use this template', 'primary') : ''}</div>`,
+  title, 'swipe-dialog');
   const host = modal.querySelector<HTMLElement>('#swipe')!;
   const width = Math.max(180, Math.floor(Math.min(modal.clientWidth - 44, (window.innerHeight - 245) * (composition.ratio === '4:5' ? 0.8 : 1), 480)));
   host.style.width = `${width}px`;
   swiping = studio(host, {
-    composition, missing, images, slide: activeSlide, size: width, crop: false,
-    select: () => {}, pick: () => {}, commit: () => {}, slideChanged: setActiveSlide,
+    composition, missing, images: sample?.images ?? images, slide: previewSlide, size: width, crop: false,
+    select: () => {}, pick: () => {}, commit: () => {}, slideChanged: slide => {
+      previewSlide = slide;
+      if (!template) setActiveSlide(slide);
+      modal.querySelector('#preview-counter')!.textContent = `${slide + 1} / ${composition.count}`;
+    },
   }, true);
+  if (sample) void loadShowcase().then(() => swiping?.redraw()).catch(report);
   host.focus({ preventScroll: true });
 }
 
@@ -928,6 +970,7 @@ const catalog = [...templates, blank(false), blank(true)];
 
 function activate(item: Project, destination: View) {
   library.active = item.id;
+  item.updated = Date.now();
   activeSlide = Math.min(item.composition.count - 1, Math.max(0, item.editorSlide ?? 0));
   activeLayer = undefined;
   crop = false;
@@ -956,6 +999,11 @@ async function act(action: string) {
   const layer = selectedLayer();
   if (!ready) return;
   switch (command) {
+    case 'example': {
+      const template = featuredTemplates.find(item => item.id === arg);
+      if (template) showPreview(template);
+      break;
+    }
     case 'view': show(arg as View); break;
     case 'filter': filter = arg; drawLibrary(); workspace.querySelector('.library-scroll')!.scrollTop = 0; break;
     case 'close': modal.close(); break;
@@ -1002,7 +1050,10 @@ async function act(action: string) {
       break;
     }
     case 'create-from':
-      if (view === 'templates' && catalog.some((template) => template.id === arg)) {
+      if ((view === 'templates' || view === 'home') && catalog.some((template) => template.id === arg)) {
+        swiping?.dispose();
+        swiping = undefined;
+        previewing = false;
         askName('New carousel', `new:${arg}`, 'Untitled carousel');
       }
       break;
@@ -1087,8 +1138,8 @@ async function act(action: string) {
     case 'assign-active':
     case 'pick': placePhoto(arg); break;
     case 'preview': showPreview(); break;
-    case 'preview-prev': swiping?.go(activeSlide - 1); break;
-    case 'preview-next': swiping?.go(activeSlide + 1); break;
+    case 'preview-prev': swiping?.go(previewSlide - 1); break;
+    case 'preview-next': swiping?.go(previewSlide + 1); break;
     case 'prev-slide': editor?.go(activeSlide - 1); break;
     case 'next-slide': editor?.go(activeSlide + 1); break;
     case 'export': await exportProject(); break;
@@ -1178,7 +1229,7 @@ root.addEventListener('submit', (event) => {
   event.preventDefault();
   const values = new FormData(form);
   const name = String(values.get('name') ?? '').trim();
-  if (form.dataset.form.startsWith('new:') && name && view === 'templates') {
+  if (form.dataset.form.startsWith('new:') && name && (view === 'templates' || view === 'home')) {
     const templateId = form.dataset.form.slice(4);
     const template = catalog.find((item) => item.id === templateId);
     if (!template) return;
@@ -1478,7 +1529,7 @@ document.addEventListener('keydown', (event) => {
   const next = event.key === 'ArrowRight';
   if (!next && event.key !== 'ArrowLeft') return;
   const direction = next ? 1 : -1;
-  if (previewing) swiping?.go(activeSlide + direction);
+  if (previewing) swiping?.go(previewSlide + direction);
   else if (modal.open && modal.classList.contains('photo-dialog')) void act(next ? 'photo-next' : 'photo-prev');
   else if (!modal.open && view === 'editor') editor?.go(activeSlide + direction);
   else return;
@@ -1503,7 +1554,7 @@ async function start() {
     workspace.removeAttribute('aria-busy');
     const current = project();
     if (current) activeSlide = Math.min(current.composition.count - 1, Math.max(0, current.editorSlide ?? 0));
-    show(current ? 'editor' : 'library');
+    show('home');
     await refreshMissing();
     void files.onDrop((paths) => { void importPaths(paths).catch(report); }).catch(report);
     void files.onFocus(() => { void refreshMissing().catch(report); }).catch(report);

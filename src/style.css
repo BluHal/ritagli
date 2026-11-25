@@ -358,3 +358,14 @@ dialog form button { justify-self: end; }
 @media (prefers-reduced-motion: reduce) {
   * { scroll-behavior: auto !important; }
 }
+
+.home-page { --accent: #dfac88; --dark-accent: #30241c; }
+.recent-projects { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 26px; }
+.recent-projects h2 { margin-right: 8px; }
+.showcase { display: grid; grid-template-columns: 2fr 1fr; gap: 18px; max-width: 1080px; }
+.example-card { display: grid; gap: 8px; padding: 14px; text-align: left; overflow: hidden; }
+.example-art { display: flex; justify-content: center; overflow: hidden; background: #262521; }
+.example-art canvas { height: clamp(180px, 32vw, 370px); max-width: 100%; object-fit: contain; min-width: 0; }
+.example-card strong { font: 400 clamp(24px, 3vw, 40px) Georgia, serif; }
+.example-card > span:last-child { color: var(--muted); }
+@media (max-width: 640px) { .showcase { grid-template-columns: 1fr; } }

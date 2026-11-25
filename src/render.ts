@@ -119,11 +119,32 @@ export function renderSlide(
       ctx.rect(x, y, layerWidth(layer), h);
       ctx.clip();
     }
-    if (layer.kind === 'text') {
+    if (layer.kind === 'paper-tape') {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(w, h);
+      ctx.fillStyle = 'rgba(202, 167, 117, 0.84)';
+      ctx.beginPath();
+      ctx.moveTo(0.02, 0.2);
+      ctx.lineTo(1, 0);
+      ctx.lineTo(0.96, 0.35);
+      ctx.lineTo(1, 0.68);
+      ctx.lineTo(0.97, 0.83);
+      ctx.lineTo(0, 1);
+      ctx.lineTo(0.04, 0.65);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    } else if (layer.kind === 'text') {
       ctx.save();
       ctx.beginPath();
       ctx.rect(x, y, w, h);
       ctx.clip();
+      if (layer.paperLabel) {
+        ctx.fillStyle = '#d3b98c';
+        ctx.fillRect(x, y, w, h);
+        ctx.translate(5, 3);
+      }
       ctx.fillStyle = layer.color;
       ctx.font = `${layer.size}px ${layer.serif ? 'Georgia, serif' : 'Arial, sans-serif'}`;
       ctx.textBaseline = 'top';

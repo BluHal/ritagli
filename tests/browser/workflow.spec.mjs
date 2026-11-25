@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 
-async function mockDesktop(page) {
+async function mockDesktop(page, openLibrary = true) {
   await page.addInitScript(() => {
     let callback = 0;
     const photos = Array.from({ length: 20 }, (_, index) => ({
@@ -51,7 +51,7 @@ async function mockDesktop(page) {
     state.photos = photos;
   });
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'All photos' })).toBeVisible();
+  if (openLibrary) await page.getByRole('button', { name: 'Library', exact: true }).click();
 }
 
 async function exportDimensions(page) {
@@ -138,6 +138,7 @@ test('import, select, crop, reopen, swipe and export Portrait', async ({ page })
   expect(saved.x).toBeLessThan(0.5);
 
   await page.reload();
+  await page.getByRole('button', { name: 'Synthetic shoot', exact: true }).click();
   await expect(page.getByRole('textbox', { name: 'Project name' })).toHaveValue('Synthetic shoot');
   await page.getByRole('button', { name: 'Preview', exact: true }).click();
   await page.keyboard.press('ArrowRight');
@@ -526,4 +527,34 @@ test('layer drag changes stacking order and Delete protects text inputs', async 
   await caption.press('Delete');
   await expect(caption).toHaveValue('B');
   await expect(layers).toHaveCount(4);
+});
+
+test('Home previews finished examples and starts an empty editable Paper Album', async ({ page }) => {
+  await mockDesktop(page, false);
+  for (const name of ['Portrait', 'Paper Album']) {
+    await page.getByRole('button', { name: `Preview ${name}`, exact: true }).click();
+    await page.keyboard.press('ArrowRight');
+    await expect(page.locator('#preview-counter')).toContainText('2 /');
+    await page.getByRole('button', { name: 'Previous' }).click();
+    await expect(page.locator('#preview-counter')).toContainText('1 /');
+    if (name === 'Portrait') await page.keyboard.press('Escape');
+  }
+  await page.getByRole('button', { name: 'Use this template' }).click();
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Project name' })).toBeVisible();
+  await expect(page.locator('#save-state')).toHaveText('Saved locally');
+  const { projects, photos } = await page.evaluate(() => JSON.parse(localStorage.getItem('synthetic-library')));
+  expect(photos).toEqual([]);
+  const frames = projects[0].composition.layers.filter(layer => layer.kind === 'frame');
+  expect(frames).toHaveLength(9);
+  expect(frames.every(frame => !frame.photoId)).toBe(true);
+  await page.getByRole('button', { name: 'Layers', exact: true }).click();
+  await page.getByRole('button', { name: /Lunar field notes/ }).click();
+  await page.getByRole('textbox', { name: 'Caption text' }).fill('My field notes');
+  await page.getByRole('button', { name: 'Projects', exact: true }).click();
+  await page.getByRole('button', { name: 'Home', exact: true }).click();
+  await page.getByRole('button', { name: 'Start blank' }).click();
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Blank study');
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Project name' })).toHaveValue('Blank study');
 });
