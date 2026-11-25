@@ -375,3 +375,4 @@ dialog form button { justify-self: end; }
 .editor-dock { justify-content: center; }
 .crop-preset { display: grid; place-items: center; gap: 4px; font-size: 11px; }
 .crop-preset span { display: block; width: 14px; max-height: 20px; border: 1px solid currentColor; }
+.canvas-host .canvas-caption { position: absolute; z-index: 3; resize: none; min-width: 0; background: #faf0df; color: #30241c; }

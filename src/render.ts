@@ -1,4 +1,4 @@
-import { layerWidth, slideHeight, slideSize, slideWidth } from './project';
+import { layerWidth, rotatePoint, slideHeight, slideSize, slideWidth } from './project';
 import type { Composition, Fill, Frame, Rect, Texture } from './project';
 
 export function coverCrop(frame: Frame, width: number, height: number) {
@@ -132,9 +132,17 @@ export function renderSlide(
 
   const galleryColors = ['#84939c', '#ac8776', '#7c8b80', '#b6a491', '#646f7b', '#a9afb2'];
   for (const [index, layer] of composition.layers.entries()) {
-    if (layer.x + layerWidth(layer) <= start || layer.x >= start + slideWidth) continue;
+    const rotation = layer.rotation ?? 0;
+    const corners = [[layer.x, layer.y], [layer.x + layerWidth(layer), layer.y], [layer.x, layer.y + layer.h], [layer.x + layerWidth(layer), layer.y + layer.h]];
+    const edges = corners.map(([x, y]) => rotatePoint(layer, x, y, rotation).x);
+    if (Math.max(...edges) <= start || Math.min(...edges) >= start + slideWidth) continue;
     const { x, y, w, h } = layer;
     ctx.save();
+    if (rotation) {
+      ctx.translate(x + w / 2, y + h / 2);
+      ctx.rotate(rotation);
+      ctx.translate(-x - w / 2, -y - h / 2);
+    }
     if (layer.visibleWidth !== undefined) {
       ctx.beginPath();
       ctx.rect(x, y, layerWidth(layer), h);
@@ -154,7 +162,24 @@ export function renderSlide(
       ctx.lineTo(0, 1);
       ctx.lineTo(0.04, 0.65);
       ctx.closePath();
-      ctx.fill();
+      const style = layer.style ?? 'tape';
+      if (style === 'mark') {
+        ctx.beginPath();
+        ctx.moveTo(0, 0.6);
+        ctx.quadraticCurveTo(0.5, 0.95, 1, 0.35);
+        ctx.lineWidth = 0.08;
+        ctx.strokeStyle = '#7f4c41';
+        ctx.stroke();
+      } else if (style === 'corner') {
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(1, 0);
+        ctx.lineTo(0, 1);
+        ctx.fill();
+      } else {
+        if (style === 'scrap' || style === 'label') ctx.fillStyle = style === 'scrap' ? '#e6d1ab' : '#b8816e';
+        ctx.fill();
+      }
       ctx.restore();
     } else if (layer.kind === 'text') {
       ctx.save();
@@ -166,11 +191,15 @@ export function renderSlide(
         ctx.fillRect(x, y, w, h);
         ctx.translate(5, 3);
       }
+      ctx.globalAlpha = layer.opacity ?? 1;
       ctx.fillStyle = layer.color;
-      ctx.font = `${layer.size}px ${layer.serif ? 'Georgia, serif' : 'Arial, sans-serif'}`;
+      const font = layer.font ?? (layer.serif ? 'serif' : 'sans');
+      ctx.font = `${layer.size}px ${{ handwritten: 'cursive', serif: 'Georgia, serif', sans: 'Arial, sans-serif' }[font]}`;
+      ctx.textAlign = layer.align ?? 'left';
+      const anchor = ctx.textAlign === 'center' ? x + w / 2 : ctx.textAlign === 'right' ? x + w : x;
       ctx.textBaseline = 'top';
       const lines = layer.text.split('\n');
-      for (const [line, value] of lines.entries()) ctx.fillText(value, x, y + line * layer.size * 1.12, w);
+      for (const [line, value] of lines.entries()) ctx.fillText(value, anchor, y + line * layer.size * 1.12, w);
       ctx.restore();
     } else {
       const image = layer.photoId ? imageFor(layer.photoId) : undefined;

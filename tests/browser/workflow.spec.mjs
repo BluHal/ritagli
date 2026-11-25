@@ -353,7 +353,7 @@ test('editor tools and collapsible panels fit the minimum desktop window', async
   await expect(page.locator('#slide-counter')).toHaveText('Slide 5 of 5');
   await expect(page.getByRole('button', { name: 'Next slide' })).toBeDisabled();
   await page.getByRole('button', { name: 'Text', exact: true }).click();
-  await expect(page.getByRole('textbox', { name: 'Caption text' })).toBeFocused();
+  await expect(page.getByRole('textbox', { name: 'Edit text on canvas' })).toBeFocused();
   await page.getByLabel('Project options').click();
   await page.getByRole('button', { name: 'Remove last slide' }).click();
   await expect(page.locator('#slide-counter')).toHaveText('Slide 4 of 4');
@@ -523,7 +523,7 @@ test('layer drag changes stacking order and Delete protects text inputs', async 
   await page.keyboard.press('Delete');
   await expect(layers).toHaveCount(3);
   await page.getByRole('button', { name: 'Text', exact: true }).click();
-  const caption = page.getByRole('textbox', { name: 'Caption text' });
+  const caption = page.getByRole('textbox', { name: 'Edit text on canvas' });
   await caption.fill('AB');
   await caption.evaluate((element) => element.setSelectionRange(0, 0));
   await caption.press('Delete');

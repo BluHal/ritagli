@@ -23,6 +23,7 @@ export interface Rect {
 
 interface Placement extends Rect {
   visibleWidth?: number;
+  rotation?: number;
 }
 
 export interface Frame extends Placement {
@@ -43,11 +44,17 @@ export interface Caption extends Placement {
   size: number;
   serif: boolean;
   paperLabel?: boolean;
+  font?: 'handwritten' | 'serif' | 'sans';
+  align?: CanvasTextAlign;
+  opacity?: number;
 }
+
+export const stickerStyles = { tape: 'Paper tape', corner: 'Photo corner', label: 'Date label', scrap: 'Paper scrap', mark: 'Pen mark' } as const;
 
 interface PaperTape extends Placement {
   id: string;
   kind: 'paper-tape';
+  style?: keyof typeof stickerStyles;
 }
 
 export type Layer = Frame | Caption | PaperTape;
@@ -215,6 +222,14 @@ export function setSlideCount(composition: Composition, count: number) {
 
 export const layerWidth = (layer: Layer) => Math.min(layer.w, layer.visibleWidth ?? layer.w);
 
+export function rotatePoint(layer: Layer, x: number, y: number, angle: number) {
+  const cx = layer.x + layer.w / 2;
+  const cy = layer.y + layer.h / 2;
+  const dx = x - cx;
+  const dy = y - cy;
+  return { x: cx + dx * Math.cos(angle) - dy * Math.sin(angle), y: cy + dx * Math.sin(angle) + dy * Math.cos(angle) };
+}
+
 export function editGeometry(composition: Composition, layer: Layer, edits: Partial<Rect>) {
   const width = composition.count * slideWidth;
   const height = slideHeight(composition.ratio);
@@ -270,7 +285,8 @@ function validComposition(value: unknown): value is Composition {
       if (!isObject(layer) || !string(layer.id) || !number(layer.x) || !number(layer.y) ||
           !number(layer.w) || !number(layer.h) || layer.w <= 0 || layer.h <= 0 ||
           (layer.visibleWidth !== undefined && (!number(layer.visibleWidth) || layer.visibleWidth <= 0))) return false;
-      if (layer.kind === 'paper-tape') return true;
+      if (layer.rotation !== undefined && !number(layer.rotation)) return false;
+      if (layer.kind === 'paper-tape') return layer.style === undefined || (string(layer.style) && Object.hasOwn(stickerStyles, layer.style));
       if (layer.kind === 'text') return (layer.paperLabel === undefined || typeof layer.paperLabel === 'boolean') && string(layer.text) && string(layer.color) && number(layer.size) && typeof layer.serif === 'boolean';
       return layer.kind === 'frame' && isObject(layer.crop) && number(layer.crop.x) && number(layer.crop.y) &&
         number(layer.crop.zoom) && layer.crop.zoom >= 1 &&

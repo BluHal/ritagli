@@ -1,4 +1,4 @@
-import { defaultCrop, editGeometry, layerWidth, slideHeight, slideWidth } from './project';
+import { defaultCrop, editGeometry, layerWidth, rotatePoint, slideHeight, slideWidth } from './project';
 import type { Composition, Fill, Layer } from './project';
 import { cropHandles, mediaCrop, renderSlide } from './render';
 
@@ -98,8 +98,10 @@ export function studio(host: HTMLElement, actions: StudioActions, preview = fals
 
   function hit(clientX: number, clientY: number) {
     const { x, y } = point(clientX, clientY);
-    return composition.layers.findLast((layer) =>
-      x >= layer.x && y >= layer.y && x <= layer.x + layerWidth(layer) && y <= layer.y + layer.h);
+    return composition.layers.findLast(layer => {
+      const local = rotatePoint(layer, x, y, -(layer.rotation ?? 0));
+      return local.x >= layer.x && local.y >= layer.y && local.x <= layer.x + layerWidth(layer) && local.y <= layer.y + layer.h;
+    });
   }
 
   function go(index: number, smooth = true) {

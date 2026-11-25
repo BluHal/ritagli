@@ -2,7 +2,7 @@ import './style.css';
 import { example, featuredTemplates, loadShowcase } from './showcase';
 import {
   applyTemplate, assignPhoto, defaultCrop, editGeometry, emptyLibrary, exportIssues, importTransfer, layerWidth, makeTransfer, newProject,
-  palette, restoreComposition, setSlideCount, slideWidth, templates, textureNames,
+  palette, restoreComposition, setSlideCount, slideWidth, stickerStyles, templates, textureNames,
 } from './project';
 import type { Fill, Photo, Project, Template } from './project';
 import { files, photoImage } from './desktop';
@@ -517,6 +517,50 @@ function setActiveSlide(slide: number) {
   if (workspace.querySelector<HTMLSelectElement>('#fill-scope')?.value === 'slide') paintFillControls();
 }
 
+function editCanvasText() {
+  const layer = selectedLayer();
+  const host = workspace.querySelector<HTMLElement>('#canvas-host');
+  const first = host?.querySelector('canvas');
+  if (layer?.kind !== 'text' || !host || !first) return;
+  host.querySelector('.canvas-caption')?.remove();
+  const bounds = first.getBoundingClientRect();
+  const hostBounds = host.getBoundingClientRect();
+  const scale = bounds.width / slideWidth;
+  const input = document.createElement('textarea');
+  input.className = 'canvas-caption';
+  input.setAttribute('aria-label', 'Edit text on canvas');
+  input.value = layer.text;
+  Object.assign(input.style, {
+    left: `${bounds.left - hostBounds.left + host.scrollLeft + layer.x * scale}px`,
+    top: `${bounds.top - hostBounds.top + layer.y * scale}px`,
+    width: `${Math.max(90, layer.w * scale)}px`,
+    height: `${Math.max(42, layer.h * scale)}px`,
+    fontSize: `${Math.max(12, layer.size * scale)}px`,
+  });
+  input.addEventListener('input', event => {
+    event.stopPropagation();
+    layer.text = input.value;
+    layer.h = Math.max(layer.h, layer.text.split('\n').length * layer.size * 1.25);
+    const caption = workspace.querySelector<HTMLTextAreaElement>('#caption');
+    if (caption) caption.value = input.value;
+    editor?.redraw();
+  });
+  input.addEventListener('blur', () => {
+    input.remove();
+    persist(true);
+    updateInspector();
+  }, { once: true });
+  input.addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+      event.stopPropagation();
+      input.blur();
+    }
+  });
+  host.append(input);
+  input.focus({ preventScroll: true });
+  input.select();
+}
+
 function drawEditor() {
   const current = project();
   if (!current) return;
@@ -659,6 +703,8 @@ function updateInspector() {
         const [width, height] = label.split(':').map(Number);
         return `<button class="crop-preset" data-action="crop-ratio:${width / height}" aria-pressed="${selected.crop.ratio === width / height}"><span aria-hidden="true" style="aspect-ratio:${width}/${height}"></span>${label}</button>`;
       }) : reframe ? [button('finish-reframe', 'Done reframing')] : [])] : []),
+    ...(selected.kind === 'text' ? [button('edit-text', 'Edit text'), button('text-style:handwritten', 'Handwritten'), button('text-style:sans', 'Label'), button('text-style:serif', 'Title')] : []),
+    ...(selected.kind === 'paper-tape' ? [button('rotate-sticker', 'Rotate sticker')] : []),
     button('duplicate-layer', 'Duplicate layer'), button('remove-layer', 'Delete layer'), button('deselect', 'Done'),
   ].join('') : [
     editorButton('media', 'Media', 'photos'), editorButton('add-text', 'Text', 'caption'),
@@ -681,7 +727,7 @@ function updateInspector() {
     ${inspectorMode === 'layers' ? `<section>
       <div class="layer-list" role="group" aria-label="Select layer">${current.composition.layers.map((item, index) => {
         const photo = item.kind === 'frame' && item.photoId ? photoIndex.get(item.photoId) : undefined;
-        const title = item.kind === 'text' ? item.text.split('\n')[0] || 'Caption' : item.kind === 'paper-tape' ? 'Paper tape' : photo?.name ?? `Frame ${index + 1}`;
+        const title = item.kind === 'text' ? item.text.split('\n')[0] || 'Caption' : item.kind === 'paper-tape' ? stickerStyles[item.style ?? 'tape'] : photo?.name ?? `Frame ${index + 1}`;
         const slide = layerStartSlide(item.x, current.composition.count) + 1;
         return `<button type="button" class="layer-item" data-layer-id="${escape(item.id)}" data-action="select-layer:${escape(item.id)}" aria-pressed="${activeLayer === item.id}" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown Delete"
           title="${escape(title)}"><span class="layer-sample" aria-hidden="true">
@@ -706,7 +752,9 @@ function updateInspector() {
       <textarea id="caption" aria-label="Caption text" rows="3">${escape(layer.text)}</textarea>
       <label class="field-row">Text color <input id="text-color" type="color" value="${escape(layer.color)}"></label>
       <label class="field-row">Text size <input id="text-size" type="range" min="8" max="90" value="${layer.size}"></label>
-      <label class="field-row">Typeface <select id="text-face">${option('serif', 'Serif', layer.serif ? 'serif' : 'sans')}${option('sans', 'Sans serif', layer.serif ? 'serif' : 'sans')}</select></label>
+      <label class="field-row">Typeface <select id="text-face">${option('serif', 'Serif', layer.font ?? (layer.serif ? 'serif' : 'sans'))}${option('sans', 'Sans serif', layer.font ?? (layer.serif ? 'serif' : 'sans'))}${option('handwritten', 'Handwritten', layer.font)}</select></label>
+      <label class="field-row">Alignment <select id="text-align">${['left', 'center', 'right'].map(align => option(align, align, layer.align ?? 'left')).join('')}</select></label>
+      <label class="field-row">Opacity <input id="text-opacity" type="range" min="0" max="1" step="0.01" value="${layer.opacity ?? 1}"></label>
     </section>` : ''}
     ` : `<section>
       <label><span class="sr-only">Fill target</span><select id="fill-scope">${option('carousel', 'Whole carousel', fillScope)}
@@ -1273,8 +1321,31 @@ async function act(action: string) {
       }
       break;
     case 'sticker':
-      if (current) {
-        const tape = { id: crypto.randomUUID(), kind: 'paper-tape' as const, x: activeSlide * slideWidth + 55, y: 80, w: 80, h: 24 };
+      openModal(`${modalHeading('Stickers')}<div class="button-row">${Object.entries(stickerStyles)
+        .map(([style, label]) => button(`insert-sticker:${style}`, label)).join('')}</div>`, 'Stickers');
+      break;
+    case 'rotate-sticker':
+      if (layer?.kind === 'paper-tape') {
+        layer.rotation = ((layer.rotation ?? 0) + Math.PI / 12) % (Math.PI * 2);
+        editor?.redraw();
+        persist(true);
+      }
+      break;
+    case 'text-style':
+      if (layer?.kind === 'text' && (arg === 'handwritten' || arg === 'serif' || arg === 'sans')) {
+        layer.font = arg;
+        layer.size = arg === 'serif' ? 38 : arg === 'sans' ? 14 : 24;
+        layer.h = Math.max(layer.h, layer.size * 1.25);
+        editor?.redraw();
+        updateInspector();
+        persist(true);
+      }
+      break;
+    case 'edit-text': editCanvasText(); break;
+    case 'insert-sticker':
+      if (current && Object.hasOwn(stickerStyles, arg)) {
+        modal.close();
+        const tape = { id: crypto.randomUUID(), kind: 'paper-tape' as const, style: arg as keyof typeof stickerStyles, x: activeSlide * slideWidth + 55, y: 80, w: 80, h: 24 };
         current.composition.layers.push(tape);
         activeLayer = tape.id;
         updateInspector();
@@ -1325,9 +1396,7 @@ async function act(action: string) {
         syncEditorPanels();
         buildEditor();
         if (command === 'add-text') {
-          const caption = workspace.querySelector<HTMLTextAreaElement>('#caption');
-          caption?.focus();
-          caption?.select();
+          editCanvasText();
         }
         persist(true);
       }
@@ -1540,7 +1609,11 @@ root.addEventListener('change', (event) => {
     if (slideLabel) slideLabel.textContent = String(layerStartSlide(layer.x, current.composition.count) + 1);
     paintLayerSamples();
   } else if (layer?.kind === 'text' && input.id === 'text-face') {
-    layer.serif = value === 'serif';
+    if (value === 'serif' || value === 'sans' || value === 'handwritten') layer.font = value;
+  } else if (layer?.kind === 'text' && input.id === 'text-align') {
+    if (value === 'left' || value === 'center' || value === 'right') layer.align = value;
+  } else if (layer?.kind === 'text' && input.id === 'text-opacity') {
+    layer.opacity = Number(value);
   }
   editor?.redraw();
   persist(true);
