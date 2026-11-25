@@ -1,12 +1,14 @@
 use image::{
-    codecs::jpeg::JpegEncoder, codecs::png::PngEncoder, ImageDecoder, ImageEncoder, ImageReader,
+    codecs::jpeg::JpegEncoder, codecs::png::PngEncoder, ImageDecoder, ImageEncoder, ImageFormat,
+    ImageReader,
 };
+use mp4parse::{read_mp4, CodecType, SampleEntry, TrackType};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
     collections::{HashMap, HashSet},
     fs,
-    io::{self, Write},
+    io::{self, BufReader, Write},
     path::{Path, PathBuf},
     time::UNIX_EPOCH,
 };
@@ -77,12 +79,40 @@ fn is_video(path: &Path) -> bool {
         .is_some_and(|extension| extension.eq_ignore_ascii_case("mp4"))
 }
 
+const MAX_CLIP_BYTES: u64 = 128 * 1024 * 1024;
+
+fn supported_original(path: &Path, metadata: &fs::Metadata) -> bool {
+    let Ok(file) = fs::File::open(path) else {
+        return false;
+    };
+    let mut contents = BufReader::new(file);
+    if is_photo(path) {
+        return ImageReader::new(contents)
+            .with_guessed_format()
+            .is_ok_and(|reader| {
+                matches!(reader.format(), Some(ImageFormat::Jpeg | ImageFormat::Png))
+            });
+    }
+    if metadata.len() > MAX_CLIP_BYTES {
+        return false;
+    }
+    read_mp4(&mut contents).is_ok_and(|movie| {
+        movie.tracks.iter().any(|track| {
+            track.track_type == TrackType::Video && track.stsd.as_ref().is_some_and(|samples| {
+                samples.descriptions.iter().any(|sample| {
+                    matches!(sample, SampleEntry::Video(video) if video.codec_type == CodecType::H264)
+                })
+            })
+        })
+    })
+}
+
 pub fn video_bytes(path: &Path) -> Result<Vec<u8>> {
     if !is_video(path) {
         return Err(disk_error(path, "Expected an MP4 clip"));
     }
     let metadata = fs::metadata(path).map_err(|error| disk_error(path, error))?;
-    if metadata.len() > 128 * 1024 * 1024 {
+    if metadata.len() > MAX_CLIP_BYTES {
         return Err(disk_error(path, "MP4 clips must be 128 MiB or smaller"));
     }
     fs::read(path).map_err(|error| disk_error(path, error))
@@ -99,12 +129,9 @@ fn photo_paths(root: &Path) -> impl Iterator<Item = PathBuf> {
         .map(|entry| entry.into_path())
 }
 
-pub fn scan_batches(
-    roots: &[PathBuf],
-    mut send: impl FnMut(Vec<Photo>) -> Result<()>,
-) -> Result<()> {
+pub fn scan_import_candidates(roots: &[PathBuf]) -> Vec<Photo> {
     let mut seen = HashSet::new();
-    let mut batch = Vec::with_capacity(64);
+    let mut candidates = Vec::new();
     for path in roots.iter().flat_map(|path| photo_paths(path)) {
         let Ok(path) = fs::canonicalize(path) else {
             continue;
@@ -112,33 +139,33 @@ pub fn scan_batches(
         if !seen.insert(path.clone()) {
             continue;
         }
+        let Ok(metadata) = fs::metadata(&path) else {
+            continue;
+        };
+        if !supported_original(&path, &metadata) {
+            continue;
+        }
         let name = path
             .file_name()
             .unwrap_or_default()
             .to_string_lossy()
             .into_owned();
-        let modified = fs::metadata(&path)
-            .and_then(|metadata| metadata.modified())
+        let modified = metadata
+            .modified()
             .ok()
             .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
             .map_or(0, |duration| duration.as_secs());
         let id = blake3::hash(path.to_string_lossy().as_bytes())
             .to_hex()
             .to_string();
-        batch.push(Photo {
+        candidates.push(Photo {
             id,
             path,
             name,
             modified,
         });
-        if batch.len() == 64 {
-            send(std::mem::replace(&mut batch, Vec::with_capacity(64)))?;
-        }
     }
-    if !batch.is_empty() {
-        send(batch)?;
-    }
-    Ok(())
+    candidates
 }
 
 pub fn missing(photos: &[Photo]) -> Vec<String> {
@@ -333,7 +360,7 @@ mod tests {
     use tempfile::tempdir;
 
     #[test]
-    fn scan_imports_nested_jpg_and_png_by_reference_and_relinks_preserving_ids() -> Result<()> {
+    fn scans_nested_jpg_and_png_by_reference_and_relinks_preserving_ids() -> Result<()> {
         let root = tempdir().unwrap();
         let shoot = root.path().join("Shoot");
         let nested = shoot.join("Details");
@@ -342,11 +369,10 @@ mod tests {
         photo.save(shoot.join("wide.JPEG")).unwrap();
         photo.save(nested.join("detail.png")).unwrap();
         fs::write(nested.join("readme.txt"), "ignore").unwrap();
-        let mut batch = Vec::new();
-        scan_batches(&[shoot.clone(), nested], |photos| {
-            batch.extend(photos);
-            Ok(())
-        })?;
+        fs::write(shoot.join("invalid.png"), "invalid image").unwrap();
+        fs::write(shoot.join("invalid.mp4"), "invalid clip").unwrap();
+        let batch =
+            scan_import_candidates(&[shoot.clone(), nested.clone(), nested.join("detail.png")]);
         assert_eq!(batch.len(), 2);
         assert!(batch.iter().all(|photo| photo.path.is_file()));
         assert!(missing(&batch).is_empty());

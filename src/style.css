@@ -310,6 +310,10 @@ dialog form button { justify-self: end; }
 .picker-card .thumbnail { position: relative; width: 100%; height: auto; border-radius: 4px; text-align: center; }
 .picker-card .thumbnail canvas { position: absolute; inset: 0; }
 .picker-filename { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 6px 3px 2px; font-size: 12px; }
+.import-review .import-candidates { max-height: min(52vh, 510px); }
+.import-review .modal-actions { margin-top: 12px; }
+.import-review .picker-card { align-self: start; }
+.import-candidate-detail { display: block; color: var(--muted); padding: 0 3px 3px; font-size: 12px; }
 .picker-empty { padding: 14px; background: var(--work); border-radius: 6px; }
 .placement-tools { align-items: end; gap: 8px 12px; }
 .placement-tools label { flex: 1 1 125px; min-width: 0; }

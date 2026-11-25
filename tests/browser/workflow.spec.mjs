@@ -3,6 +3,7 @@ import { test, expect } from '@playwright/test';
 async function mockDesktop(page, openLibrary = true) {
   await page.addInitScript(() => {
     let callback = 0;
+    const callbacks = new Map();
     const photos = Array.from({ length: 20 }, (_, index) => ({
       id: `photo-${index + 1}`, path: `/shoot/${index + 1}.png`, name: `Photo ${String(index + 1).padStart(2, '0')}.png`, modified: 1000 - index,
     }));
@@ -17,20 +18,24 @@ async function mockDesktop(page, openLibrary = true) {
     const image = new Promise((resolve) => synthetic.toBlob(async (blob) => resolve(await blob.arrayBuffer()), 'image/png'));
 
     const state = window.testDesktop = { missing: [], exports: [], confirmations: 0, imported: photos.slice(0, 3), accept: true, imageRequests: [], heldImages: [] };
+    const listeners = new Map();
+    state.drop = (paths) => listeners.get('tauri://drag-drop')?.({ payload: { paths, position: { x: 12, y: 12 } } });
+    state.holdImages = sessionStorage.getItem('hold-library-thumbnails') === 'true';
     window.__TAURI_INTERNALS__ = {
       metadata: { currentWebview: { label: 'main' }, currentWindow: { label: 'main' } },
-      transformCallback: () => ++callback,
+      transformCallback: (handler) => {
+        callbacks.set(++callback, handler);
+        return callback;
+      },
       unregisterCallback: () => {},
       invoke: async (command, payload) => {
         switch (command) {
-          case 'plugin:event|listen': return 1;
+          case 'plugin:event|listen': listeners.set(payload.event, callbacks.get(payload.handler)); return 1;
           case 'load_library': return JSON.parse(localStorage.getItem('synthetic-library'));
           case 'save_library': localStorage.setItem('synthetic-library', JSON.stringify(payload.library)); return;
           case 'plugin:dialog|open': return payload.options.directory ? '/chosen-folder' : ['/shoot/1.png', '/shoot/2.png'];
           case 'plugin:dialog|message': state.confirmations++; return state.accept ? 'Export anyway' : 'Cancel';
-          case 'import_photos':
-            setTimeout(() => payload.batches.onmessage(state.imported), 100);
-            return state.imported;
+          case 'scan_import_candidates': return state.imported;
           case 'video_bytes': return state.videoBytes;
           case 'photo_image':
             state.imageRequests.push(payload.photo.id);
@@ -55,6 +60,11 @@ async function mockDesktop(page, openLibrary = true) {
   if (openLibrary) await page.getByRole('button', { name: 'Library', exact: true }).click();
 }
 
+async function importAll(page, from = 'Import folder') {
+  await page.getByRole('button', { name: from, exact: true }).click();
+  await page.getByRole('dialog', { name: 'Review import' }).getByRole('button', { name: 'Import all', exact: true }).click();
+}
+
 async function exportDimensions(page) {
   await page.getByRole('button', { name: 'Export JPEGs' }).click();
   await expect(page.getByRole('status')).toContainText('Exported');
@@ -72,17 +82,61 @@ async function createCarousel(page, layout, name = 'Untitled carousel') {
   await page.getByRole('button', { name: 'Create', exact: true }).click();
 }
 
+test('registers selected originals and leaves canceled candidates out of the library', async ({ page }) => {
+  await mockDesktop(page);
+  await page.evaluate(() => {
+    window.testDesktop.imported = Array.from({ length: 50 }, (_, index) => ({
+      id: `candidate-${index + 1}`,
+      path: `/shoot/${index + 1}.png`,
+      name: `Candidate ${String(index + 1).padStart(2, '0')}.png`,
+      modified: 1000 - index,
+    }));
+  });
+  const review = page.getByRole('dialog', { name: 'Review import' });
+  await page.getByRole('button', { name: 'Import folder' }).click();
+  await expect(review.getByRole('checkbox')).toHaveCount(50);
+  for (const candidate of (await review.getByRole('checkbox').all()).slice(0, 30)) await candidate.check();
+  await expect(review.getByText('30 selected', { exact: true })).toBeVisible();
+  await review.getByRole('button', { name: 'Import selected' }).click();
+  await expect(page.getByRole('status')).toHaveText('Imported 30 photos.');
+  await expect(page.getByRole('button', { name: /^Preview Candidate/ })).toHaveCount(30);
+
+  await page.getByRole('button', { name: 'Import photos' }).click();
+  await expect(review.getByText('Already in Library')).toHaveCount(30);
+  await review.getByRole('checkbox', { name: 'Candidate 31.png' }).check();
+  await review.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByRole('button', { name: /^Preview Candidate/ })).toHaveCount(30);
+  await expect(page.getByRole('button', { name: 'Import photos' })).toBeFocused();
+
+  await page.evaluate(() => window.testDesktop.drop(['/shoot']));
+  await expect(review.getByRole('checkbox')).toHaveCount(50);
+  await expect(review.getByText('Already in Library')).toHaveCount(30);
+  await review.getByRole('button', { name: 'Import all', exact: true }).click();
+  await expect(page.getByRole('status')).toHaveText('Imported 20 photos. 30 already in the Library.');
+  await expect(page.getByRole('button', { name: /^Preview Candidate/ })).toHaveCount(50);
+
+  await importAll(page, 'Import photos');
+  await expect(page.getByRole('status')).toHaveText('These originals are already in the Library.');
+  await page.reload();
+  await page.getByRole('button', { name: 'Library', exact: true }).click();
+  await expect(page.getByRole('button', { name: /^Preview Candidate/ })).toHaveCount(50);
+  await page.getByRole('button', { name: 'Preview Candidate 50.png' }).click();
+  await expect(page.getByRole('img', { name: 'Candidate 50.png' })).toBeVisible();
+});
+
 test('scrolling a large import drops queued thumbnails outside the visible grid', async ({ page }) => {
   await mockDesktop(page);
   await page.evaluate(() => {
     const desktop = window.testDesktop;
-    desktop.holdImages = true;
     desktop.imported = Array.from({ length: 1674 }, (_, index) => ({
       id: String(index), path: `/shoot/${index}.jpg`, name: `${index}.jpg`, modified: 1674 - index,
     }));
   });
-  await page.getByRole('button', { name: 'Import folder' }).click();
+  await importAll(page);
   await expect(page.getByRole('status')).toHaveText('Imported 1674 photos.');
+  await page.evaluate(() => sessionStorage.setItem('hold-library-thumbnails', 'true'));
+  await page.reload();
+  await page.getByRole('button', { name: 'Library', exact: true }).click();
   await page.waitForFunction(() => window.testDesktop.heldImages.length === 4);
   await page.locator('.library-scroll').evaluate(async (element) => {
     element.scrollTop = element.scrollHeight;
@@ -101,10 +155,10 @@ test('scrolling a large import drops queued thumbnails outside the visible grid'
 
 test('import, place, crop, reopen, swipe and export Portrait', async ({ page }) => {
   await mockDesktop(page);
-  await page.getByRole('button', { name: 'Import folder' }).click();
+  await importAll(page);
   await expect(page.getByRole('status')).toHaveText('Imported 3 photos.');
-  await page.getByRole('button', { name: 'Import folder' }).click();
-  await expect(page.getByRole('status')).toHaveText('No new JPEG or PNG files found.');
+  await importAll(page);
+  await expect(page.getByRole('status')).toHaveText('These originals are already in the Library.');
   await page.getByRole('button', { name: 'Preview Photo 01.png' }).click();
   await expect(page.getByRole('img', { name: 'Photo 01.png' })).toBeVisible();
   await page.keyboard.press('ArrowRight');
@@ -239,7 +293,7 @@ test('fill all 20 Monthly slots, preserve a seam, relink, restore and export squ
   test.setTimeout(60_000);
   await mockDesktop(page);
   await page.evaluate(() => { window.testDesktop.imported = window.testDesktop.photos; });
-  await page.getByRole('button', { name: 'Import photos' }).click();
+  await importAll(page, 'Import photos');
   await expect(page.getByRole('status')).toHaveText('Imported 20 photos.');
   await createCarousel(page, 'Blank 4:5');
   await page.getByRole('button', { name: 'Photos', exact: true }).click();
@@ -348,7 +402,7 @@ test('fill all 20 Monthly slots, preserve a seam, relink, restore and export squ
 
 test('favorites and album membership stay independent of placements', async ({ page }) => {
   await mockDesktop(page);
-  await page.getByRole('button', { name: 'Import folder' }).click();
+  await importAll(page);
   await expect(page.getByRole('status')).toHaveText('Imported 3 photos.');
   await page.getByRole('button', { name: 'Favorite Photo 01.png' }).click();
   await page.getByRole('button', { name: 'Favorites', exact: true }).click();
@@ -387,8 +441,8 @@ test('favorites and album membership stay independent of placements', async ({ p
   await page.getByLabel('Project options').click();
   await page.getByRole('button', { name: 'Library', exact: true }).click();
   await page.getByRole('button', { name: 'All photos', exact: true }).click();
-  await page.getByRole('button', { name: 'Import folder' }).click();
-  await expect(page.getByRole('status')).toHaveText('Imported 1 photo.');
+  await importAll(page);
+  await expect(page.getByRole('status')).toHaveText('Imported 1 photo. 2 already in the Library.');
   await expect(page.getByRole('button', { name: 'Preview Photo 02.png' })).toHaveCount(2);
 });
 
@@ -438,7 +492,7 @@ test('editor tools and collapsible panels fit the minimum desktop window', async
 test('All Photos filters, sorts, and previews the matching photos', async ({ page }) => {
   await mockDesktop(page);
   await page.evaluate(() => { window.testDesktop.missing = ['photo-3']; });
-  await page.getByRole('button', { name: 'Import folder' }).click();
+  await importAll(page);
   await expect(page.getByRole('button', { name: 'Relink 1 missing' })).toBeVisible();
   const tiles = page.getByRole('button', { name: /^Preview Photo/ });
   const sort = page.getByRole('combobox', { name: 'Sort', exact: true });
@@ -549,7 +603,7 @@ test('place different subsets from the same album and reopen a beta carousel', a
 test('catalog creation isolates projects and Library browse state', async ({ page }) => {
   await page.setViewportSize({ width: 760, height: 600 });
   await mockDesktop(page);
-  await page.getByRole('button', { name: 'Import folder' }).click();
+  await importAll(page);
   await expect(page.getByRole('status')).toHaveText('Imported 3 photos.');
   await expect(page.getByRole('navigation').getByRole('button', { name: 'Editor', exact: true })).toHaveCount(0);
   await createCarousel(page, /^Portrait/, 'First carousel');
@@ -708,7 +762,7 @@ test('a mixed carousel exports an MP4 and JPEG in slide order', async ({ page })
     window.testDesktop.videoBytes = await new Blob(chunks, { type: 'video/mp4' }).arrayBuffer();
     window.testDesktop.imported = [{ id: 'clip', name: 'Synthetic.mp4', path: '/shoot/Synthetic.mp4', modified: 1234 }];
   });
-  await page.getByRole('button', { name: 'Import folder' }).click();
+  await importAll(page);
   await expect(page.getByRole('button', { name: 'Preview Synthetic.mp4' })).toBeVisible();
   await createCarousel(page, 'Blank 4:5');
   await page.getByRole('button', { name: 'Media', exact: true }).click();
