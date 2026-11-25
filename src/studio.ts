@@ -4,21 +4,25 @@ import { gridGeometry } from './grid';
 import { defaultCrop, editGeometry, findLayer, gridFrames, layerWidth, rotatePoint, slideHeight, compositionSlideWidth } from './project';
 import type { Composition, Fill, Layer } from './project';
 import { cropEditor, cropHandles, mediaCrop, renderSlide } from './render';
+import type { Guides } from './render';
 
-interface StudioActions {
+interface FilmOptions {
   composition: Composition;
-  missing: Set<string>;
   images: ReadonlyMap<string, Media>;
-  active?: string;
   slide: number;
   size: number;
+  slideChanged: (index: number) => void;
+}
+
+interface StudioActions extends FilmOptions {
+  missing: Set<string>;
+  active?: string;
   crop: boolean;
   reframe?: boolean;
   toggleReframe?: () => void;
   select: (layer?: Layer) => void;
   pick: (id: string) => void;
   commit: () => void;
-  slideChanged: (index: number) => void;
 }
 
 export function gallery(composition: Composition) {
@@ -39,13 +43,11 @@ export function fillStyle(fill: Fill | undefined) {
   return fill?.color ?? '#efebe1';
 }
 
-export function studio(host: HTMLElement, actions: StudioActions, preview = false) {
-  const { composition, images, missing } = actions;
+function mountFilm(host: HTMLElement, { composition, images, size: width, slide }: FilmOptions, guides?: () => Guides) {
   const height = slideHeight(composition);
-  const width = actions.size;
   const scale = width / compositionSlideWidth(composition);
   const track = document.createElement('div');
-  track.className = preview ? 'film preview-film' : 'film';
+  track.className = 'film';
   track.style.setProperty('--slide-width', `${width}px`);
   host.replaceChildren(track);
   host.dataset.slideWidth = String(width);
@@ -53,8 +55,7 @@ export function studio(host: HTMLElement, actions: StudioActions, preview = fals
   const visible = new Set<HTMLCanvasElement>();
 
   function paintCanvas(canvas: HTMLCanvasElement) {
-    renderSlide(canvas, composition, canvases.get(canvas)!, (id) => images.get(id),
-      preview ? undefined : { missing, active: actions.active, crop: actions.crop });
+    renderSlide(canvas, composition, canvases.get(canvas)!, id => images.get(id), guides?.());
   }
 
   let animation = 0;
@@ -77,7 +78,7 @@ export function studio(host: HTMLElement, actions: StudioActions, preview = fals
         canvas.width = canvas.width;
       }
     }
-  }, { root: host, rootMargin: '40px' });
+  }, { root: host, rootMargin: guides ? '40px' : '0px 100%' });
 
   const pixelRatio = Math.min(2, devicePixelRatio || 1);
   for (let index = 0; index < composition.count; index++) {
@@ -91,8 +92,100 @@ export function studio(host: HTMLElement, actions: StudioActions, preview = fals
     panel.append(canvas);
     track.append(panel);
     canvases.set(canvas, index);
+    if (!guides && Math.abs(index - slide) <= 1) paintCanvas(canvas);
     observation.observe(canvas);
   }
+
+  function dispose() {
+    cancelAnimationFrame(animation);
+    observation.disconnect();
+  }
+
+  return { track, scale, redraw, dispose };
+}
+
+export function preview(host: HTMLElement, options: FilmOptions) {
+  // Rendering grid cells updates their derived geometry. Give Preview its own Composition.
+  const composition = structuredClone(options.composition);
+  const film = mountFilm(host, { ...options, composition });
+  const { size: width, slideChanged } = options;
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  const threshold = Math.min(32, width / 4);
+  let slide = options.slide;
+  let pointer: { id: number; x: number; left: number } | undefined;
+  let settle: ReturnType<typeof setTimeout> | undefined;
+  let wheelDelta = 0;
+  const events = new AbortController();
+  const listener = { signal: events.signal };
+  const clampOffset = (offset: number) => Math.max(-width, Math.min(width, offset));
+
+  function go(index: number, smooth = true) {
+    clearTimeout(settle);
+    settle = undefined;
+    wheelDelta = 0;
+    slide = Math.max(0, Math.min(composition.count - 1, index));
+    host.scrollTo({ left: slide * width, behavior: smooth && !reducedMotion.matches ? 'smooth' : 'instant' });
+    slideChanged(slide);
+  }
+
+  host.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0 || pointer) return;
+    clearTimeout(settle);
+    settle = undefined;
+    wheelDelta = 0;
+    pointer = { id: event.pointerId, x: event.clientX, left: host.scrollLeft };
+    host.scrollTo({ left: pointer.left, behavior: 'instant' });
+    host.setPointerCapture(event.pointerId);
+    host.classList.add('dragging');
+  }, listener);
+
+  host.addEventListener('pointermove', (event) => {
+    if (pointer?.id !== event.pointerId) return;
+    host.scrollLeft = pointer.left + clampOffset(pointer.x - event.clientX);
+  }, listener);
+
+  function finishDrag(event: PointerEvent) {
+    if (pointer?.id !== event.pointerId) return;
+    const distance = pointer.x - event.clientX;
+    pointer = undefined;
+    host.classList.remove('dragging');
+    go(slide + (event.type === 'pointerup' && Math.abs(distance) >= threshold ? Math.sign(distance) : 0));
+  }
+
+  host.addEventListener('pointerup', finishDrag, listener);
+  host.addEventListener('pointercancel', finishDrag, listener);
+  host.addEventListener('lostpointercapture', finishDrag, listener);
+
+  host.addEventListener('wheel', (event) => {
+    if (event.ctrlKey) return;
+    const delta = Math.abs(event.deltaX) >= Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+    if (!delta) return;
+    event.preventDefault();
+    if (pointer) return;
+    let distance = delta;
+    if (event.deltaMode === WheelEvent.DOM_DELTA_LINE) distance *= 16;
+    if (event.deltaMode === WheelEvent.DOM_DELTA_PAGE) distance *= width;
+    wheelDelta = clampOffset(wheelDelta + distance);
+    host.scrollLeft = slide * width + wheelDelta;
+    clearTimeout(settle);
+    settle = setTimeout(() => go(slide + (Math.abs(wheelDelta) >= threshold ? Math.sign(wheelDelta) : 0)), 130);
+  }, { ...listener, passive: false });
+
+  go(slide, false);
+  return {
+    redraw: film.redraw,
+    step: (direction: number) => { if (!pointer) go(slide + direction); },
+    dispose: () => {
+      clearTimeout(settle);
+      events.abort();
+      film.dispose();
+    },
+  };
+}
+
+export function studio(host: HTMLElement, actions: StudioActions) {
+  const { composition, images, missing, size: width } = actions;
+  const { track, scale, redraw, dispose } = mountFilm(host, actions, () => ({ missing, active: actions.active, crop: actions.crop }));
 
   function point(clientX: number, clientY: number) {
     const bounds = track.querySelector('canvas')?.getBoundingClientRect();
@@ -116,27 +209,13 @@ export function studio(host: HTMLElement, actions: StudioActions, preview = fals
   }
 
   let slide = actions.slide;
-  let settle: ReturnType<typeof setTimeout> | undefined;
-  let dragging = false;
   host.onscroll = () => {
     const index = Math.max(0, Math.min(composition.count - 1, Math.round(host.scrollLeft / width)));
     if (slide !== index) {
       slide = index;
       actions.slideChanged(index);
     }
-    if (preview) {
-      clearTimeout(settle);
-      if (!dragging) settle = setTimeout(() => {
-        if (Math.abs(host.scrollLeft - slide * width) > 2) go(slide);
-      }, 130);
-    }
   };
-
-  host.onwheel = preview ? (event) => {
-    if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
-    event.preventDefault();
-    host.scrollLeft += event.deltaY * (event.deltaMode === 1 ? 16 : 1);
-  } : null;
 
   host.onpointerdown = (down) => {
     if (down.button !== 0 || !(down.target instanceof HTMLCanvasElement)) return;
@@ -157,28 +236,19 @@ export function studio(host: HTMLElement, actions: StudioActions, preview = fals
         : Math.abs(start.y - y) < 7 && start.x >= x && start.x <= x + divider.width * grid.w / 100;
     });
     const gridHandle = grid && Math.abs(start.x - grid.x - grid.w) <= 12 && Math.abs(start.y - grid.y - grid.h) <= 12;
-    const layer = preview ? undefined : handle || divider || gridHandle ? selected : hit(down.clientX, down.clientY, !down.shiftKey);
+    const layer = handle || divider || gridHandle ? selected : hit(down.clientX, down.clientY, !down.shiftKey);
     const wasSelected = layer?.id === actions.active;
-    const left = host.scrollLeft;
     const old = layer ? structuredClone(layer) : undefined;
     const localStart = layer ? rotatePoint(layer, start.x, start.y, -(layer.rotation ?? 0)) : start;
     const resize = layer && actions.active === layer.id && !actions.crop && !actions.reframe &&
       localStart.x >= layer.x + layerWidth(layer) - 12 && localStart.y >= layer.y + layer.h - 12;
     let moved = false;
-    if (preview) {
-      dragging = true;
-      host.classList.add('dragging');
-    }
     host.setPointerCapture(down.pointerId);
     host.onpointermove = (event) => {
       const dx = (event.clientX - down.clientX) / scale;
       const dy = (event.clientY - down.clientY) / scale;
       if (!moved && Math.hypot(dx, dy) < 4) return;
       moved = true;
-      if (preview) {
-        host.scrollLeft = left - (event.clientX - down.clientX);
-        return;
-      }
       if (!layer || !old) return;
       if (divider && grid) {
         const step = divider.axis === 'x' ? dx * 100 / grid.w : dy * 100 / grid.h;
@@ -229,16 +299,6 @@ export function studio(host: HTMLElement, actions: StudioActions, preview = fals
     const release = (event: PointerEvent) => {
       host.onpointermove = host.onpointerup = host.onpointercancel = null;
       if (host.hasPointerCapture(event.pointerId)) host.releasePointerCapture(event.pointerId);
-      if (preview) {
-        host.classList.remove('dragging');
-        dragging = false;
-        const delta = down.clientX - event.clientX;
-        const target = Math.abs(delta) > 32 && Math.abs(host.scrollLeft - left) < width / 2
-          ? Math.round(left / width) + Math.sign(delta)
-          : Math.round(host.scrollLeft / width);
-        go(target);
-        return;
-      }
       actions.select(layer);
       if (moved && layer) actions.commit();
       if (!moved && layer?.kind === 'frame' && event.type !== 'pointercancel') {
@@ -249,17 +309,8 @@ export function studio(host: HTMLElement, actions: StudioActions, preview = fals
     host.onpointerup = host.onpointercancel = release;
   };
 
-  if (preview) {
-    host.onkeydown = (event) => {
-      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-      event.preventDefault();
-      event.stopPropagation();
-      go(slide + (event.key === 'ArrowRight' ? 1 : -1));
-    };
-  } else host.onkeydown = null;
-
   go(slide, false);
-  return { redraw, go, hit, select: (id?: string) => { actions.active = id; redraw(); }, dispose: () => { clearTimeout(settle); cancelAnimationFrame(animation); observation.disconnect(); } };
+  return { redraw, go, hit, select: (id?: string) => { actions.active = id; redraw(); }, dispose };
 }
 
 export function addLayer(composition: Composition, slide: number, kind: 'frame' | 'text') {

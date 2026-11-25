@@ -324,10 +324,8 @@ dialog form button { justify-self: end; }
 .photo-dialog, .swipe-dialog { width: min(920px, calc(100% - 32px)); }
 .photo-large { display: grid; place-items: center; background: var(--work); min-height: 200px; }
 .photo-large img { max-height: 67vh; max-width: 100%; display: block; object-fit: contain; }
-.swipe { margin-inline: auto; background: #10151a; scroll-snap-type: x mandatory; scrollbar-width: none; cursor: grab; }
-.swipe::-webkit-scrollbar { display: none; }
-.swipe .slide-panel { scroll-snap-align: center; }
-.swipe.dragging { scroll-snap-type: none; cursor: grabbing; }
+.swipe { margin-inline: auto; overflow: hidden; background: var(--work); cursor: grab; }
+.swipe.dragging { cursor: grabbing; }
 .preview-actions { justify-content: center; gap: 16px; }
 .preview-actions span { min-width: 54px; text-align: center; }
 .missing-list { max-height: 45vh; overflow: auto; overflow-wrap: anywhere; }
@@ -347,7 +345,6 @@ dialog form button { justify-self: end; }
 .editing dialog::backdrop { background: #0b0b12d9; }
 .editing dialog .modal-heading h2 { font-family: inherit; font-size: 19px; font-weight: 620; line-height: 1.3; }
 .editing .swipe-dialog { width: min(740px, calc(100% - 32px)); }
-.editing .swipe { background: var(--work); }
 @media (max-width: 680px) {
   .editor-body { position: relative; }
   .editor-tray, .inspector { position: absolute; inset-block: 0; z-index: 2; width: min(235px, 65%); }

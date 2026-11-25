@@ -11,7 +11,7 @@ import {
 import type { Composition, Fill, Photo, Project, Ratio, Template } from './project';
 import { files, photoImage } from './desktop';
 import { drawFrameImage, drawFill, jpegSlide, renderSlide } from './render';
-import { addLayer, fillStyle, gallery, studio } from './studio';
+import { addLayer, fillStyle, gallery, preview, studio } from './studio';
 
 type View = 'home' | 'library' | 'projects' | 'templates' | 'change-template' | 'editor';
 type PhotoBrowseOptions = { query: string; filter: string; sort: string };
@@ -67,8 +67,7 @@ let fitEntire = false;
 let showCuts = false;
 let showPhotos = false;
 let inspectorMode: 'layers' | 'fill' | undefined;
-let previewing = false;
-let previewSlide = 0;
+let previewReturnFocus: HTMLButtonElement | undefined;
 let ready = false;
 let loading = false;
 let exporting = false;
@@ -112,7 +111,7 @@ function updatePlayback(now: number) {
 }
 const pendingImages = new Map<string, string>();
 let editor: ReturnType<typeof studio> | undefined;
-let swiping: ReturnType<typeof studio> | undefined;
+let swiping: ReturnType<typeof preview> | undefined;
 let disposeThumbnails: (() => void) | undefined;
 let disposePickerThumbnails: (() => void) | undefined;
 let resizeObserver: ResizeObserver | undefined;
@@ -242,6 +241,7 @@ async function refreshMissing() {
       drawPlacementResults();
       updateInspector();
       editor?.redraw();
+      swiping?.redraw();
       loadEditorImages();
     }
     else if (view === 'library') drawLibrary();
@@ -1045,25 +1045,33 @@ function showPreview(template?: Template, format?: typeof pendingFormat) {
   const current = project()?.composition;
   const composition = sample?.composition ?? (format && current ? { ...current, ...format } : current);
   if (!composition) return;
-  previewing = true;
+  previewReturnFocus = !template && !format ? workspace.querySelector<HTMLButtonElement>('[data-action="preview"]') ?? undefined : undefined;
   const title = template?.name ?? (format ? 'Format preview' : 'Carousel preview');
-  previewSlide = template ? 0 : activeSlide;
   openModal(`${modalHeading(title)}
-    <div id="swipe" class="swipe" tabindex="0" aria-label="Swipe through slides"></div>
+    <div id="swipe" class="swipe" role="region" tabindex="0" aria-label="Swipe through slides" aria-keyshortcuts="ArrowLeft ArrowRight"></div>
     <div class="modal-actions preview-actions">${button('preview-prev', 'Previous')}<span id="preview-counter" aria-live="polite"></span>${button('preview-next', 'Next')}
     ${template ? button(`create-from:${template.id}`, 'Use this template', 'primary') : format ? button('apply-format', 'Apply format', 'primary') : ''}</div>`,
   title, 'swipe-dialog');
   const host = modal.querySelector<HTMLElement>('#swipe')!;
-  const width = Math.max(180, Math.floor(Math.min(modal.clientWidth - 44, (window.innerHeight - 245) * compositionSlideWidth(composition) / slideHeight(composition), 480)));
+  const width = Math.max(1, Math.floor(Math.min(modal.clientWidth - 44, (window.innerHeight - 245) * compositionSlideWidth(composition) / slideHeight(composition), 480)));
   host.style.width = `${width}px`;
-  swiping = studio(host, {
-    composition, missing, images: sample?.images ?? images, slide: previewSlide, size: width, crop: false,
-    select: () => {}, pick: () => {}, commit: () => {}, slideChanged: slide => {
-      previewSlide = slide;
-      if (!template && !format) setActiveSlide(slide);
-      modal.querySelector('#preview-counter')!.textContent = `${slide + 1} / ${composition.count}`;
+  const counter = modal.querySelector('#preview-counter')!;
+  const previous = modal.querySelector<HTMLButtonElement>('[data-action="preview-prev"]')!;
+  const next = modal.querySelector<HTMLButtonElement>('[data-action="preview-next"]')!;
+  swiping?.dispose();
+  swiping = preview(host, {
+    composition, images: sample?.images ?? images, slide: template ? 0 : activeSlide, size: width,
+    slideChanged: slide => {
+      const count = `${slide + 1} / ${composition.count}`;
+      if (counter.textContent !== count) counter.textContent = count;
+      const atStart = slide === 0;
+      const atEnd = slide === composition.count - 1;
+      const focused = document.activeElement;
+      if ((atStart && focused === previous) || (atEnd && focused === next)) host.focus({ preventScroll: true });
+      previous.disabled = atStart;
+      next.disabled = atEnd;
     },
-  }, true);
+  });
   if (sample) void loadShowcase().then(() => swiping?.redraw()).catch(report);
   host.focus({ preventScroll: true });
 }
@@ -1300,7 +1308,6 @@ async function act(action: string) {
       if ((view === 'templates' || view === 'home') && catalog().some((template) => template.id === arg)) {
         swiping?.dispose();
         swiping = undefined;
-        previewing = false;
         askName('New carousel', `new:${arg}`, 'Untitled carousel');
       }
       break;
@@ -1487,8 +1494,8 @@ async function act(action: string) {
       pendingFormat = undefined;
       break;
     case 'preview': showPreview(); break;
-    case 'preview-prev': swiping?.go(previewSlide - 1); break;
-    case 'preview-next': swiping?.go(previewSlide + 1); break;
+    case 'preview-prev': swiping?.step(-1); break;
+    case 'preview-next': swiping?.step(1); break;
     case 'prev-slide': editor?.go(activeSlide - 1); break;
     case 'next-slide': editor?.go(activeSlide + 1); break;
     case 'export': await exportProject(); break;
@@ -1907,7 +1914,7 @@ document.addEventListener('keydown', (event) => {
   const next = event.key === 'ArrowRight';
   if (!next && event.key !== 'ArrowLeft') return;
   const direction = next ? 1 : -1;
-  if (previewing) swiping?.go(previewSlide + direction);
+  if (modal.open && swiping) swiping.step(direction);
   else if (modal.open && modal.classList.contains('photo-dialog')) void act(next ? 'photo-next' : 'photo-prev');
   else if (!modal.open && view === 'editor') editor?.go(activeSlide + direction);
   else return;
@@ -1923,8 +1930,8 @@ modal.addEventListener('close', () => {
   disposePickerThumbnails?.();
   swiping?.dispose();
   swiping = undefined;
-  if (previewing) editor?.go(activeSlide, false);
-  previewing = false;
+  previewReturnFocus?.focus({ preventScroll: true });
+  previewReturnFocus = undefined;
 });
 
 async function start() {
