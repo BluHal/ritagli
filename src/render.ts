@@ -1,7 +1,9 @@
+import { assetImage, findAsset } from './asset-library/catalog';
+import type { MediaSlot } from './asset-library/catalog';
 import { mediaDimensions } from './video';
 import type { Media } from './video';
-import { layerIntersectsSlide, layerWidth, slideHeight, slideSize, compositionSlideWidth, visibleLayers } from './project';
-import type { Composition, Fill, Frame, Rect, Texture } from './project';
+import { decorativeSlots, layerIntersectsSlide, layerWidth, loadCompositionAssets, slideHeight, slideSize, compositionSlideWidth, visibleLayers } from './project';
+import type { Composition, DecorativeFrame, Fill, Frame, Rect, Texture } from './project';
 
 export function coverCrop(frame: Frame, width: number, height: number) {
   const scale = Math.max(frame.w / width, frame.h / height) * frame.crop.zoom;
@@ -113,10 +115,34 @@ function tile(texture: Texture) {
   return canvas;
 }
 
-export function drawFill(ctx: CanvasRenderingContext2D, fill: Fill, box: Rect) {
+export function drawFill(ctx: CanvasRenderingContext2D, fill: Fill, box: Rect, imageBounds = box) {
   ctx.fillStyle = '#ffffff';
   ctx.fillStyle = fill.color;
   ctx.fillRect(box.x, box.y, box.w, box.h);
+  const imageId = fill.imageId;
+  const image = imageId && assetImage(imageId);
+  if (imageId && image) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(box.x, box.y, box.w, box.h);
+    ctx.clip();
+    const pattern = fill.repeat && findAsset(imageId)?.seamless
+      ? ctx.createPattern(image, 'repeat')
+      : null;
+    if (pattern) {
+      const scale = Math.min(1, imageBounds.h / image.naturalHeight);
+      pattern.setTransform(new DOMMatrix().translate(imageBounds.x, imageBounds.y).scale(scale));
+      ctx.fillStyle = pattern;
+      ctx.fillRect(box.x, box.y, box.w, box.h);
+    } else {
+      const scale = Math.max(imageBounds.w / image.naturalWidth, imageBounds.h / image.naturalHeight);
+      const width = image.naturalWidth * scale;
+      const height = image.naturalHeight * scale;
+      ctx.drawImage(image, imageBounds.x + (imageBounds.w - width) / 2,
+        imageBounds.y + (imageBounds.h - height) / 2, width, height);
+    }
+    ctx.restore();
+  }
   if (!fill.texture) return;
   const pattern = ctx.createPattern(tile(fill.texture), 'repeat');
   if (!pattern) return;
@@ -140,6 +166,81 @@ export interface Guides {
   adjustment?: MediaAdjustment;
 }
 
+export function mediaSlotPath(slot: MediaSlot, frame: Rect): Path2D {
+  const path = new Path2D();
+  const { x, y, w, h } = frame;
+  switch (slot.shape) {
+    case 'path':
+      if (slot.path) {
+        path.addPath(new Path2D(slot.path), new DOMMatrix().translate(x, y).scale(w, h));
+        break;
+      }
+      path.rect(x, y, w, h);
+      break;
+    case 'rounded':
+      path.roundRect(x, y, w, h, (slot.radius ?? .12) * Math.min(w, h));
+      break;
+    case 'ellipse':
+      path.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, 2 * Math.PI);
+      break;
+    default:
+      path.rect(x, y, w, h);
+  }
+  return path;
+}
+
+function drawDecorativeFrame(
+  ctx: CanvasRenderingContext2D, layer: DecorativeFrame, imageFor: (id: string) => Media | undefined, guides?: Guides,
+) {
+  const slots = decorativeSlots(layer);
+  for (const { frame, slot } of slots) {
+    const image = frame.photoId && imageFor(frame.photoId);
+    if (!image && !frame.fill) continue;
+    const adjustment = guides?.adjustment;
+    const adjusted = adjustment?.id === frame.id ? { ...frame, crop: adjustment.crop } : frame;
+    ctx.save();
+    ctx.clip(mediaSlotPath(slot, frame));
+    if (frame.fill) drawFill(ctx, frame.fill, frame);
+    if (image) drawFrameImage(ctx, adjusted, image);
+    ctx.restore();
+  }
+
+  const artwork = assetImage(layer.assetId);
+  if (artwork) ctx.drawImage(artwork, layer.x, layer.y, layer.w, layer.h);
+  if (!guides || guides.gallery) return;
+
+  for (const { frame, slot } of slots) {
+    const active = frame.id === guides.active;
+    const missing = Boolean(frame.photoId && guides.missing.has(frame.photoId));
+    if (!active && frame.photoId && !missing) continue;
+    ctx.save();
+    ctx.strokeStyle = active ? '#e4d5ff' : (missing ? '#f5a18f' : '#8b859e');
+    ctx.lineWidth = active ? 2 : 1;
+    if (!active) ctx.setLineDash([4, 3]);
+    ctx.stroke(mediaSlotPath(slot, frame));
+    ctx.restore();
+    if (active && guides.adjustment?.id === frame.id && guides.adjustment.mode === 'crop') {
+      const image = frame.photoId && imageFor(frame.photoId);
+      if (image) drawCropSelection(ctx, { ...frame, crop: guides.adjustment.crop }, image);
+    }
+  }
+}
+
+function drawCropSelection(ctx: CanvasRenderingContext2D, frame: Frame, media: Media) {
+  const { image, selection } = cropEditor(frame, media);
+  ctx.fillStyle = '#24212b';
+  ctx.fillRect(frame.x, frame.y, layerWidth(frame), frame.h);
+  ctx.drawImage(media, image.x, image.y, image.w, image.h);
+  ctx.strokeStyle = '#fffaf0';
+  ctx.strokeRect(selection.x, selection.y, selection.w, selection.h);
+  for (const handle of cropHandles(selection)) {
+    ctx.fillStyle = '#fffaf0';
+    ctx.fillRect(handle.x - 4, handle.y - 4, 8, 8);
+    ctx.strokeStyle = '#645299';
+    ctx.strokeRect(handle.x - 4, handle.y - 4, 8, 8);
+  }
+}
+
 export function renderSlide(
   canvas: HTMLCanvasElement, composition: Composition, slide: number,
   imageFor: (id: string) => Media | undefined, guides?: Guides,
@@ -151,7 +252,7 @@ export function renderSlide(
   ctx.setTransform(canvas.width / slideWidth, 0, 0, canvas.height / height, -start * canvas.width / slideWidth, 0);
   ctx.imageSmoothingQuality = 'high';
   const slideBox = { x: start, y: 0, w: slideWidth, h: height };
-  drawFill(ctx, composition.background, slideBox);
+  drawFill(ctx, composition.background, slideBox, { x: 0, y: 0, w: slideWidth * composition.count, h: height });
   const fill = composition.slides[slide];
   if (fill) drawFill(ctx, fill, slideBox);
 
@@ -228,6 +329,11 @@ export function renderSlide(
       const lines = layer.text.split('\n');
       for (const [line, value] of lines.entries()) ctx.fillText(value, anchor, y + line * layer.size * 1.12, w);
       ctx.restore();
+    } else if (layer.kind === 'catalog-sticker') {
+      const artwork = assetImage(layer.assetId);
+      if (artwork) ctx.drawImage(artwork, x, y, w, h);
+    } else if (layer.kind === 'decorative-frame') {
+      drawDecorativeFrame(ctx, layer, imageFor, guides);
     } else {
       const image = layer.photoId ? imageFor(layer.photoId) : undefined;
       if (layer.fill) drawFill(ctx, layer.fill, layer);
@@ -296,18 +402,7 @@ export function renderSlide(
       ctx.fillStyle = '#645299';
       const media = layer.kind === 'frame' && layer.photoId ? imageFor(layer.photoId) : undefined;
       if (adjustment?.mode === 'crop' && layer.kind === 'frame' && media) {
-        const { image, selection } = cropEditor(layer, media);
-        ctx.fillStyle = '#24212b';
-        ctx.fillRect(x, y, layerWidth(layer), h);
-        ctx.drawImage(media, image.x, image.y, image.w, image.h);
-        ctx.strokeStyle = '#fffaf0';
-        ctx.strokeRect(selection.x, selection.y, selection.w, selection.h);
-        for (const handle of cropHandles(selection)) {
-          ctx.fillStyle = '#fffaf0';
-          ctx.fillRect(handle.x - 4, handle.y - 4, 8, 8);
-          ctx.strokeStyle = '#645299';
-          ctx.strokeRect(handle.x - 4, handle.y - 4, 8, 8);
-        }
+        drawCropSelection(ctx, layer, media);
       } else if (!adjustment) ctx.fillRect(x + layerWidth(layer) - 10, y + h - 10, 10, 10);
     }
     ctx.restore();
@@ -322,7 +417,8 @@ export function renderSlide(
   }
 }
 
-export function jpegSlide(composition: Composition, slide: number, images: Map<string, Media>) {
+export async function jpegSlide(composition: Composition, slide: number, images: Map<string, Media>) {
+  await loadCompositionAssets(composition);
   const canvas = document.createElement('canvas');
   const { width, height } = slideSize(composition);
   canvas.width = width;

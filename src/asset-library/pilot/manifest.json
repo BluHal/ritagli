@@ -1,0 +1,776 @@
+{
+  "collections": [
+    {
+      "id": "analog-photography",
+      "name": "Analog Photography"
+    },
+    {
+      "id": "y2k",
+      "name": "Y2K"
+    },
+    {
+      "id": "frutiger-aero",
+      "name": "Frutiger Aero"
+    },
+    {
+      "id": "minimal",
+      "name": "Minimal"
+    },
+    {
+      "id": "travel-journal",
+      "name": "Travel Journal"
+    },
+    {
+      "id": "japanese-stationery",
+      "name": "Japanese Stationery"
+    },
+    {
+      "id": "editorial",
+      "name": "Editorial"
+    },
+    {
+      "id": "digicam",
+      "name": "Digicam"
+    },
+    {
+      "id": "vaporwave",
+      "name": "Vaporwave"
+    },
+    {
+      "id": "mcbling",
+      "name": "McBling"
+    },
+    {
+      "id": "graphic-brutalist",
+      "name": "Graphic / Brutalist"
+    }
+  ],
+  "assets": [
+    {
+      "id": "aqua-drop",
+      "name": "Aqua Drop",
+      "type": "sticker",
+      "collections": [
+        "frutiger-aero"
+      ],
+      "tags": [
+        "water",
+        "drop",
+        "glossy",
+        "aqua",
+        "nature"
+      ],
+      "colors": [
+        "blue",
+        "cyan"
+      ],
+      "file": "artwork/aqua-drop.svg",
+      "thumbnail": "thumbnails/aqua-drop.webp",
+      "format": "svg",
+      "width": 98,
+      "height": 151,
+      "hasTransparency": true
+    },
+    {
+      "id": "brushed-steel",
+      "name": "Brushed Steel",
+      "type": "background",
+      "collections": [
+        "y2k",
+        "minimal"
+      ],
+      "tags": [
+        "metal",
+        "steel",
+        "brushed",
+        "texture"
+      ],
+      "colors": [
+        "silver",
+        "gray"
+      ],
+      "file": "artwork/brushed-steel.webp",
+      "thumbnail": "thumbnails/brushed-steel.webp",
+      "format": "webp",
+      "width": 2048,
+      "height": 2048,
+      "hasTransparency": false,
+      "seamless": false
+    },
+    {
+      "id": "chrome-filigree-butterfly",
+      "name": "Chrome Filigree Butterfly",
+      "type": "sticker",
+      "collections": [
+        "y2k"
+      ],
+      "tags": [
+        "butterfly",
+        "chrome",
+        "filigree",
+        "flourish",
+        "metal"
+      ],
+      "colors": [
+        "silver"
+      ],
+      "file": "artwork/chrome-filigree-butterfly.svg",
+      "thumbnail": "thumbnails/chrome-filigree-butterfly.webp",
+      "format": "svg",
+      "width": 2639,
+      "height": 1603,
+      "hasTransparency": true
+    },
+    {
+      "id": "cloudfield",
+      "name": "Cloudfield",
+      "type": "background",
+      "collections": [
+        "frutiger-aero",
+        "minimal"
+      ],
+      "tags": [
+        "blue sky",
+        "clouds",
+        "photo",
+        "soft"
+      ],
+      "colors": [
+        "blue",
+        "white"
+      ],
+      "file": "artwork/cloudfield.webp",
+      "thumbnail": "thumbnails/cloudfield.webp",
+      "format": "webp",
+      "width": 2758,
+      "height": 2322,
+      "hasTransparency": false,
+      "seamless": false
+    },
+    {
+      "id": "cobalt-glass",
+      "name": "Cobalt Glass",
+      "type": "sticker",
+      "collections": [
+        "frutiger-aero"
+      ],
+      "tags": [
+        "glass",
+        "marble",
+        "orb",
+        "glossy",
+        "2008"
+      ],
+      "colors": [
+        "blue",
+        "black"
+      ],
+      "file": "artwork/cobalt-glass.svg",
+      "thumbnail": "thumbnails/cobalt-glass.webp",
+      "format": "svg",
+      "width": 50,
+      "height": 50,
+      "hasTransparency": true
+    },
+    {
+      "id": "contact-print-strip",
+      "name": "Contact Print Strip",
+      "type": "sticker",
+      "collections": [
+        "analog-photography"
+      ],
+      "tags": [
+        "35mm",
+        "film",
+        "perforations",
+        "negative",
+        "strip"
+      ],
+      "colors": [
+        "black",
+        "white"
+      ],
+      "file": "artwork/contact-print-strip.svg",
+      "thumbnail": "thumbnails/contact-print-strip.webp",
+      "format": "svg",
+      "width": 152,
+      "height": 577,
+      "hasTransparency": true
+    },
+    {
+      "id": "faceted-silver-star",
+      "name": "Faceted Silver Star",
+      "type": "sticker",
+      "collections": [
+        "y2k",
+        "mcbling"
+      ],
+      "tags": [
+        "star",
+        "faceted",
+        "chrome",
+        "metal"
+      ],
+      "colors": [
+        "silver"
+      ],
+      "file": "artwork/faceted-silver-star.svg",
+      "thumbnail": "thumbnails/faceted-silver-star.webp",
+      "format": "svg",
+      "width": 2560,
+      "height": 1600,
+      "hasTransparency": true
+    },
+    {
+      "id": "flash-shot",
+      "name": "Flash Shot",
+      "type": "sticker",
+      "collections": [
+        "analog-photography",
+        "digicam"
+      ],
+      "tags": [
+        "flash",
+        "camera",
+        "flashbulb",
+        "spark"
+      ],
+      "colors": [
+        "gray",
+        "yellow"
+      ],
+      "file": "artwork/flash-shot.svg",
+      "thumbnail": "thumbnails/flash-shot.webp",
+      "format": "svg",
+      "width": 302,
+      "height": 340,
+      "hasTransparency": true
+    },
+    {
+      "id": "gallery-circle",
+      "name": "Gallery Circle",
+      "type": "frame",
+      "collections": [
+        "minimal",
+        "analog-photography",
+        "graphic-brutalist"
+      ],
+      "tags": [
+        "gallery",
+        "circle",
+        "matboard",
+        "mount",
+        "fine art",
+        "beveled"
+      ],
+      "colors": [
+        "ivory",
+        "stone",
+        "sage"
+      ],
+      "file": "artwork/gallery-circle.svg",
+      "thumbnail": "thumbnails/gallery-circle.webp",
+      "format": "svg",
+      "width": 760,
+      "height": 850,
+      "hasTransparency": true,
+      "mediaSlots": [
+        {
+          "id": "main",
+          "x": 0.11578947368421053,
+          "y": 0.10705882352941176,
+          "width": 0.7684210526315789,
+          "height": 0.6870588235294117,
+          "shape": "ellipse"
+        }
+      ]
+    },
+    {
+      "id": "glossy-globe",
+      "name": "Glossy Globe",
+      "type": "sticker",
+      "collections": [
+        "frutiger-aero",
+        "travel-journal"
+      ],
+      "tags": [
+        "planet",
+        "earth",
+        "map",
+        "glass",
+        "2007"
+      ],
+      "colors": [
+        "blue",
+        "green"
+      ],
+      "file": "artwork/glossy-globe.svg",
+      "thumbnail": "thumbnails/glossy-globe.webp",
+      "format": "svg",
+      "width": 448,
+      "height": 448,
+      "hasTransparency": true
+    },
+    {
+      "id": "gold-film-canister",
+      "name": "Gold Film Canister",
+      "type": "sticker",
+      "collections": [
+        "analog-photography"
+      ],
+      "tags": [
+        "35mm",
+        "film",
+        "roll",
+        "canister",
+        "negative"
+      ],
+      "colors": [
+        "yellow",
+        "black"
+      ],
+      "file": "artwork/gold-film-canister.svg",
+      "thumbnail": "thumbnails/gold-film-canister.webp",
+      "format": "svg",
+      "width": 588,
+      "height": 475,
+      "hasTransparency": true
+    },
+    {
+      "id": "half-frame-negative",
+      "name": "Half-Frame Negative",
+      "type": "frame",
+      "collections": [
+        "analog-photography",
+        "travel-journal",
+        "digicam"
+      ],
+      "tags": [
+        "film strip",
+        "35mm",
+        "diptych",
+        "perforation",
+        "landscape",
+        "two photos"
+      ],
+      "colors": [
+        "charcoal",
+        "amber",
+        "copper"
+      ],
+      "file": "artwork/half-frame-negative.svg",
+      "thumbnail": "thumbnails/half-frame-negative.webp",
+      "format": "svg",
+      "width": 960,
+      "height": 540,
+      "hasTransparency": true,
+      "mediaSlots": [
+        {
+          "id": "left",
+          "x": 0.03229166666666667,
+          "y": 0.15,
+          "width": 0.45416666666666666,
+          "height": 0.7,
+          "shape": "rectangle"
+        },
+        {
+          "id": "right",
+          "x": 0.5135416666666667,
+          "y": 0.15,
+          "width": 0.45416666666666666,
+          "height": 0.7,
+          "shape": "rectangle"
+        }
+      ]
+    },
+    {
+      "id": "ion-spark",
+      "name": "Ion Spark",
+      "type": "sticker",
+      "collections": [
+        "y2k"
+      ],
+      "tags": [
+        "four-point spark",
+        "chrome",
+        "shine",
+        "star",
+        "metal"
+      ],
+      "colors": [
+        "purple",
+        "silver"
+      ],
+      "file": "artwork/ion-spark.svg",
+      "thumbnail": "thumbnails/ion-spark.webp",
+      "format": "svg",
+      "width": 560,
+      "height": 600,
+      "hasTransparency": true
+    },
+    {
+      "id": "ivory-stock",
+      "name": "Ivory Stock",
+      "type": "background",
+      "collections": [
+        "minimal",
+        "analog-photography"
+      ],
+      "tags": [
+        "paper",
+        "white",
+        "matte",
+        "print",
+        "texture"
+      ],
+      "colors": [
+        "white",
+        "cream"
+      ],
+      "file": "artwork/ivory-stock.webp",
+      "thumbnail": "thumbnails/ivory-stock.webp",
+      "format": "webp",
+      "width": 2048,
+      "height": 1201,
+      "hasTransparency": false,
+      "seamless": true
+    },
+    {
+      "id": "japanese-woven-textile",
+      "name": "Japanese Woven Textile",
+      "type": "background",
+      "collections": [
+        "japanese-stationery",
+        "travel-journal"
+      ],
+      "tags": [
+        "Japan",
+        "textile",
+        "weave",
+        "19th century",
+        "ornament"
+      ],
+      "colors": [
+        "orange",
+        "brown",
+        "gray"
+      ],
+      "file": "artwork/japanese-woven-textile.webp",
+      "thumbnail": "thumbnails/japanese-woven-textile.webp",
+      "format": "webp",
+      "width": 3072,
+      "height": 1841,
+      "hasTransparency": false,
+      "seamless": false
+    },
+    {
+      "id": "lagoon-glass",
+      "name": "Lagoon Glass",
+      "type": "frame",
+      "collections": [
+        "frutiger-aero",
+        "y2k",
+        "minimal"
+      ],
+      "tags": [
+        "aqua",
+        "translucent",
+        "glass",
+        "reflection",
+        "two photos",
+        "rounded",
+        "portrait and detail"
+      ],
+      "colors": [
+        "aqua",
+        "teal",
+        "mint",
+        "blue"
+      ],
+      "file": "artwork/lagoon-glass.svg",
+      "thumbnail": "thumbnails/lagoon-glass.webp",
+      "format": "svg",
+      "width": 1000,
+      "height": 740,
+      "hasTransparency": true,
+      "mediaSlots": [
+        {
+          "id": "main",
+          "x": 0.117,
+          "y": 0.16756756756756758,
+          "width": 0.431,
+          "height": 0.6675675675675675,
+          "shape": "rounded",
+          "radius": 0.12761020881670534
+        },
+        {
+          "id": "detail",
+          "x": 0.611,
+          "y": 0.37567567567567567,
+          "width": 0.273,
+          "height": 0.4594594594594595,
+          "shape": "rounded",
+          "radius": 0.17216117216117216
+        }
+      ]
+    },
+    {
+      "id": "lime-jelly-flower",
+      "name": "Lime Jelly Flower",
+      "type": "sticker",
+      "collections": [
+        "frutiger-aero"
+      ],
+      "tags": [
+        "flower",
+        "jelly",
+        "botanical",
+        "glossy",
+        "2010"
+      ],
+      "colors": [
+        "green"
+      ],
+      "file": "artwork/lime-jelly-flower.svg",
+      "thumbnail": "thumbnails/lime-jelly-flower.webp",
+      "format": "svg",
+      "width": 364,
+      "height": 370,
+      "hasTransparency": true
+    },
+    {
+      "id": "mercury-cutout",
+      "name": "Mercury Cutout",
+      "type": "frame",
+      "collections": [
+        "y2k",
+        "graphic-brutalist"
+      ],
+      "tags": [
+        "molten",
+        "chrome",
+        "metal",
+        "irregular",
+        "portrait",
+        "sculptural"
+      ],
+      "colors": [
+        "silver",
+        "navy",
+        "periwinkle",
+        "pearl"
+      ],
+      "file": "artwork/mercury-cutout.svg",
+      "thumbnail": "thumbnails/mercury-cutout.webp",
+      "format": "svg",
+      "width": 800,
+      "height": 900,
+      "hasTransparency": true,
+      "mediaSlots": [
+        {
+          "id": "main",
+          "x": 0.15125,
+          "y": 0.15555555555555556,
+          "width": 0.7,
+          "height": 0.7022222222222222,
+          "shape": "path",
+          "path": "M 0.163 0.205 C 0.235 0.18 0.219 0.071 0.316 0.032 C 0.449 0.001 0.572 0.118 0.683 0.109 C 0.826 0.098 0.913 0.031 0.966 0.137 C 0.998 0.247 0.979 0.355 0.936 0.452 C 0.869 0.588 0.94 0.724 0.834 0.842 C 0.695 0.994 0.588 0.999 0.461 0.981 C 0.31 0.942 0.266 0.819 0.152 0.785 C 0.041 0.748 0.001 0.651 0.016 0.535 C 0.059 0.392 0.039 0.249 0.163 0.205 Z"
+        }
+      ]
+    },
+    {
+      "id": "plasma-heart",
+      "name": "Plasma Heart",
+      "type": "sticker",
+      "collections": [
+        "y2k",
+        "mcbling"
+      ],
+      "tags": [
+        "heart",
+        "metallic",
+        "glitter",
+        "gradient",
+        "gloss"
+      ],
+      "colors": [
+        "pink",
+        "purple"
+      ],
+      "file": "artwork/plasma-heart.svg",
+      "thumbnail": "thumbnails/plasma-heart.webp",
+      "format": "svg",
+      "width": 576,
+      "height": 524,
+      "hasTransparency": true
+    },
+    {
+      "id": "prism-optical-disc",
+      "name": "Prism Optical Disc",
+      "type": "sticker",
+      "collections": [
+        "y2k",
+        "vaporwave"
+      ],
+      "tags": [
+        "cd",
+        "dvd",
+        "compact disc",
+        "prism",
+        "iridescent",
+        "2010"
+      ],
+      "colors": [
+        "silver",
+        "rainbow"
+      ],
+      "file": "artwork/prism-optical-disc.svg",
+      "thumbnail": "thumbnails/prism-optical-disc.webp",
+      "format": "svg",
+      "width": 600,
+      "height": 600,
+      "hasTransparency": true
+    },
+    {
+      "id": "soap-lens",
+      "name": "Soap Lens",
+      "type": "sticker",
+      "collections": [
+        "frutiger-aero"
+      ],
+      "tags": [
+        "soap",
+        "bubble",
+        "sphere",
+        "transparent",
+        "glass"
+      ],
+      "colors": [
+        "white",
+        "gray"
+      ],
+      "file": "artwork/soap-lens.svg",
+      "thumbnail": "thumbnails/soap-lens.webp",
+      "format": "svg",
+      "width": 100,
+      "height": 94,
+      "hasTransparency": true
+    },
+    {
+      "id": "tripod-cine-camera",
+      "name": "Tripod Cine Camera",
+      "type": "sticker",
+      "collections": [
+        "analog-photography",
+        "editorial"
+      ],
+      "tags": [
+        "tripod",
+        "camera",
+        "cinema",
+        "silhouette",
+        "engraving"
+      ],
+      "colors": [
+        "black"
+      ],
+      "file": "artwork/tripod-cine-camera.svg",
+      "thumbnail": "thumbnails/tripod-cine-camera.webp",
+      "format": "svg",
+      "width": 665,
+      "height": 894,
+      "hasTransparency": true
+    },
+    {
+      "id": "vintage-lens",
+      "name": "Vintage Lens",
+      "type": "sticker",
+      "collections": [
+        "analog-photography"
+      ],
+      "tags": [
+        "lens",
+        "optics",
+        "glass",
+        "2006"
+      ],
+      "colors": [
+        "black",
+        "blue",
+        "silver"
+      ],
+      "file": "artwork/vintage-lens.svg",
+      "thumbnail": "thumbnails/vintage-lens.webp",
+      "format": "svg",
+      "width": 521,
+      "height": 518,
+      "hasTransparency": true
+    },
+    {
+      "id": "warm-carton",
+      "name": "Warm Carton",
+      "type": "background",
+      "collections": [
+        "travel-journal",
+        "editorial"
+      ],
+      "tags": [
+        "paper",
+        "cardboard",
+        "warm",
+        "texture"
+      ],
+      "colors": [
+        "beige",
+        "brown"
+      ],
+      "file": "artwork/warm-carton.webp",
+      "thumbnail": "thumbnails/warm-carton.webp",
+      "format": "webp",
+      "width": 1588,
+      "height": 2048,
+      "hasTransparency": false,
+      "seamless": false
+    },
+    {
+      "id": "washi-postcard",
+      "name": "Washi Postcard",
+      "type": "frame",
+      "collections": [
+        "japanese-stationery",
+        "travel-journal",
+        "editorial"
+      ],
+      "tags": [
+        "washi",
+        "paper",
+        "postcard",
+        "deckled",
+        "waves",
+        "landscape"
+      ],
+      "colors": [
+        "cream",
+        "indigo",
+        "warm white"
+      ],
+      "file": "artwork/washi-postcard.svg",
+      "thumbnail": "thumbnails/washi-postcard.webp",
+      "format": "svg",
+      "width": 900,
+      "height": 680,
+      "hasTransparency": true,
+      "mediaSlots": [
+        {
+          "id": "main",
+          "x": 0.08666666666666667,
+          "y": 0.1514705882352941,
+          "width": 0.8044444444444444,
+          "height": 0.6602941176470588,
+          "shape": "rounded",
+          "radius": 0.0400890868596882
+        }
+      ]
+    }
+  ]
+}

@@ -113,6 +113,7 @@ test('a frame contact sheet includes its empty aperture and an irregular sample-
   const slots = [{ id: 'open-center', x: 0, y: 0, width: 1, height: 1, shape: 'path',
     path: 'M .25 .25 L .75 .3 L .6 .75 L .3 .7 Z' }];
   const { directory, run } = await sandbox(t, [{ ...catalogAsset, type: 'frame', mediaSlots: slots }]);
+  await writeFile(join(directory, catalogAsset.original), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 20"><path d="M0 0H40V20H0Z M3 3H37V17H3Z" fill="blue" fill-rule="evenodd"/></svg>');
   const { status, stderr } = run();
   assert.equal(status, 0, stderr);
   const audit = JSON.parse(await readFile(join(directory, 'review', 'audit-manifest.json'), 'utf8'));
