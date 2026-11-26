@@ -1028,10 +1028,11 @@ test('All Photos filters, sorts, and previews the matching photos', async ({ pag
 });
 
 test('auditions three Originals across a cut and places different subsets from the same Album', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await mockDesktop(page, false);
   const betaFrame = {
     id: 'beta-frame', kind: 'frame', photoId: 'photo-1', x: 252, y: 30, w: 190, h: 370,
-    rotation: 0.04, crop: { x: 0.27, y: 0.61, zoom: 1.5, ratio: '4:5', bounds: { x: 0.1, y: 0.2, w: 0.6, h: 0.7 } }, border: '#9c8274', borderWidth: 8,
+    rotation: 0.04, crop: { x: 0.27, y: 0.61, zoom: 1.5, ratio: 0.8, bounds: { x: 0.1, y: 0.2, w: 0.6, h: 0.7 } }, border: '#9c8274', borderWidth: 8,
   };
   const emptyFrame = { ...betaFrame, id: 'empty', x: 560 };
   delete emptyFrame.photoId;
@@ -1120,6 +1121,35 @@ test('auditions three Originals across a cut and places different subsets from t
   await expect(picker.getByText('Frame 1', { exact: true })).toBeVisible();
   await picker.getByRole('button', { name: 'Close', exact: true }).click();
 
+  const previewButton = page.getByRole('button', { name: 'Preview', exact: true });
+  await previewButton.click();
+  const preview = page.getByRole('dialog', { name: 'Carousel preview' });
+  await expect(preview.getByText('1 / 5', { exact: true })).toBeVisible();
+  const swipe = preview.getByLabel('Swipe through slides');
+  const slides = swipe.locator('canvas');
+  const seam = (slide, left) => slide.evaluate((canvas, beforeCut) => {
+    const x = beforeCut ? canvas.width - 2 : 1;
+    const y = Math.round(canvas.height * 0.45);
+    return [...canvas.getContext('2d').getImageData(x, y, 1, 1).data];
+  }, left);
+  const background = [239, 235, 225, 255];
+  await expect.poll(() => seam(slides.nth(0), true)).not.toEqual(background);
+  const beforeCut = await seam(slides.nth(0), true);
+  const previewBounds = await swipe.boundingBox();
+  const swipeX = previewBounds.x + previewBounds.width * 0.65;
+  const swipeY = previewBounds.y + previewBounds.height * 0.55;
+  await page.mouse.move(swipeX, swipeY);
+  await page.mouse.down();
+  await page.mouse.move(swipeX - previewBounds.width * 0.42, swipeY, { steps: 6 });
+  await page.mouse.up();
+  await expect(preview.getByText('2 / 5', { exact: true })).toBeVisible();
+  await expect.poll(() => seam(slides.nth(1), false)).toEqual(beforeCut);
+  await page.keyboard.press('Escape');
+  await expect(previewButton).toBeFocused();
+  await expect(canvasHost).toHaveAccessibleDescription('Frame 1 · Photo 32.png');
+  await expect.poll(() => canvasHost.evaluate((element) => element.scrollLeft)).toBe(offset);
+
+
   const nextCanvas = canvasHost.locator('canvas').nth(1);
   const nextBounds = await nextCanvas.boundingBox();
   await nextCanvas.click({ position: { x: nextBounds.width * 0.7, y: nextBounds.height * 0.22 } });
@@ -1189,6 +1219,40 @@ test('auditions three Originals across a cut and places different subsets from t
   await expect(gridReplacement).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(scroll).toBe(libraryPosition);
   expect((await savedLibrary()).albums[0].photos).toHaveLength(50);
+
+  await picker.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.reload();
+  await page.getByRole('button', { name: 'Resume Beta carousel', exact: true }).click();
+  const reopened = await savedComposition();
+  expect(reopened.layers).toEqual([
+    { ...betaFrame, photoId: 'photo-32' }, { ...emptyFrame, photoId: 'photo-38' }, ...otherFrames,
+  ]);
+  await page.context().setOffline(true);
+  await page.evaluate(() => { window.testDesktop.exportTrace = []; });
+  expect(await exportDimensions(page)).toEqual(Array.from({ length: 5 }, (_, index) => [
+    `0${index + 1}.jpg`, 1080, 1350,
+  ]));
+  const rendered = await page.evaluate(async () => {
+    const { exports, exportTrace } = window.testDesktop;
+    const pixels = [];
+    for (const [index, { bytes }] of exports.slice(0, 2).entries()) {
+      const image = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: 'image/jpeg' }));
+      const canvas = document.createElement('canvas');
+      canvas.width = image.width;
+      canvas.height = image.height;
+      const context = canvas.getContext('2d');
+      context.drawImage(image, 0, 0);
+      const x = index === 0 ? canvas.width - 2 : 1;
+      const y = Math.round(canvas.height * 0.45);
+      pixels.push([...context.getImageData(x, y, 1, 1).data]);
+    }
+    return { firstCommand: exportTrace[0], pixels };
+  });
+  expect(rendered.firstCommand).toBe('plugin:dialog|open');
+  for (const pixel of rendered.pixels) {
+    expect(pixel.every((channel, index) => Math.abs(channel - beforeCut[index]) <= 5)).toBe(true);
+  }
+  await page.context().setOffline(false);
 });
 
 test('import and both cancellations return to the same empty Grid cell', async ({ page }) => {
