@@ -329,16 +329,6 @@ export function assignPhoto(layer: Frame, photoId: string) {
   layer.photoId = photoId;
 }
 
-export function exportIssues(composition: Composition, unavailable: ReadonlySet<string>) {
-  let empty = 0;
-  const missing = new Set<string>();
-  for (const layer of mediaFrames(composition)) {
-    if (layer.photoId && unavailable.has(layer.photoId)) missing.add(layer.photoId);
-    if (!layer.photoId && !layer.fill) empty++;
-  }
-  return { empty, missing: [...missing] };
-}
-
 export function projectPhotoIds(project: Project): Set<string> {
   const ids = new Set(project.selected);
   const layers = [...project.composition.layers, ...project.previous?.layers ?? []];

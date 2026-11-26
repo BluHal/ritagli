@@ -80,6 +80,17 @@ async fn export_slides(folder: PathBuf, slides: Vec<Vec<u8>>) -> Result<()> {
 }
 
 #[tauri::command]
+async fn reveal_export_folder(folder: PathBuf) -> Result<()> {
+    background(move || {
+        if !folder.is_dir() {
+            return Err("The export folder is unavailable.".into());
+        }
+        open::that_detached(folder).map_err(|error| error.to_string())
+    })
+    .await
+}
+
+#[tauri::command]
 async fn read_project(path: PathBuf) -> Result<Option<Value>> {
     background(move || files::read_json(&path)).await
 }
@@ -102,6 +113,7 @@ fn main() {
             photo_image,
             video_bytes,
             export_slides,
+            reveal_export_folder,
             read_project,
             write_project
         ])

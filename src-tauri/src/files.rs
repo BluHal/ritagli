@@ -510,11 +510,11 @@ mod tests {
             .unwrap();
         let output = root.path().join("export");
         fs::create_dir(&output).unwrap();
-        fs::write(output.join("02.jpg"), "existing").unwrap();
+        fs::write(output.join("02.mp4"), "existing").unwrap();
         assert!(export_slides(&output, vec![bytes.clone(), bytes.clone()]).is_err());
-        assert_eq!(fs::read(output.join("02.jpg")).unwrap(), b"existing");
+        assert_eq!(fs::read(output.join("02.mp4")).unwrap(), b"existing");
         assert!(!output.join("01.jpg").exists());
-        fs::remove_file(output.join("02.jpg")).unwrap();
+        fs::remove_file(output.join("02.mp4")).unwrap();
         export_slides(&output, vec![bytes.clone(), bytes.clone()])?;
         assert_eq!(fs::read(output.join("01.jpg")).unwrap(), bytes);
         assert_eq!(fs::read(output.join("02.jpg")).unwrap(), bytes);
