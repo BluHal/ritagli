@@ -497,7 +497,7 @@ test('fill all 20 Monthly slots, preserve a seam, relink, restore and export squ
   await expect(page.locator('.template-card')).toHaveCount(9);
   await page.getByRole('button', { name: /^Monthly/ }).click();
   await page.getByRole('button', { name: 'Apply template' }).click();
-  await expect(page.locator('#slide-counter')).toHaveText('Slide 1 of 8');
+  await expect(page.getByRole('combobox', { name: 'Jump to slide' }).locator('option:checked')).toHaveText('Slide 1 of 8');
   await page.getByRole('button', { name: 'Layers', exact: true }).click();
   const frameIds = await page.getByRole('group', { name: 'Select layer' }).getByRole('button', { name: /^Frame / })
     .evaluateAll((buttons) => buttons.map((button) => button.dataset.action).reverse());
@@ -633,48 +633,185 @@ test('favorites and album membership stay independent of placements', async ({ p
   await expect(page.getByRole('button', { name: 'Preview Photo 02.png' })).toHaveCount(2);
 });
 
-test('editor tools and collapsible panels fit the minimum desktop window', async ({ page }) => {
+for (const viewport of [{ width: 760, height: 600 }, { width: 1340, height: 850 }]) {
+  test(`editor panels preserve editing and browsing at ${viewport.width} × ${viewport.height}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await mockDesktop(page);
+    await page.evaluate(() => {
+      window.testDesktop.imported = Array.from({ length: 50 }, (_, index) => ({
+        id: `panel-photo-${index + 1}`, path: `/shoot/panel-${index + 1}.png`,
+        name: `Photo ${String(index + 1).padStart(2, '0')}.png`, modified: 1000 - index,
+      }));
+    });
+    await page.getByRole('button', { name: 'Import folder' }).click();
+    const review = page.getByRole('dialog', { name: 'Review import' });
+    await review.getByRole('combobox', { name: 'Destination' }).selectOption({ label: 'New album' });
+    await review.getByRole('textbox', { name: 'Album name' }).fill('Panel shoot');
+    await review.getByRole('button', { name: 'Import all' }).click();
+    await createCarousel(page, /^Portrait/);
+
+    const library = page.getByRole('complementary', { name: 'Photo Library' });
+    const properties = page.getByRole('complementary', { name: 'Fill' });
+    const photos = page.getByRole('button', { name: 'Photos', exact: true });
+    const fill = page.getByRole('button', { name: 'Fill', exact: true });
+    const host = page.getByLabel('Continuous canvas');
+    const preview = page.getByRole('button', { name: 'Preview', exact: true });
+    const exportButton = page.getByRole('button', { name: /^Export/ });
+    const next = page.getByRole('button', { name: 'Next slide' });
+    const jump = page.getByRole('combobox', { name: 'Jump to slide' });
+    const compact = viewport.width === 760;
+
+    const boundsInWindow = async (element) => {
+      const bounds = await element.boundingBox();
+      expect(bounds).not.toBeNull();
+      expect(bounds.x).toBeGreaterThanOrEqual(0);
+      expect(bounds.y).toBeGreaterThanOrEqual(0);
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(viewport.width);
+      expect(bounds.y + bounds.height).toBeLessThanOrEqual(viewport.height);
+      return { ...bounds, right: bounds.x + bounds.width, bottom: bounds.y + bounds.height };
+    };
+
+    await expect(library).toBeHidden();
+    const first = await host.locator('canvas').first().boundingBox();
+    await page.mouse.click(first.x + first.width * 0.4, first.y + first.height * 0.4);
+    await page.getByRole('button', { name: 'Use Photo 01.png' }).click();
+    await expect(host).toHaveAccessibleDescription('Frame 1 · Photo 01.png');
+
+    await photos.click();
+    await library.getByRole('combobox', { name: 'Album' }).selectOption({ label: 'Panel shoot' });
+    await library.getByRole('searchbox').fill('Photo');
+    const results = library.locator('.tray-photos');
+    await results.evaluate((list) => { list.scrollTop = 180; });
+    const browsePosition = await results.evaluate((list) => list.scrollTop);
+    expect(browsePosition).toBeGreaterThan(0);
+
+    await fill.click();
+    await expect(properties).toBeVisible();
+    if (compact) await expect(library).toBeHidden();
+    else await expect(library).toBeVisible();
+    await expect(photos).toHaveAttribute('aria-expanded', String(!compact));
+    const scope = properties.getByLabel('Fill target');
+    await scope.selectOption({ label: 'Selected frame' });
+
+    const canvas = await boundsInWindow(host);
+    const propertiesBounds = await boundsInWindow(properties);
+    expect(canvas.right).toBeLessThanOrEqual(propertiesBounds.x);
+    for (const control of [preview, exportButton, jump, next]) await boundsInWindow(control);
+
+    await photos.click();
+    if (!compact) await photos.click();
+    await expect(library.getByRole('combobox', { name: 'Album' }).locator('option:checked')).toHaveText('Panel shoot');
+    await expect(library.getByRole('searchbox')).toHaveValue('Photo');
+    await expect.poll(() => results.evaluate((list) => list.scrollTop)).toBe(browsePosition);
+    const libraryBounds = await boundsInWindow(library);
+    expect(libraryBounds.right).toBeLessThanOrEqual((await boundsInWindow(host)).x);
+    if (compact) await expect(properties).toBeHidden();
+
+    const adjust = page.getByRole('button', { name: 'Adjust media', exact: true });
+    await adjust.focus();
+    await page.keyboard.press('Enter');
+    const adjustment = page.getByRole('group', { name: 'Adjust media' });
+    const zoom = adjustment.getByRole('slider', { name: 'Zoom' });
+    await zoom.fill('1.5');
+    if (!compact) await fill.click();
+    await fill.click();
+    await expect(adjustment).toBeVisible();
+    await expect(zoom).toHaveValue('1.5');
+    await expect(scope.locator('option:checked')).toHaveText('Selected frame');
+    await expect(host).toHaveAccessibleDescription('Frame 1 · Photo 01.png');
+
+    const done = adjustment.getByRole('button', { name: 'Done', exact: true });
+    expect((await boundsInWindow(done)).y).toBeGreaterThanOrEqual((await boundsInWindow(properties)).bottom);
+    await done.focus();
+    await expect(done).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(adjustment).toBeHidden();
+    await expect(host).toBeFocused();
+
+    await next.focus();
+    await page.keyboard.press('Enter');
+    await preview.focus();
+    await page.keyboard.press('Enter');
+    const swipe = page.getByRole('dialog', { name: 'Carousel preview' });
+    await expect(swipe).toBeVisible();
+    await expect(swipe.locator('#preview-counter')).toHaveText('2 / 4');
+    await swipe.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(preview).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(fill).toBeFocused();
+    await expect(properties).toBeHidden();
+    await expect(library).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(photos).toBeFocused();
+    await expect(library).toBeHidden();
+    await exportButton.click();
+    await expect(page.getByRole('status')).toContainText('Exported');
+  });
+}
+
+for (const viewport of [{ width: 760, height: 600 }, { width: 1340, height: 850 }]) {
+  test(`editor frames the opening and can jump across slides at ${viewport.width} × ${viewport.height}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await mockDesktop(page);
+    await createCarousel(page, /^Portrait/);
+    const canvas = page.getByLabel('Continuous canvas');
+    const slides = canvas.locator('canvas');
+    const cuts = page.getByRole('button', { name: 'Show cuts', exact: true });
+    const fit = page.getByRole('button', { name: 'Fit entire carousel', exact: true });
+    const jump = page.getByRole('combobox', { name: 'Jump to slide' });
+
+    const host = await canvas.boundingBox();
+    const first = await slides.first().boundingBox();
+    const second = await slides.nth(1).boundingBox();
+    expect(first.width).toBeGreaterThan(225);
+    expect(first.x).toBeGreaterThan(host.x);
+    expect(second.x + second.width).toBeLessThanOrEqual(host.x + host.width);
+    expect(second.x).toBeCloseTo(first.x + first.width);
+    await expect(cuts).toHaveAttribute('aria-pressed', 'false');
+    await expect(jump.locator('option:checked')).toHaveText('Slide 1 of 4');
+    await expect(jump.getByRole('option')).toHaveCount(4);
+    await jump.focus();
+    await expect(jump).toBeFocused();
+    await jump.selectOption({ label: 'Slide 3 of 4' });
+    await expect.poll(async () => (await slides.nth(2).boundingBox()).x).toBeCloseTo(first.x);
+
+    await cuts.click();
+    await expect(cuts).toHaveAttribute('aria-pressed', 'true');
+    const third = await slides.nth(2).boundingBox();
+    const fourth = await slides.nth(3).boundingBox();
+    expect(fourth.x).toBeCloseTo(third.x + third.width);
+
+    await fit.click();
+    await expect(fit).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(async () => {
+      const last = await slides.last().boundingBox();
+      return last.x + last.width <= host.x + host.width;
+    }).toBe(true);
+    expect((await slides.first().boundingBox()).x).toBeGreaterThanOrEqual(host.x);
+    await expect(jump.locator('option:checked')).toHaveText('Slide 3 of 4');
+    await jump.selectOption({ label: 'Slide 2 of 4' });
+    await fit.click();
+    await expect(fit).toHaveAttribute('aria-pressed', 'false');
+    await expect(jump.locator('option:checked')).toHaveText('Slide 2 of 4');
+    await expect.poll(async () => (await slides.nth(1).boundingBox()).x).toBeCloseTo(first.x);
+  });
+}
+
+test('slide count changes update navigation and preserve canvas editing', async ({ page }) => {
   await page.setViewportSize({ width: 760, height: 600 });
   await mockDesktop(page);
   await createCarousel(page, /^Portrait/);
-  await expect(page.locator('#editor-tray')).toBeHidden();
-
-  const photos = page.getByRole('button', { name: 'Photos', exact: true });
-  const layers = page.getByRole('button', { name: 'Layers', exact: true });
-  const fill = page.getByRole('button', { name: 'Fill', exact: true });
-  const canvas = page.getByLabel('Continuous canvas');
-  const canvasWidth = () => canvas.evaluate((host) => host.clientWidth);
-  const closedWidth = await canvasWidth();
-  await expect(photos).toHaveAttribute('aria-expanded', 'false');
-  await expect(layers).toHaveAttribute('aria-expanded', 'false');
-  await photos.click();
-  await layers.click();
-  await expect(page.getByRole('complementary', { name: 'Photo Library' })).toBeVisible();
-  await expect(page.getByRole('complementary', { name: 'Layers' })).toBeVisible();
-  expect(await canvasWidth()).toBeLessThan(closedWidth);
-  expect(await canvasWidth()).toBeGreaterThan(300);
-
-  await fill.click();
-  await expect(layers).toHaveAttribute('aria-expanded', 'false');
-  await expect(fill).toHaveAttribute('aria-expanded', 'true');
-  await page.keyboard.press('Escape');
-  await expect(fill).toBeFocused();
-  await expect(fill).toHaveAttribute('aria-expanded', 'false');
-  await expect(photos).toHaveAttribute('aria-expanded', 'true');
-  await page.keyboard.press('Escape');
-  await expect(photos).toBeFocused();
-  expect(await canvasWidth()).toBe(closedWidth);
-
   await page.getByLabel('Project options').click();
   await page.getByRole('button', { name: 'Add slide' }).click();
-  await expect(page.locator('#slide-counter')).toHaveText('Slide 5 of 5');
+  await expect(page.getByRole('combobox', { name: 'Jump to slide' }).locator('option:checked')).toHaveText('Slide 5 of 5');
   await expect(page.getByRole('button', { name: 'Next slide' })).toBeDisabled();
   await page.getByText('Add', { exact: true, selector: 'summary' }).click();
   await page.getByRole('button', { name: 'Text', exact: true }).click();
   await expect(page.getByRole('textbox', { name: 'Edit text on canvas' })).toBeFocused();
   await page.getByLabel('Project options').click();
   await page.getByRole('button', { name: 'Remove last slide' }).click();
-  await expect(page.locator('#slide-counter')).toHaveText('Slide 4 of 4');
+  await expect(page.getByRole('combobox', { name: 'Jump to slide' }).locator('option:checked')).toHaveText('Slide 4 of 4');
 });
 
 test('All Photos filters, sorts, and previews the matching photos', async ({ page }) => {
