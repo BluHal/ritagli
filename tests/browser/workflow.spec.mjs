@@ -1262,8 +1262,7 @@ test('a successful offline export opens the exact destination on request', async
   await expect.poll(() => page.evaluate(() => window.testDesktop.revealedFolder)).toBe(folder);
 });
 
-test('a mixed carousel exports an MP4 and JPEG in slide order', async ({ page }) => {
-  await mockDesktop(page);
+async function createSyntheticClip(page) {
   await page.evaluate(async () => {
     const canvas = document.createElement('canvas');
     canvas.width = 320;
@@ -1286,6 +1285,11 @@ test('a mixed carousel exports an MP4 and JPEG in slide order', async ({ page })
     window.testDesktop.videoBytes = await new Blob(chunks, { type: 'video/mp4' }).arrayBuffer();
     window.testDesktop.imported = [{ id: 'clip', name: 'Synthetic.mp4', path: '/shoot/Synthetic.mp4', modified: 1234 }];
   });
+}
+
+test('a mixed carousel exports an MP4 and JPEG in slide order', async ({ page }) => {
+  await mockDesktop(page);
+  await createSyntheticClip(page);
   await importAll(page);
   await expect(page.getByRole('button', { name: 'Preview Synthetic.mp4' })).toBeVisible();
   await createCarousel(page, 'Blank 4:5');
@@ -1507,4 +1511,125 @@ test('unavailable JPEG and H.264 Originals leave the composition visible and rel
     const item = page.getByRole('button', { name: `Preview ${name}`, exact: true });
     await expect(item.locator('canvas')).toBeVisible();
   }
+});
+
+test('asset selectors share collections and save separate Decorative Frame placements', async ({ page }) => {
+  await mockDesktop(page);
+  await importAll(page);
+  await page.evaluate(async () => {
+    const { installCatalog } = await import('/src/asset-library/catalog.ts');
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="200" height="100" fill="blue" opacity=".3"/></svg>';
+    const files = { './pilot/artwork/fixture.svg': async () => `data:image/svg+xml,${encodeURIComponent(svg)}` };
+    const graphic = { collections: ['test-aesthetic'], tags: ['fixture'], colors: ['blue'], file: 'artwork/fixture.svg',
+      thumbnail: 'artwork/fixture.svg', width: 200, height: 100 };
+    installCatalog({ collections: [{ id: 'test-aesthetic', name: 'Test aesthetic' }], assets: [
+      { ...graphic, id: 'blue-sticker', name: 'Blue sticker', type: 'sticker' },
+      { ...graphic, id: 'graphic-frame', name: 'Two windows', type: 'frame', mediaSlots: [
+        { id: 'left', x: .03, y: .04, width: .42, height: .92, shape: 'rectangle' },
+        { id: 'right', x: .53, y: .04, width: .42, height: .92, shape: 'ellipse' },
+      ] },
+      { ...graphic, id: 'pattern', name: 'Blue background', type: 'background', seamless: true },
+    ] }, files);
+  });
+  await createCarousel(page, 'Blank 4:5', 'Asset study');
+  await page.getByText('Add', { exact: true, selector: 'summary' }).click();
+  await page.getByRole('button', { name: 'Sticker', exact: true }).click();
+  const stickers = page.getByRole('dialog', { name: 'Stickers' });
+  await stickers.getByLabel('Collection').selectOption('test-aesthetic');
+  await stickers.getByRole('searchbox', { name: 'Search assets' }).fill('fixture blue');
+  await stickers.getByRole('button', { name: 'Favorite Blue sticker' }).click();
+  await stickers.getByRole('button', { name: 'Blue sticker', exact: true }).click();
+
+  await page.getByText('Add', { exact: true, selector: 'summary' }).click();
+  await page.getByRole('button', { name: 'Frame', exact: true }).click();
+  const frames = page.getByRole('dialog', { name: 'Decorative Frames' });
+  await frames.getByLabel('Collection').selectOption('test-aesthetic');
+  await frames.getByRole('button', { name: 'Two windows', exact: true }).click();
+
+  const layers = page.getByRole('complementary', { name: 'Layers' });
+  for (let i = 1; i <= 2; i++) {
+    await layers.getByRole('button', { name: new RegExp(`Media slot ${i}`) }).click();
+    await page.getByRole('button', { name: 'Choose media', exact: true }).click();
+    await page.getByRole('button', { name: `Use Photo 0${i}.png` }).click();
+  }
+  await page.getByRole('button', { name: 'Adjust media', exact: true }).click();
+  await page.getByRole('slider', { name: 'Zoom' }).fill('1.6');
+  await page.getByRole('group', { name: 'Adjust media', exact: true }).getByRole('button', { name: 'Done' }).click();
+
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await page.getByRole('button', { name: 'Adjust media', exact: true }).click();
+  await expect(page.getByRole('slider', { name: 'Zoom' })).toHaveValue('1');
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await page.getByRole('button', { name: 'Fill', exact: true }).click();
+  await page.getByRole('button', { name: 'Choose background' }).click();
+  await page.getByRole('dialog', { name: 'Backgrounds' }).getByRole('button', { name: 'Blue background', exact: true }).click();
+  await page.getByLabel('Repeat seamless image').check();
+  await expect.poll(() => page.evaluate(() => {
+    const library = JSON.parse(localStorage.getItem('synthetic-library'));
+    const { layers, background } = library.projects.at(-1).composition;
+    const frame = layers.find(layer => layer.kind === 'decorative-frame');
+    return [library.assetFavorites, background.imageId, background.repeat, frame.slots.left.photoId,
+      frame.slots.right.photoId, frame.slots.right.crop.zoom];
+  })).toEqual([['blue-sticker'], 'pattern', true, 'photo-1', 'photo-2', 1.6]);
+
+  await page.getByLabel('Project options').click();
+  await page.getByRole('button', { name: 'Save as template' }).click();
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Two windows template');
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await page.getByRole('button', { name: 'Projects', exact: true }).click();
+  await page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Asset study', exact: true }) })
+    .getByRole('button', { name: 'Duplicate', exact: true }).click();
+  await page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Asset study Copy', exact: true }) })
+    .getByRole('button', { name: 'Open', exact: true }).click();
+  await page.getByRole('button', { name: 'Layers', exact: true }).click();
+  await page.getByRole('button', { name: 'Two windows', exact: false }).click();
+  await expect(page.getByRole('button', { name: 'Media slot 1 Photo 01.png' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Media slot 2 Photo 02.png' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Projects', exact: true }).click();
+  await createCarousel(page, /Two windows template.*2 photo slots/, 'Empty windows');
+  await page.getByRole('button', { name: 'Layers', exact: true }).click();
+  await page.getByRole('button', { name: 'Two windows', exact: false }).click();
+  await expect(page.getByRole('button', { name: 'Media slot 1 Empty' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Media slot 2 Empty' })).toBeVisible();
+});
+
+test('a Decorative Frame crossing a cut exports its photo and video slots as separate slide formats', async ({ page, context }) => {
+  await mockDesktop(page, false);
+  await page.evaluate(() => {
+    const media = (slot, photoId) => ({ kind: 'frame', id: `pair:${slot}`, photoId, crop: { x: .5, y: .5, zoom: 1 } });
+    const placed = { kind: 'decorative-frame', id: 'pair', assetId: 'fixture-frame', x: 260, y: 120, w: 200, h: 180,
+      slots: { left: media('left', 'photo-1'), right: media('right', 'clip') } };
+    const composition = { template: 'blank-portrait', ratio: '4:5', count: 2,
+      background: { color: '#efebe1' }, layers: [placed], slides: {} };
+    localStorage.setItem('synthetic-library', JSON.stringify({
+      version: 1, photos: [window.testDesktop.photos[0], { id: 'clip', name: 'Synthetic.mp4', path: '/shoot/Synthetic.mp4', modified: 1234 }],
+      favorites: [], albums: [], zoom: 160, active: 'crossing',
+      projects: [{ id: 'crossing', name: 'Crossing', updated: 1, selected: [], composition }],
+    }));
+  });
+  // Load the saved project with the fixture catalog registered in the new app document.
+  await page.reload();
+  await createSyntheticClip(page);
+  await page.evaluate(async () => {
+    const { installCatalog } = await import('/src/asset-library/catalog.ts');
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="180"><rect y="0" width="200" height="18" fill="#fff" opacity=".42"/></svg>';
+    installCatalog({ collections: [], assets: [
+      { id: 'fixture-frame', name: 'Video pair', type: 'frame', file: 'artwork/pair.svg', mediaSlots: [
+        { id: 'left', x: .02, y: .03, width: .45, height: .9, shape: 'rectangle' },
+        { id: 'right', x: .55, y: .03, width: .43, height: .9, shape: 'ellipse' },
+      ] },
+    ] }, { './pilot/artwork/pair.svg': async () => `data:image/svg+xml,${encodeURIComponent(svg)}` });
+  });
+  await page.getByRole('button', { name: 'Resume Crossing' }).click();
+  await context.setOffline(true);
+  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  await expect(page.getByRole('status')).toHaveText('Exported 2 slides to /chosen-folder');
+  expect(await page.evaluate(() => window.testDesktop.exports.map(output => output.filename))).toEqual(['01.jpg', '02.mp4']);
+
+  await page.evaluate(() => { window.testDesktop.missing = ['clip']; });
+  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  await expect(page.getByRole('status')).toHaveText('Exported 2 slides to /chosen-folder');
+  await expect.poll(() => page.evaluate(() => window.testDesktop.exports.map(output => output.filename))).toEqual(['01.jpg', '02.jpg']);
 });
