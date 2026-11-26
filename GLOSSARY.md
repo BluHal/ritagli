@@ -35,3 +35,15 @@ An instance of an **Original** in a frame or grid cell within a **Composition**,
 **Grid**
 
 A group of frames with a shared arrangement. Each cell can hold and crop its own photo or video.
+
+**Decorative Frame**
+
+A graphical container within a **Composition** with one or more openings for photos or videos. Each opening can have its own crop.
+
+**Media Slot**
+
+An opening in a **Decorative Frame** with a defined position and shape and an independent photo or video placement.
+
+**Aesthetic Collection**
+
+A themed grouping of stickers, backgrounds, and **Decorative Frames**. An asset can belong to several collections.
