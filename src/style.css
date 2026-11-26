@@ -313,7 +313,12 @@ dialog form button { justify-self: end; }
 .picker-card .thumbnail { position: relative; width: 100%; height: auto; border-radius: 4px; text-align: center; }
 .picker-card .thumbnail canvas { position: absolute; inset: 0; }
 .picker-filename { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 6px 3px 2px; font-size: 12px; }
-.import-review .import-candidates { max-height: min(52vh, 510px); }
+.import-review .import-candidates { max-height: min(52vh, 510px, calc(100vh - 215px)); }
+.import-destination { gap: 10px 12px; }
+.import-destination label { display: grid; flex: 1 1 185px; justify-content: stretch; gap: 4px; max-width: 256px; min-width: 0; }
+.import-destination select { height: 34px; }
+.import-candidate-detail span { display: block; }
+.import-destination label[hidden], .import-candidate-detail [hidden] { display: none; }
 .import-review .modal-actions { margin-top: 12px; }
 .import-review .picker-card { align-self: start; }
 .import-candidate-detail { display: block; color: var(--muted); padding: 0 3px 3px; font-size: 12px; }

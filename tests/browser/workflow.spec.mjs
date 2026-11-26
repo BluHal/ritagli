@@ -124,6 +124,93 @@ test('registers selected originals and leaves canceled candidates out of the lib
   await expect(page.getByRole('img', { name: 'Candidate 50.png' })).toBeVisible();
 });
 
+test('imports a shoot into albums and browses the resulting collection without a project', async ({ page }) => {
+  await page.setViewportSize({ width: 760, height: 600 });
+  await mockDesktop(page);
+  await page.evaluate(() => {
+    window.testDesktop.imported = Array.from({ length: 50 }, (_, index) => ({
+      id: `shot-${index + 1}`,
+      path: `/shoot/shot-${index + 1}.png`,
+      name: `Shot ${String(index + 1).padStart(2, '0')}.png`,
+      modified: index,
+    }));
+  });
+  const review = page.getByRole('dialog', { name: 'Review import' });
+  const destination = review.getByRole('combobox', { name: 'Destination' });
+  await page.getByRole('button', { name: 'Import folder' }).click();
+  await expect(destination).toHaveValue('library');
+  for (const candidate of (await review.getByRole('checkbox').all()).slice(0, 30)) await candidate.check();
+  await review.getByRole('button', { name: 'Import selected' }).click();
+  await expect(page.getByRole('status')).toHaveText('Imported 30 photos.');
+
+  await page.getByRole('button', { name: 'Import folder' }).click();
+  await expect(review.getByText('Already in Library', { exact: true })).toHaveCount(30);
+  await destination.selectOption({ label: 'New album' });
+  await expect(review.getByRole('button', { name: 'Import all' })).toBeDisabled();
+  await review.getByRole('textbox', { name: 'Album name' }).fill('November shoot');
+  await review.getByRole('button', { name: 'Import all' }).click();
+  await expect(page.getByRole('status')).toHaveText('Imported 20 photos. 30 already in the Library. Added 50 to November shoot.');
+  await expect(page.getByRole('heading', { name: 'November shoot' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Preview Shot/ })).toHaveCount(50);
+
+  await page.getByRole('button', { name: 'All photos', exact: true }).click();
+  await page.getByRole('button', { name: 'Import folder' }).click();
+  await destination.selectOption({ label: 'November shoot' });
+  await expect(review.getByText('Already in Library', { exact: true })).toHaveCount(50);
+  const alreadyInAlbum = review.getByText('Already in album', { exact: true }).filter({ visible: true });
+  await expect(alreadyInAlbum).toHaveCount(50);
+  await destination.selectOption({ label: 'Library only' });
+  await expect(alreadyInAlbum).toHaveCount(0);
+  await destination.selectOption({ label: 'November shoot' });
+  await review.getByRole('button', { name: 'Import all' }).click();
+  await expect(page.getByRole('button', { name: /^Preview Shot/ })).toHaveCount(50);
+  await expect(page.getByRole('status')).toContainText('50 already in November shoot.');
+
+  await page.getByRole('searchbox', { name: 'Search photos' }).fill('shot 0');
+  const tiles = page.getByRole('button', { name: /^Preview Shot/ });
+  await expect(tiles).toHaveCount(9);
+  await page.getByRole('combobox', { name: 'Sort' }).selectOption('name-desc');
+  await expect(tiles.first()).toHaveAccessibleName('Preview Shot 09.png');
+  const smallWidth = (await tiles.first().boundingBox()).width;
+  await page.getByRole('slider', { name: 'Thumbnail size' }).focus();
+  await page.keyboard.press('End');
+  await expect.poll(async () => (await tiles.first().boundingBox()).width).toBeGreaterThan(smallWidth);
+  await tiles.first().click();
+  const preview = page.getByRole('dialog', { name: 'Photo preview' });
+  await expect(preview.getByRole('img', { name: 'Shot 09.png' })).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  await expect(preview.getByRole('img', { name: 'Shot 08.png' })).toBeVisible();
+  await page.keyboard.press('ArrowLeft');
+  await expect(preview.getByRole('img', { name: 'Shot 09.png' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Favorite Shot 09.png' }).click();
+
+  await page.getByRole('button', { name: '+', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Name' }).fill('Print candidates');
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await page.getByRole('button', { name: 'Import folder' }).click();
+  await expect(destination.locator('option:checked')).toHaveText('Print candidates');
+  await review.getByRole('checkbox', { name: 'Shot 09.png' }).check();
+  await review.getByRole('button', { name: 'Import selected' }).click();
+  await expect(tiles).toHaveCount(1);
+  await expect(tiles.first()).toHaveAccessibleName('Preview Shot 09.png');
+
+  await page.getByRole('button', { name: 'November shoot', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit album photos' }).click();
+  await page.getByRole('checkbox', { name: 'Shot 09.png' }).uncheck();
+  await page.getByRole('button', { name: 'Save album' }).click();
+  await expect(page.getByRole('button', { name: 'Preview Shot 09.png' })).toHaveCount(0);
+
+  await page.reload();
+  await page.getByRole('button', { name: 'Library', exact: true }).click();
+  await expect(tiles).toHaveCount(50);
+  await page.getByRole('button', { name: 'November shoot', exact: true }).click();
+  await expect(tiles).toHaveCount(49);
+  await page.getByRole('button', { name: 'Print candidates', exact: true }).click();
+  await expect(tiles).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Favorite Shot 09.png' })).toHaveAttribute('aria-pressed', 'true');
+});
+
 test('scrolling a large import drops queued thumbnails outside the visible grid', async ({ page }) => {
   await mockDesktop(page);
   await page.evaluate(() => {

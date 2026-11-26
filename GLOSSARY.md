@@ -1,21 +1,37 @@
 # Ritagli
 
-Ritagli is an offline workspace for selecting photos and composing carousels.
+Ritagli is an offline workspace for organizing local media and composing carousels.
 
 ## Language
 
 **Photo Library**
 
-The catalog of imported photos available to all projects. All Photos is its ungrouped view.
+The shared catalog of referenced photos and video clips. It is available independently of any carousel project.
 
-**Project Selection**
+**Album**
 
-The photos chosen from the Photo Library as candidates for placement in a specific carousel. A photo already placed in the composition can stay there after it leaves the selection.
+A named collection of media from the **Photo Library**, available to any project. Album membership and placement in a **Composition** are independent.
+
+**Original**
+
+The photo or video file on disk that a **Photo Library** entry references. An unavailable original retains its catalog identity and can be relinked.
 
 **Template**
 
 A reusable starting layout for a carousel. Applying a template creates an editable composition for the project.
 
+**Custom Template**
+
+A **Template** saved from a project’s edited **Composition**, with empty photo slots for reuse in other projects.
+
 **Composition**
 
-The editable slides, fills, and ordered layers of a carousel project.
+The editable continuous horizontal arrangement of media, text, fills, and other layers. Export divides it into an ordered set of slides.
+
+**Placement**
+
+An instance of an **Original** in a frame or grid cell within a **Composition**, with its own position and crop.
+
+**Grid**
+
+A group of frames with a shared arrangement. Each cell can hold and crop its own photo or video.

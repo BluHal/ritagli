@@ -55,7 +55,7 @@ let library = emptyLibrary();
 let view: View = 'home';
 let filter = 'all';
 const defaultPhotoBrowseOptions = { query: '', filter: 'all', sort: 'modified-desc' };
-const libraryPhotoOptions = { ...defaultPhotoBrowseOptions };
+const libraryBrowsers = new Map<string, PhotoBrowseOptions>();
 type PlacementBrowser = PhotoBrowseOptions & { albumId: string; trayScroll: number; pickerScroll: number };
 const placementBrowsers = new Map<string, PlacementBrowser>();
 let placementBrowser: PlacementBrowser;
@@ -384,11 +384,17 @@ function browsePhotos(source: Photo[], { query, filter, sort }: PhotoBrowseOptio
   });
 }
 
+function libraryPhotoOptions() {
+  const options = libraryBrowsers.get(filter) ?? { ...defaultPhotoBrowseOptions };
+  libraryBrowsers.set(filter, options);
+  return options;
+}
+
 function libraryPhotos() {
-  if (filter === 'all') return browsePhotos(library.photos, libraryPhotoOptions);
   const album = library.albums.find((item) => item.id === filter);
-  const ids = new Set(filter === 'favorites' ? library.favorites : album?.photos);
-  return browsePhotos(library.photos.filter((photo) => ids.has(photo.id)), defaultPhotoBrowseOptions);
+  const ids = filter === 'favorites' ? library.favorites : album?.photos;
+  const source = filter === 'all' ? library.photos : photos(new Set(ids));
+  return browsePhotos(source, libraryPhotoOptions());
 }
 
 function photoBrowseControls(prefix: string, { query, filter, sort }: PhotoBrowseOptions, offerMissing = true) {
@@ -427,7 +433,7 @@ function drawLibrary() {
         </div>
       </div>
       <div class="library-tools">
-        ${filter === 'all' ? photoBrowseControls('photo', libraryPhotoOptions) : ''}
+        ${photoBrowseControls('photo', libraryPhotoOptions())}
         <label>Thumbnail size <input id="thumbnail-size" type="range" min="110" max="320" value="${library.zoom}"></label>
         ${album?.photos.length ? button('album-photos', 'Edit album photos') : ''}
       </div>
@@ -449,6 +455,7 @@ function drawLibraryResults() {
   const album = library.albums.find((item) => item.id === filter);
   const title = filter === 'favorites' ? 'Favorites' : album?.name ?? 'All photos';
   const results = workspace.querySelector('#library-results')!;
+  const { query, filter: photoFilter } = libraryPhotoOptions();
   workspace.querySelector('#photo-count')!.textContent = `${shown.length.toLocaleString()} ${shown.length === 1 ? 'photo' : 'photos'}`;
   results.innerHTML = shown.length ? `<div class="photo-grid" style="--thumb-size:${library.zoom}px">${shown.map((photo, index) => `
         <article class="photo-tile">
@@ -459,7 +466,7 @@ function drawLibraryResults() {
             <span title="${escape(photo.name)}">${escape(photo.name)}</span>
             <button type="button" class="icon-button favorite" data-action="favorite:${escape(photo.id)}" aria-label="Favorite ${escape(photo.name)}" aria-pressed="${favorites.has(photo.id)}">${favorites.has(photo.id) ? '★' : '☆'}</button>
           </div>
-        </article>`).join('')}</div>` : filter === 'all' && library.photos.length ?
+        </article>`).join('')}</div>` : query.trim() || photoFilter !== 'all' ?
       `<div class="empty-state"><h2>No matching photos</h2>${button('reset-photo-filters', 'Clear filters')}</div>` :
       `<div class="empty-state"><div class="empty-mark" aria-hidden="true"><i></i><i></i><i></i></div>
           <h2>${filter === 'all' ? 'Bring in a shoot' : `No photos in ${escape(title.toLowerCase())}`}</h2>
@@ -1181,21 +1188,38 @@ function placePhoto(id: string, layer = selectedLayer()) {
 }
 
 function drawImportReview(review: ImportReview) {
-  const registered = new Set(library.photos.map((photo) => photo.path));
+  const registered = new Map(library.photos.map((photo) => [photo.path, photo.id]));
   const count = review.candidates.length;
+  const destination = view === 'library' && library.albums.some((album) => album.id === filter) ? `album:${filter}` : 'library';
   openModal(`${modalHeading('Review import', count ? `${count.toLocaleString()} supported ${count === 1 ? 'file' : 'files'} found. Originals stay in place.` : '', false)}
-    ${count ? `<div class="picker-grid import-candidates">${review.candidates.map((photo, index) => `<label class="picker-card">
-      <input type="checkbox" data-import-candidate="${index}" aria-label="${escape(photo.name)}">
-      <span class="thumbnail" data-thumbnail="${index}" aria-hidden="true"></span>
-      <span class="picker-filename" title="${escape(photo.path)}">${escape(photo.name)}</span>
-      ${isClip(photo) || registered.has(photo.path) ? `<span class="import-candidate-detail">${[isClip(photo) && 'Video', registered.has(photo.path) && 'Already in Library'].filter(Boolean).join(' · ')}</span>` : ''}
-    </label>`).join('')}</div>` : '<p class="picker-empty">No supported JPEG, PNG or H.264 MP4 files found.</p>'}
+    ${count ? `<div class="library-tools import-destination">
+      <label>Destination <select id="import-destination">
+        ${option('library', 'Library only', destination)}
+        ${library.albums.map((album) => option(`album:${album.id}`, album.name, destination)).join('')}
+        ${option('new-album', 'New album')}
+      </select></label>
+      <label id="import-album-field" hidden>Album name <input id="import-album-name" placeholder="e.g. November shoot" required></label>
+    </div>
+    <div class="picker-grid import-candidates">${review.candidates.map((photo, index) => {
+      const reference = registered.get(photo.path);
+      const video = isClip(photo);
+      return `<label class="picker-card">
+        <input type="checkbox" data-import-candidate="${index}" aria-label="${escape(photo.name)}" ${reference || video ? `aria-describedby="import-details-${index}"` : ''}>
+        <span class="thumbnail" data-thumbnail="${index}" aria-hidden="true"></span>
+        <span class="picker-filename" title="${escape(photo.path)}">${escape(photo.name)}</span>
+        ${reference || video ? `<span class="import-candidate-detail" id="import-details-${index}">
+          ${video ? '<span>Video</span>' : ''}
+          ${reference ? `<span>Already in Library</span><span data-import-member="${escape(reference)}" hidden>Already in album</span>` : ''}
+        </span>` : ''}
+      </label>`;
+    }).join('')}</div>` : '<p class="picker-empty">No supported JPEG, PNG or H.264 MP4 files found.</p>'}
     <div class="modal-actions selection-actions">
       ${count ? '<span id="import-count" aria-live="polite">0 selected</span>' : ''}
       ${button('close', 'Cancel')}
       ${count ? button('register-import:selected', 'Import selected', '', true) + button('register-import:all', 'Import all', 'primary') : ''}
     </div>`, 'Review import', 'picker-dialog import-review');
   if (count) {
+    updateImportDestination();
     mountThumbnails(modal, true, (key) => review.candidates[Number(key)]);
     modal.querySelector<HTMLInputElement>('[data-import-candidate]')?.focus();
   }
@@ -1207,11 +1231,35 @@ function updateImportSelection(input: HTMLInputElement) {
   if (!review || !candidate) return;
   if (input.checked) review.selected.add(candidate);
   else review.selected.delete(candidate);
-  const count = review.selected.size;
+  updateImportActions();
+}
+
+function importDestination() {
+  const value = modal.querySelector<HTMLSelectElement>('#import-destination')?.value;
+  const album = library.albums.find((item) => value === `album:${item.id}`);
+  const newName = value === 'new-album' ? modal.querySelector<HTMLInputElement>('#import-album-name')!.value.trim() : undefined;
+  return { album, newName };
+}
+
+function updateImportDestination() {
+  const { album, newName } = importDestination();
+  modal.querySelector<HTMLElement>('#import-album-field')!.hidden = newName === undefined;
+  const members = new Set(album?.photos);
+  for (const candidate of modal.querySelectorAll<HTMLElement>('[data-import-member]')) {
+    candidate.hidden = !members.has(candidate.dataset.importMember!);
+  }
+  updateImportActions();
+}
+
+function updateImportActions() {
+  const count = importReview!.selected.size;
+  const { newName } = importDestination();
+  const valid = newName !== '';
   modal.querySelector('#import-count')!.textContent = `${count.toLocaleString()} selected`;
   const selected = modal.querySelector<HTMLButtonElement>('[data-action="register-import:selected"]')!;
   const all = modal.querySelector<HTMLButtonElement>('[data-action="register-import:all"]')!;
-  selected.disabled = !count;
+  selected.disabled = !count || !valid;
+  all.disabled = !valid;
   selected.classList.toggle('primary', !!count);
   all.classList.toggle('primary', !count);
 }
@@ -1253,26 +1301,41 @@ function registerImport(candidates: Photo[]) {
 
 function finishImport(scope: string) {
   const review = importReview;
-  if (!review) return;
+  if (!review || !modal.open) return;
   const candidates = scope === 'all' ? review.candidates : review.candidates.filter((photo) => review.selected.has(photo));
-  if (!candidates.length) return;
+  const { album: destination, newName } = importDestination();
+  if (!candidates.length || newName === '') return;
+  const album = newName ? createAlbum(newName) : destination;
   const { entries, added } = registerImport(candidates);
-  if (added) persist();
+  let memberships = 0;
+  if (album) {
+    const ids = new Set(album.photos);
+    const previousCount = ids.size;
+    for (const entry of entries) ids.add(entry.id);
+    memberships = ids.size - previousCount;
+    album.photos = [...ids];
+  }
+  if (added || memberships) persist();
   modal.close();
   if (!review.onClose) {
     if (view === 'editor') drawPlacementResults();
     else {
-      filter = 'all';
-      libraryPhotoOptions.query = '';
-      libraryPhotoOptions.filter = 'all';
+      filter = album?.id ?? 'all';
+      const options = libraryPhotoOptions();
+      options.query = '';
+      options.filter = 'all';
       if (view === 'library') drawLibrary();
       else show('library');
     }
   }
   const reused = entries.length - added;
-  announce(added
+  const libraryResult = added
     ? `Imported ${added} ${added === 1 ? 'photo' : 'photos'}.${reused ? ` ${reused} already in the Library.` : ''}`
-    : `${reused === 1 ? 'This original is' : 'These originals are'} already in the Library.`);
+    : `${reused === 1 ? 'This original is' : 'These originals are'} already in the Library.`;
+  const albumResult = album ? memberships
+    ? ` Added ${memberships} to ${album.name}.`
+    : ` ${new Set(entries.map((entry) => entry.id)).size} already in ${album.name}.` : '';
+  announce(libraryResult + albumResult);
   void refreshMissing().catch(report);
 }
 
@@ -1377,6 +1440,12 @@ function updateChoice(ids: string[], id: string) {
   return ids.includes(id) ? ids.filter((other) => other !== id) : [...ids, id];
 }
 
+function createAlbum(name: string) {
+  const album = { id: crypto.randomUUID(), name, photos: [] as string[] };
+  library.albums.push(album);
+  return album;
+}
+
 function albumPhotos() {
   const album = library.albums.find((item) => item.id === filter);
   if (!album) return;
@@ -1405,12 +1474,14 @@ async function act(action: string) {
     case 'filter': filter = arg; drawLibrary(); workspace.querySelector('.library-scroll')!.scrollTop = 0; break;
     case 'close': modal.close(); break;
     case 'new': show('templates'); break;
-    case 'reset-photo-filters':
-      libraryPhotoOptions.query = '';
-      libraryPhotoOptions.filter = 'all';
+    case 'reset-photo-filters': {
+      const options = libraryPhotoOptions();
+      options.query = '';
+      options.filter = 'all';
       drawLibrary();
       workspace.querySelector<HTMLInputElement>('#photo-query')?.focus();
       break;
+    }
     case 'new-album': askName('New album', 'album', ''); break;
     case 'album-photos': albumPhotos(); break;
     case 'open': {
@@ -1780,9 +1851,7 @@ root.addEventListener('submit', (event) => {
     activate(item, 'editor');
 
   } else if (form.dataset.form === 'album' && name) {
-    const id = crypto.randomUUID();
-    library.albums.push({ id, name, photos: [] });
-    filter = id;
+    filter = createAlbum(name).id;
     persist();
     modal.close();
     drawLibrary();
@@ -1799,8 +1868,10 @@ root.addEventListener('input', (event) => {
   const input = event.target as HTMLInputElement;
   const layer = selectedLayer();
   const value = input.value;
-  if (input.id === 'photo-query') {
-    libraryPhotoOptions.query = value;
+  if (input.id === 'import-album-name') {
+    updateImportActions();
+  } else if (input.id === 'photo-query') {
+    libraryPhotoOptions().query = value;
     workspace.querySelector('.library-scroll')!.scrollTop = 0;
     drawLibraryResults();
   } else if (input.id.startsWith('placement-') && input.type === 'search') {
@@ -1847,9 +1918,14 @@ root.addEventListener('change', (event) => {
   const value = input.value;
   const current = project();
   const layer = selectedLayer();
+  if (input.id === 'import-destination') {
+    updateImportDestination();
+    return;
+  }
   if (input.id === 'photo-filter' || input.id === 'photo-sort') {
-    if (input.id === 'photo-filter') libraryPhotoOptions.filter = value;
-    else libraryPhotoOptions.sort = value;
+    const options = libraryPhotoOptions();
+    if (input.id === 'photo-filter') options.filter = value;
+    else options.sort = value;
     workspace.querySelector('.library-scroll')!.scrollTop = 0;
     drawLibraryResults();
     return;
