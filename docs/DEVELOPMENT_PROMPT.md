@@ -1,6 +1,6 @@
 # Development Prompt
 
-Use this prompt when you want an agent to begin implementation in this workspace.
+This prompt records the original implementation kickoff. For redesign work, use the current [Product Brief](PRODUCT_BRIEF.md) and [design direction](../DESIGN.md).
 
 > Build the first version of the offline desktop carousel editor in this repository. Read `AGENTS.md` for repository rules and `docs/PRODUCT_BRIEF.md` for the agreed product behavior and content. Use the brief as the source of truth and write repository documents, commit messages, code, and comments in English. Communicate with me in Italian.
 >
