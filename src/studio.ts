@@ -4,7 +4,7 @@ import { gridGeometry } from './grid';
 import { defaultCrop, editGeometry, findLayer, gridFrames, layerWidth, rotatePoint, slideHeight, compositionSlideWidth } from './project';
 import type { Composition, Fill, Layer } from './project';
 import { cropEditor, cropHandles, mediaCrop, renderSlide } from './render';
-import type { Guides } from './render';
+import type { Guides, MediaAdjustment } from './render';
 
 interface FilmOptions {
   composition: Composition;
@@ -17,9 +17,8 @@ interface FilmOptions {
 interface StudioActions extends FilmOptions {
   missing: Set<string>;
   active?: string;
-  crop: boolean;
-  reframe?: boolean;
-  toggleReframe?: () => void;
+  adjustment?: MediaAdjustment;
+  cropBoundsChanged: () => void;
   select: (layer?: Layer) => void;
   pick: (id: string) => void;
   commit: () => void;
@@ -185,7 +184,7 @@ export function preview(host: HTMLElement, options: FilmOptions) {
 
 export function studio(host: HTMLElement, actions: StudioActions) {
   const { composition, images, missing, size: width } = actions;
-  const { track, scale, redraw, dispose } = mountFilm(host, actions, () => ({ missing, active: actions.active, crop: actions.crop }));
+  const { track, scale, redraw, dispose } = mountFilm(host, actions, () => ({ missing, active: actions.active, adjustment: actions.adjustment }));
 
   function point(clientX: number, clientY: number) {
     const bounds = track.querySelector('canvas')?.getBoundingClientRect();
@@ -222,8 +221,12 @@ export function studio(host: HTMLElement, actions: StudioActions) {
     down.preventDefault();
     const start = point(down.clientX, down.clientY);
     const selected = findLayer(composition, actions.active);
-    const selectedMedia = selected?.kind === 'frame' && selected.photoId ? images.get(selected.photoId) : undefined;
-    const cropView = actions.crop && selected?.kind === 'frame' && selectedMedia ? cropEditor(selected, selectedMedia) : undefined;
+    const adjustment = actions.adjustment;
+    const draft = adjustment && selected?.kind === 'frame' && selected.id === adjustment.id
+      ? { ...selected, crop: adjustment.crop }
+      : undefined;
+    const selectedMedia = draft?.photoId ? images.get(draft.photoId) : undefined;
+    const cropView = adjustment?.mode === 'crop' && draft && selectedMedia ? cropEditor(draft, selectedMedia) : undefined;
     const cropPoint = selected ? rotatePoint(selected, start.x, start.y, -(selected.rotation ?? 0)) : start;
     const handle = cropView && cropHandles(cropView.selection)
       .find(handle => Math.hypot(cropPoint.x - handle.x, cropPoint.y - handle.y) <= 11);
@@ -236,15 +239,19 @@ export function studio(host: HTMLElement, actions: StudioActions) {
         : Math.abs(start.y - y) < 7 && start.x >= x && start.x <= x + divider.width * grid.w / 100;
     });
     const gridHandle = grid && Math.abs(start.x - grid.x - grid.w) <= 12 && Math.abs(start.y - grid.y - grid.h) <= 12;
-    const layer = handle || divider || gridHandle ? selected : hit(down.clientX, down.clientY, !down.shiftKey);
-    const wasSelected = layer?.id === actions.active;
+    if (adjustment && (!draft || !selectedMedia || (!handle && (
+      cropPoint.x < draft.x || cropPoint.x > draft.x + layerWidth(draft) ||
+      cropPoint.y < draft.y || cropPoint.y > draft.y + draft.h
+    )))) return;
+    const layer = draft ?? (divider || gridHandle ? selected : hit(down.clientX, down.clientY, !down.shiftKey));
     const old = layer ? structuredClone(layer) : undefined;
     const localStart = layer ? rotatePoint(layer, start.x, start.y, -(layer.rotation ?? 0)) : start;
-    const resize = layer && actions.active === layer.id && !actions.crop && !actions.reframe &&
+    const resize = layer && actions.active === layer.id && !adjustment &&
       localStart.x >= layer.x + layerWidth(layer) - 12 && localStart.y >= layer.y + layer.h - 12;
     let moved = false;
     host.setPointerCapture(down.pointerId);
     host.onpointermove = (event) => {
+      if (adjustment !== actions.adjustment) return;
       const dx = (event.clientX - down.clientX) / scale;
       const dy = (event.clientY - down.clientY) / scale;
       if (!moved && Math.hypot(dx, dy) < 4) return;
@@ -256,10 +263,10 @@ export function studio(host: HTMLElement, actions: StudioActions) {
         redraw();
         return;
       }
-      if (layer.kind === 'frame' && !composition.layers.includes(layer) && !actions.crop && !actions.reframe) return;
+      if (layer.kind === 'frame' && !composition.layers.includes(layer) && !adjustment) return;
       actions.active = layer.id;
-      if (wasSelected && (actions.crop || actions.reframe) && layer.kind === 'frame' && old.kind === 'frame' && layer.photoId) {
-        const image = images.get(layer.photoId);
+      if (adjustment && old.kind === 'frame') {
+        const image = selectedMedia;
         if (image) {
           const { width, height } = mediaDimensions(image);
           const { source, destination } = mediaCrop(old, width, height);
@@ -277,15 +284,15 @@ export function studio(host: HTMLElement, actions: StudioActions) {
             const right = handle.dx > 0 ? limit(x2 + deltaX / cropView.image.w, x1 + min, 1) : x2;
             const top = handle.dy < 0 ? limit(y1 + deltaY / cropView.image.h, 0, y2 - min) : y1;
             const bottom = handle.dy > 0 ? limit(y2 + deltaY / cropView.image.h, y1 + min, 1) : y2;
-            layer.crop.bounds = { x: left, y: top, w: right - left, h: bottom - top };
-            delete layer.crop.ratio;
+            adjustment.crop.bounds = { x: left, y: top, w: right - left, h: bottom - top };
+            delete adjustment.crop.ratio;
             redraw();
             return;
           }
           const overflowX = destination.w * (old.crop.bounds?.w ?? 1) * width / source.w - old.w;
           const overflowY = destination.h * (old.crop.bounds?.h ?? 1) * height / source.h - old.h;
-          layer.crop.x = limit(old.crop.x - deltaX / Math.max(1, overflowX), 0, 1);
-          layer.crop.y = limit(old.crop.y - deltaY / Math.max(1, overflowY), 0, 1);
+          adjustment.crop.x = limit(old.crop.x - deltaX / Math.max(1, overflowX), 0, 1);
+          adjustment.crop.y = limit(old.crop.y - deltaY / Math.max(1, overflowY), 0, 1);
         }
       } else if (resize) {
         const local = rotatePoint(old, start.x + dx, start.y + dy, -(old.rotation ?? 0));
@@ -299,18 +306,27 @@ export function studio(host: HTMLElement, actions: StudioActions) {
     const release = (event: PointerEvent) => {
       host.onpointermove = host.onpointerup = host.onpointercancel = null;
       if (host.hasPointerCapture(event.pointerId)) host.releasePointerCapture(event.pointerId);
+      if (adjustment) {
+        if (event.type === 'pointercancel' && old?.kind === 'frame') {
+          adjustment.crop = old.crop;
+          redraw();
+        }
+        if (handle && moved && adjustment === actions.adjustment) actions.cropBoundsChanged();
+        return;
+      }
       actions.select(layer);
       if (moved && layer) actions.commit();
-      if (!moved && layer?.kind === 'frame' && event.type !== 'pointercancel') {
-        if (!layer.photoId) actions.pick(layer.id);
-        else if (wasSelected && !actions.crop) actions.toggleReframe?.();
-      }
+      if (!moved && layer?.kind === 'frame' && !layer.photoId && event.type !== 'pointercancel') actions.pick(layer.id);
     };
     host.onpointerup = host.onpointercancel = release;
   };
 
   go(slide, false);
-  return { redraw, go, hit, select: (id?: string) => { actions.active = id; redraw(); }, dispose };
+  return {
+    redraw, go, hit, dispose,
+    select: (id?: string) => { actions.active = id; redraw(); },
+    adjust: (adjustment?: MediaAdjustment) => { actions.adjustment = adjustment; redraw(); },
+  };
 }
 
 export function addLayer(composition: Composition, slide: number, kind: 'frame' | 'text') {

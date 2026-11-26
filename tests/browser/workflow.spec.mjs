@@ -172,13 +172,18 @@ test('import, place, crop, reopen, swipe and export Portrait', async ({ page }) 
   await expect(page.getByRole('button', { name: /^Use Photo/ })).toHaveCount(3);
   await page.getByRole('button', { name: 'Use Photo 01.png' }).click();
   await page.getByRole('button', { name: 'Layers', exact: true }).click();
-  await page.getByRole('button', { name: 'Crop photo' }).click();
+  const adjust = page.getByRole('button', { name: 'Adjust media', exact: true });
+  await adjust.focus();
+  await page.keyboard.press('Enter');
+  const adjustment = page.getByRole('group', { name: 'Adjust media' });
+  await expect(adjustment.getByRole('button', { name: 'Done', exact: true })).toBeFocused();
   await page.getByRole('slider', { name: 'Zoom' }).fill('1.75');
   const point = await first.boundingBox();
   await page.mouse.move(point.x + 140, point.y + 100);
   await page.mouse.down();
   await page.mouse.move(point.x + 215, point.y + 125, { steps: 12 });
   await page.mouse.up();
+  await adjustment.getByRole('button', { name: 'Done', exact: true }).click();
   await expect(page.locator('#save-state')).toHaveText('Saved locally');
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('synthetic-library')).projects[0].composition.layers[0].crop);
   expect(saved.zoom).toBe(1.75);
@@ -205,6 +210,95 @@ test('import, place, crop, reopen, swipe and export Portrait', async ({ page }) 
     ['01.jpg', 1080, 1350], ['02.jpg', 1080, 1350], ['03.jpg', 1080, 1350], ['04.jpg', 1080, 1350],
   ]);
   expect(await page.evaluate(() => window.testDesktop.confirmations)).toBe(1);
+});
+
+test('frame movement, draft crop and reframe, and Add preserve the active selection', async ({ page }) => {
+  await page.setViewportSize({ width: 760, height: 600 });
+  await mockDesktop(page);
+  await importAll(page);
+  await createCarousel(page, /^Portrait/, 'Adjustment workflow');
+  const canvas = page.locator('#canvas-host canvas').first();
+  await canvas.click({ position: { x: 110, y: 110 } });
+  await page.getByRole('button', { name: 'Use Photo 01.png' }).click();
+  const frame = () => page.evaluate(() => JSON.parse(localStorage.getItem('synthetic-library')).projects[0].composition.layers[0]);
+  const original = await frame();
+
+  const canvasBounds = async () => {
+    let box;
+    await expect.poll(async () => Boolean(box = await canvas.boundingBox())).toBe(true);
+    return box;
+  };
+  const dragMedia = async () => {
+    const box = await canvasBounds();
+    await page.mouse.move(box.x + 110, box.y + 110);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 142, box.y + 126, { steps: 4 });
+    await page.mouse.up();
+  };
+
+  await canvas.click({ position: { x: 110, y: 110 } });
+  await dragMedia();
+  await expect.poll(async () => (await frame()).x).toBeGreaterThan(original.x);
+  const moved = await frame();
+  expect(moved.y).toBeGreaterThan(original.y);
+  expect(moved.crop).toEqual(original.crop);
+
+  const adjust = page.getByRole('button', { name: 'Adjust media', exact: true });
+  const adjustment = page.getByRole('group', { name: 'Adjust media' });
+  const host = page.getByLabel('Continuous canvas');
+  await expect(host).toHaveAccessibleDescription('Frame 1 · Photo 01.png');
+  await adjust.focus();
+  await page.keyboard.press('Space');
+  await adjustment.getByRole('slider', { name: 'Zoom' }).fill('2.1');
+  await dragMedia();
+  await adjustment.getByRole('button', { name: 'Crop', exact: true }).click();
+  const aspect = adjustment.getByRole('combobox', { name: 'Aspect' });
+  await aspect.selectOption({ label: '1:1' });
+  const bounds = await canvasBounds();
+  const scale = bounds.width / 360;
+  const cropTopY = bounds.y + (moved.y + (moved.h - moved.w * 0.6) / 2) * scale;
+  await page.mouse.move(bounds.x + (moved.x + moved.w * 0.48) * scale, cropTopY);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + (moved.x + moved.w * 0.48) * scale, cropTopY + 14, { steps: 4 });
+  await page.mouse.up();
+  await expect(aspect).toHaveValue('custom');
+  expect(await frame()).toEqual(moved);
+  await page.keyboard.press('Escape');
+  await expect(adjustment).toBeHidden();
+  await expect(host).toBeFocused();
+  await expect(host).toHaveAccessibleDescription('Frame 1 · Photo 01.png');
+  expect(await frame()).toEqual(moved);
+
+  await adjust.focus();
+  await page.keyboard.press('Enter');
+  await expect(adjustment.getByRole('slider', { name: 'Zoom' })).toHaveValue('1');
+  await adjustment.getByRole('slider', { name: 'Zoom' }).fill('1.9');
+  await dragMedia();
+  await adjustment.getByRole('button', { name: 'Crop', exact: true }).click();
+  await adjustment.getByRole('combobox', { name: 'Aspect' }).selectOption({ label: '4:5' });
+  const done = adjustment.getByRole('button', { name: 'Done', exact: true });
+  const doneBounds = await done.boundingBox();
+  expect(doneBounds.x).toBeGreaterThanOrEqual(0);
+  expect(doneBounds.x + doneBounds.width).toBeLessThanOrEqual(760);
+  expect(doneBounds.y + doneBounds.height).toBeLessThanOrEqual(600);
+  await done.click();
+  await expect.poll(async () => (await frame()).crop.zoom).toBe(1.9);
+  const applied = await frame();
+  expect(applied).toEqual({ ...moved, crop: { x: expect.any(Number), y: expect.any(Number), zoom: 1.9, ratio: 0.8 } });
+  expect(applied.crop.x).toBeLessThan(original.crop.x);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect.poll(frame).toEqual(moved);
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect.poll(frame).toEqual(applied);
+
+  const add = page.getByText('Add', { exact: true, selector: 'summary' });
+  await add.click();
+  for (const name of ['Media', 'Text', 'Sticker', 'Frame', 'Grid']) {
+    await expect(page.getByRole('button', { name, exact: true })).toBeVisible();
+  }
+  await page.getByRole('button', { name: 'Frame', exact: true }).click();
+  await expect(host).toHaveAccessibleDescription('Frame 5');
+  await expect(page.getByRole('button', { name: 'Choose media', exact: true })).toBeVisible();
 });
 
 test('Preview swipes across a cut and returns to the same edit', async ({ page }) => {
@@ -482,6 +576,7 @@ test('editor tools and collapsible panels fit the minimum desktop window', async
   await page.getByRole('button', { name: 'Add slide' }).click();
   await expect(page.locator('#slide-counter')).toHaveText('Slide 5 of 5');
   await expect(page.getByRole('button', { name: 'Next slide' })).toBeDisabled();
+  await page.getByText('Add', { exact: true, selector: 'summary' }).click();
   await page.getByRole('button', { name: 'Text', exact: true }).click();
   await expect(page.getByRole('textbox', { name: 'Edit text on canvas' })).toBeFocused();
   await page.getByLabel('Project options').click();
@@ -590,6 +685,7 @@ test('place different subsets from the same album and reopen a beta carousel', a
   await page.getByRole('button', { name: 'Projects', exact: true }).click();
   await createCarousel(page, 'Blank 4:5', 'Second carousel');
   await expect(browser).toBeHidden();
+  await page.getByText('Add', { exact: true, selector: 'summary' }).click();
   await page.getByRole('button', { name: 'Grid', exact: true }).click();
   await page.getByRole('button', { name: 'Two columns', exact: true }).click();
   await canvas.click({ position: { x: 155, y: 180 } });
@@ -598,6 +694,14 @@ test('place different subsets from the same album and reopen a beta carousel', a
   await expect.poll(async () => (await savedLibrary()).projects[1].composition.layers[0].cells[0].photoId).toBe('photo-2');
   expect((await savedLibrary()).albums[0].photos).toHaveLength(50);
   expect((await savedLibrary()).projects[0].composition.layers.map(({ photoId }) => photoId)).toEqual(['photo-32', 'photo-38']);
+  const cell = (await savedLibrary()).projects[1].composition.layers[0].cells[0];
+  await expect(page.getByLabel('Continuous canvas')).toHaveAccessibleDescription('Grid cell 1 · Photo 02.png');
+  await page.getByRole('button', { name: 'Adjust media', exact: true }).click();
+  const adjustment = page.getByRole('group', { name: 'Adjust media' });
+  await adjustment.getByRole('slider', { name: 'Zoom' }).fill('2');
+  await adjustment.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect.poll(async () => (await savedLibrary()).projects[1].composition.layers[0].cells[0])
+    .toEqual({ ...cell, crop: { ...cell.crop, zoom: 2 } });
 });
 
 test('catalog creation isolates projects and Library browse state', async ({ page }) => {
@@ -662,6 +766,7 @@ test('layer drag changes stacking order and Delete protects text inputs', async 
   await layers.first().click();
   await page.keyboard.press('Delete');
   await expect(layers).toHaveCount(3);
+  await page.getByText('Add', { exact: true, selector: 'summary' }).click();
   await page.getByRole('button', { name: 'Text', exact: true }).click();
   const caption = page.getByRole('textbox', { name: 'Edit text on canvas' });
   await caption.fill('AB');
@@ -705,9 +810,11 @@ test('new editor opens on a continuous canvas with the insertion dock', async ({
   await mockDesktop(page);
   await createCarousel(page, /^Portrait/);
   await expect(page.locator('#editor-tray')).toBeHidden();
+  await page.getByText('Add', { exact: true, selector: 'summary' }).click();
   for (const name of ['Media', 'Text', 'Sticker', 'Frame', 'Grid']) {
-    await expect(page.getByRole('group', { name: 'Editing tools' }).getByRole('button', { name, exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name, exact: true })).toBeVisible();
   }
+  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Fit entire carousel' }).click();
   const host = page.locator('#canvas-host');
   expect(await host.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
@@ -765,6 +872,7 @@ test('a mixed carousel exports an MP4 and JPEG in slide order', async ({ page })
   await importAll(page);
   await expect(page.getByRole('button', { name: 'Preview Synthetic.mp4' })).toBeVisible();
   await createCarousel(page, 'Blank 4:5');
+  await page.getByText('Add', { exact: true, selector: 'summary' }).click();
   await page.getByRole('button', { name: 'Media', exact: true }).click();
   await page.getByRole('button', { name: 'Use Synthetic.mp4' }).click();
   await page.getByLabel('Project options').click();
