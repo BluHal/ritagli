@@ -335,11 +335,16 @@ dialog form button { justify-self: end; }
 .placement-tools { align-items: end; gap: 8px 12px; }
 .placement-tools label { flex: 1 1 125px; min-width: 0; }
 .placement-tools select { min-width: 0; min-height: 32px; }
+.picker-dialog .placement-tools label:has(#placement-picker-album) { flex-basis: 155px; }
 .editor-tray .placement-tools { display: grid; padding: 12px 12px 0; margin-bottom: 0; }
 .editor-tray .placement-tools label { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 4px; }
 .editor-tray .placement-tools .photo-search { display: block; }
 .editor-tray .placement-tools input, .editor-tray .placement-tools select { width: 100%; }
 #placement-results .picker-empty { grid-column: 1 / -1; }
+.picker-import-results { margin-bottom: 12px; }
+.picker-import-results h3 { margin: 0 0 4px; font-size: 13px; }
+.picker-import-results .picker-grid { max-height: min(28vh, 220px); }
+.picker-dialog:has(.picker-import-results:not([hidden])) #placement-results { max-height: min(32vh, 300px); }
 .album-checklist { display: grid; gap: 6px; max-height: 55vh; overflow: auto; }
 .photo-dialog, .swipe-dialog { width: min(920px, calc(100% - 32px)); }
 .photo-large { display: grid; place-items: center; background: var(--work); min-height: 200px; }
