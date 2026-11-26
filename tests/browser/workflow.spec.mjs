@@ -912,6 +912,18 @@ test('unavailable JPEG and H.264 Originals leave the composition visible and rel
   await page.getByRole('button', { name: 'Save album', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Recovery shoot' })).toBeVisible();
   await createCarousel(page, /^Portrait/, 'Recovery study');
+  const layers = page.getByRole('button', { name: 'Layers', exact: true });
+  await layers.click();
+  await page.getByRole('group', { name: 'Select layer' }).getByRole('button', { name: /^Frame 1 Slide 1$/ }).click();
+  await page.getByRole('spinbutton', { name: 'X', exact: true }).fill('33');
+  await page.getByRole('spinbutton', { name: 'X', exact: true }).press('Tab');
+  await page.getByRole('slider', { name: 'Border width', exact: true }).fill('12');
+  await layers.click();
+  const fill = page.getByRole('button', { name: 'Fill', exact: true });
+  await fill.click();
+  await page.getByLabel('Fill target').selectOption('slot');
+  await page.getByRole('button', { name: 'Color #afbdb2', exact: true }).click();
+  await fill.click();
 
   const navigation = page.getByRole('group', { name: 'Slides' });
   const first = page.getByRole('button', { name: 'Previous slide' });
@@ -928,7 +940,7 @@ test('unavailable JPEG and H.264 Originals leave the composition visible and rel
     [...element.getContext('2d').getImageData(element.width / 2, element.height / 2, 1, 1).data]);
 
   await openPreview.click();
-  await expect.poll(() => pixel(1)).toEqual([239, 235, 225, 255]);
+  await expect.poll(() => pixel(1)).toEqual([175, 189, 178, 255]);
   const emptyPhotoSlide = await copy(1);
   await preview.getByRole('button', { name: 'Next', exact: true }).click();
   await expect.poll(() => pixel(2)).toEqual([239, 235, 225, 255]);
@@ -942,7 +954,6 @@ test('unavailable JPEG and H.264 Originals leave the composition visible and rel
     await page.getByRole('button', { name: `Use ${name}`, exact: true }).click();
   };
   await placeInFrame(1, 'Recovery.jpg');
-  const layers = page.getByRole('button', { name: 'Layers', exact: true });
   await layers.click();
   await page.getByRole('slider', { name: 'Zoom', exact: true }).fill('2.2');
   await layers.click();
