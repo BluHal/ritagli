@@ -57,3 +57,21 @@ MP4 with one registered reference relinked successfully.
 The final automated suite passed 10 project tests, 13 Playwright WebKit tests and six
 Rust tests. Installed preview-to-export pixel matching and mixed playback with clips of
 different durations remain to be measured. MP4 posters currently decode through WKWebView.
+
+## Product-wide redesign validation
+
+The integration branch `codex/ritagli-redesign` passed the production build, 27 Playwright
+WebKit workflows, nine project tests, and six Rust tests at `20c366a`. The WebKit
+workflows use a simulated Tauri bridge. They cover selective import and Album reuse,
+direct placement and return from import, pre-redesign project compatibility, recovery of
+unavailable photos and clips, reversible crop adjustments, swipe Preview, and decoded
+offline JPEG and MP4 output. The editor and showcase were inspected at 1340 × 850 and
+760 × 600.
+
+An intermediate isolated release was launched on macOS. It opened the system folder
+picker and entered import review. The final isolated macOS release was also packaged.
+Completing import, writing an export, and revealing its destination in Finder in the
+installed redesign are pending interactive verification. The installed Windows WebView2
+workflow is pending a Windows test environment. These checks are tracked in
+[BluHal/ritagli #10](https://github.com/BluHal/ritagli/issues/10) and
+[the redesign spec](https://github.com/BluHal/ritagli/issues/1).
