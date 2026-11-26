@@ -326,6 +326,7 @@ function show(viewName: View) {
   editor = undefined;
   disposeThumbnails?.();
   disposeProjectArtwork?.();
+  disposeProjectArtwork = undefined;
   view = viewName;
   if (view !== 'editor') {
     mediaAdjustment = undefined;
@@ -498,7 +499,7 @@ function drawLibraryResults() {
 
 function drawHome() {
   const recent = recentProjects().slice(0, 3);
-  workspace.className = 'page home-page';
+  workspace.className = recent.length ? 'page home-page has-recent' : 'page home-page';
   workspace.innerHTML = `
     <div class="page-heading">
       <div><h1>Compose a carousel</h1><p>Arrange photos and clips on one continuous canvas.</p></div>
@@ -520,7 +521,7 @@ function drawHome() {
     card.dataset.action = `example:${item.id}`;
     card.setAttribute('aria-label', `Preview ${item.name}`);
     card.innerHTML = `<span class="example-art" aria-hidden="true"></span><span class="example-details">
-      <span><strong>${item.name}</strong><span class="template-meta">${templateMetadata(item)}</span></span>
+      <strong>${item.name}</strong><span class="template-meta">${templateMetadata(item)}</span>
       <span class="example-play">${icon('play')}<span>Preview</span></span>
     </span>`;
     showcase.append(card);
@@ -575,6 +576,7 @@ async function paintProjectArtwork(canvas: HTMLCanvasElement, item: Project, sig
 
 function mountProjectArtwork() {
   disposeProjectArtwork?.();
+  disposeProjectArtwork = undefined;
   const canvases = workspace.querySelectorAll<HTMLCanvasElement>('[data-project-art]');
   if (!canvases.length) return;
   const projects = new Map(library.projects.map(item => [item.id, item]));
@@ -627,7 +629,8 @@ const slotCount = (template: Template) => mediaFrames({
 
 function templateMetadata(template: Template) {
   const ratio = template.ratio === 'custom' ? `${template.customRatio?.width}:${template.customRatio?.height}` : template.ratio;
-  return `${ratio} · ${template.count} ${template.count === 1 ? 'slide' : 'slides'} · ${slotCount(template)} photo slots`;
+  const count = slotCount(template);
+  return `${ratio} · ${template.count} ${template.count === 1 ? 'slide' : 'slides'} · ${count} photo ${count === 1 ? 'slot' : 'slots'}`;
 }
 
 function drawTemplates(changing: boolean) {
@@ -1250,7 +1253,8 @@ function showPreview(template?: Template, format?: typeof pendingFormat) {
   const current = project()?.composition;
   const composition = sample?.composition ?? (format && current ? { ...current, ...format } : current);
   if (!composition) return;
-  previewReturnFocus = !template && !format ? workspace.querySelector<HTMLButtonElement>('[data-action="preview"]') ?? undefined : undefined;
+  const opener = template ? `example:${template.id}` : 'preview';
+  previewReturnFocus = format ? undefined : workspace.querySelector<HTMLButtonElement>(`[data-action="${CSS.escape(opener)}"]`) ?? undefined;
   const title = template?.name ?? (format ? 'Format preview' : 'Carousel preview');
   openModal(`${modalHeading(title)}
     <div id="swipe" class="swipe" role="region" tabindex="0" aria-label="Swipe through slides" aria-keyshortcuts="ArrowLeft ArrowRight"></div>
