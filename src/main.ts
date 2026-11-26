@@ -777,7 +777,7 @@ function drawEditor() {
   workspace.innerHTML = `
     <header class="editor-heading">
       <div class="editor-project">
-        ${editorButton('view:projects', 'Projects', 'back')}
+        ${editorButton('view:projects', 'Projects', 'back', { collapseLabel: true })}
         <div class="project-identity">
           <label class="project-name-field" data-name="${escape(current.name)}">
             <span class="sr-only">Project name</span><input id="project-name" value="${escape(current.name)}">
