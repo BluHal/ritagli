@@ -276,6 +276,7 @@ function refreshMissing() {
     missing.clear();
     unavailable.forEach((id) => missing.add(id));
     if (view === 'editor') {
+      rememberPickerScroll();
       drawPlacementResults();
       updateEditorRecovery();
       updateInspector();
@@ -910,6 +911,12 @@ function drawPlacementResults(surface?: 'tray' | 'picker') {
   }
 }
 
+function rememberPickerScroll() {
+  if (!placementPicker || !modal.open) return;
+  const results = modal.querySelector('#placement-results');
+  if (results) placementBrowser.pickerScroll = results.scrollTop;
+}
+
 function changePlacementScope(input: HTMLInputElement | HTMLSelectElement) {
   const [, surface, field] = input.id.split('-');
   if (field === 'album') placementBrowser.albumId = input.value;
@@ -1342,6 +1349,7 @@ function paintTextureSample() {
 }
 
 function openModal(contents: string, name: string, className = '') {
+  rememberPickerScroll();
   placementPicker = undefined;
   disposePickerThumbnails?.();
   disposePickerThumbnails = undefined;
@@ -1572,14 +1580,17 @@ function placePhoto(id: string, layer = selectedLayer()) {
   const existingImage = layer.photoId === id;
   if (!existingImage) assignPhoto(layer, id);
   activeLayer = layer.id;
-  mediaAdjustment = undefined;
+  if (mediaAdjustment) {
+    mediaAdjustment = undefined;
+    editor?.adjust(undefined);
+  }
   updateInspector();
-  buildEditor();
+  editor?.select(activeLayer);
   loadEditorImages();
   drawHeader();
   persist(true);
   if (modal.open) {
-    if (placementPicker) placementBrowser.pickerScroll = modal.querySelector('#placement-results')!.scrollTop;
+    rememberPickerScroll();
     modal.close();
   }
 }
@@ -1886,7 +1897,10 @@ async function act(action: string) {
     }
     case 'view': show(arg as View); break;
     case 'filter': filter = arg; drawLibrary(); workspace.querySelector('.library-scroll')!.scrollTop = 0; break;
-    case 'close': modal.close(); break;
+    case 'close':
+      rememberPickerScroll();
+      modal.close();
+      break;
     case 'new':
     case 'browse-templates':
       show('templates');
@@ -2615,6 +2629,8 @@ document.addEventListener('keydown', (event) => {
   else return;
   event.preventDefault();
 });
+
+modal.addEventListener('cancel', rememberPickerScroll);
 
 modal.addEventListener('close', () => {
   if (modal.open) return;
