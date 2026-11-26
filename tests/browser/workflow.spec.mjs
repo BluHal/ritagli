@@ -1524,6 +1524,7 @@ test('asset selectors share collections and save separate Decorative Frame place
       thumbnail: 'artwork/fixture.svg', width: 200, height: 100 };
     installCatalog({ collections: [{ id: 'test-aesthetic', name: 'Test aesthetic' }], assets: [
       { ...graphic, id: 'blue-sticker', name: 'Blue sticker', type: 'sticker' },
+      { ...graphic, id: 'retired-blue-sticker', name: 'Retired Blue sticker', type: 'sticker', hidden: true },
       { ...graphic, id: 'graphic-frame', name: 'Two windows', type: 'frame', mediaSlots: [
         { id: 'left', x: .03, y: .04, width: .42, height: .92, shape: 'rectangle' },
         { id: 'right', x: .53, y: .04, width: .42, height: .92, shape: 'ellipse' },
@@ -1537,6 +1538,7 @@ test('asset selectors share collections and save separate Decorative Frame place
   const stickers = page.getByRole('dialog', { name: 'Stickers' });
   await stickers.getByLabel('Collection').selectOption('test-aesthetic');
   await stickers.getByRole('searchbox', { name: 'Search assets' }).fill('fixture blue');
+  await expect(stickers.getByRole('button', { name: 'Retired Blue sticker', exact: true })).toHaveCount(0);
   await stickers.getByRole('button', { name: 'Favorite Blue sticker' }).click();
   await stickers.getByRole('button', { name: 'Blue sticker', exact: true }).click();
 
@@ -1547,6 +1549,20 @@ test('asset selectors share collections and save separate Decorative Frame place
   await frames.getByRole('button', { name: 'Two windows', exact: true }).click();
 
   const layers = page.getByRole('complementary', { name: 'Layers' });
+  const width = layers.getByRole('spinbutton', { name: 'Width' });
+  const height = layers.getByRole('spinbutton', { name: 'Height' });
+  await width.fill('1');
+  await width.press('Tab');
+  await expect(width).toHaveValue('24');
+  await expect(height).toHaveValue('12');
+  await height.fill('10000');
+  await height.press('Tab');
+  await expect(width).toHaveValue('720');
+  await expect(height).toHaveValue('360');
+  await height.fill('130');
+  await height.press('Tab');
+  await expect(width).toHaveValue('260');
+
   for (let i = 1; i <= 2; i++) {
     await layers.getByRole('button', { name: new RegExp(`Media slot ${i}`) }).click();
     await page.getByRole('button', { name: 'Choose media', exact: true }).click();
@@ -1572,6 +1588,14 @@ test('asset selectors share collections and save separate Decorative Frame place
     return [library.assetFavorites, background.imageId, background.repeat, frame.slots.left.photoId,
       frame.slots.right.photoId, frame.slots.right.crop.zoom];
   })).toEqual([['blue-sticker'], 'pattern', true, 'photo-1', 'photo-2', 1.6]);
+
+  await page.getByLabel('Fill target').selectOption('slide');
+  await page.getByRole('button', { name: 'Choose background' }).click();
+  await page.getByRole('dialog', { name: 'Backgrounds' }).getByRole('button', { name: 'Blue background', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => {
+    const { background, slides } = JSON.parse(localStorage.getItem('synthetic-library')).projects.at(-1).composition;
+    return [background.imageId, slides[0].imageId];
+  })).toEqual(['pattern', 'pattern']);
 
   await page.getByLabel('Project options').click();
   await page.getByRole('button', { name: 'Save as template' }).click();

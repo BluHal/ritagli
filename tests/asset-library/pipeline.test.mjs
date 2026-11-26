@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { copyFile, mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -8,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 const cli = fileURLToPath(new URL('../../scripts/asset-library.mjs', import.meta.url));
 const transparentSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 20"><path d="M5 5H35V15H5Z" fill="blue"/></svg>';
+const frameSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 20"><path d="M0 0H40V20H0Z M3 3H37V17H3Z" fill="blue" fill-rule="evenodd"/></svg>';
 const catalogAsset = {
   id: 'blue-mark', name: 'Blue Mark', type: 'sticker', collections: ['minimal'],
   tags: ['mark'], colors: ['blue'], original: 'originals/blue-mark.svg',
@@ -73,6 +75,34 @@ test('processing rejects a reviewed asset whose archived bytes changed', async (
   assert.match(stderr, /original SHA-256 does not match reviewed archive/);
 });
 
+test('bundled inputs enforce original pins and use the committed audit with fresh review output', async (t) => {
+  const { directory } = await sandbox(t);
+  const scripts = join(directory, 'scripts');
+  const bundled = join(directory, 'assets', 'asset-library');
+  const inputs = join(bundled, 'inputs');
+  await mkdir(scripts);
+  await mkdir(inputs, { recursive: true });
+  await copyFile(cli, join(scripts, 'asset-library.mjs'));
+  await symlink(fileURLToPath(new URL('../../scripts/asset-library', import.meta.url)),
+    join(scripts, 'asset-library'), 'dir');
+  const fixture = join(inputs, 'fixture.json');
+  const run = () => spawnSync(process.execPath, [
+    join(scripts, 'asset-library.mjs'), 'build', '--archive', directory,
+    '--review', join(directory, 'fresh-review'),
+  ], { encoding: 'utf8' });
+  await writeFile(fixture, JSON.stringify([catalogAsset]));
+  assert.match(run().stderr, /reviewed original SHA-256 is required/);
+
+  const originalSha256 = createHash('sha256').update(transparentSvg).digest('hex');
+  await writeFile(fixture, JSON.stringify([{ ...catalogAsset, originalSha256 }]));
+  await writeFile(join(bundled, 'pilot-audit.json'), JSON.stringify({
+    assets: [{ id: catalogAsset.id, originalSha256: '0'.repeat(64) }],
+  }));
+  const { status, stderr } = run();
+  assert.equal(status, 1);
+  assert.match(stderr, /changed original requires a new asset ID/);
+});
+
 test('processing rejects executable SVGs, external links, and entity declarations', async (t) => {
   const { directory, run } = await sandbox(t);
   for (const [snippet, message] of [
@@ -113,7 +143,7 @@ test('a frame contact sheet includes its empty aperture and an irregular sample-
   const slots = [{ id: 'open-center', x: 0, y: 0, width: 1, height: 1, shape: 'path',
     path: 'M .25 .25 L .75 .3 L .6 .75 L .3 .7 Z' }];
   const { directory, run } = await sandbox(t, [{ ...catalogAsset, type: 'frame', mediaSlots: slots }]);
-  await writeFile(join(directory, catalogAsset.original), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 20"><path d="M0 0H40V20H0Z M3 3H37V17H3Z" fill="blue" fill-rule="evenodd"/></svg>');
+  await writeFile(join(directory, catalogAsset.original), frameSvg);
   const { status, stderr } = run();
   assert.equal(status, 0, stderr);
   const audit = JSON.parse(await readFile(join(directory, 'review', 'audit-manifest.json'), 'utf8'));
@@ -123,6 +153,26 @@ test('a frame contact sheet includes its empty aperture and an irregular sample-
   assert.match(review, /Empty/);
   assert.match(review, /With sample media/);
   assert.match(review, /data:image\/png;base64,/);
+});
+
+test('a hidden frame and its slot-geometry successor can share the exact original', async (t) => {
+  const slot = { id: 'open-center', x: .1, y: .2, width: .8, height: .6, shape: 'rectangle' };
+  const retired = { ...catalogAsset, id: 'frame-retired', type: 'frame', hidden: true, mediaSlots: [slot] };
+  const replacement = { ...retired, id: 'frame-current', hidden: false, supersedes: retired.id,
+    mediaSlots: [{ ...slot, x: .2, width: .6 }] };
+  const { directory, run } = await sandbox(t, [retired, replacement]);
+  await writeFile(join(directory, catalogAsset.original), frameSvg);
+  const { status, stderr } = run();
+  assert.equal(status, 0, stderr);
+  const { assets } = JSON.parse(await readFile(join(directory, 'runtime', 'manifest.json'), 'utf8'));
+  const old = assets.find(({ id }) => id === retired.id);
+  const current = assets.find(({ id }) => id === replacement.id);
+  assert.equal(old.hidden, true);
+  assert.equal(current.hidden, false);
+  assert.deepEqual(old.mediaSlots, retired.mediaSlots);
+  assert.deepEqual(current.mediaSlots, replacement.mediaSlots);
+  assert.equal(old.file, current.file);
+  assert.equal(old.thumbnail, current.thumbnail);
 });
 
 test('runtime size totals count each optimized file only once', async (t) => {

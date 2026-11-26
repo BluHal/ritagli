@@ -13,7 +13,16 @@ npm run dev -- --mode asset-pilot
 npm run build -- --mode asset-pilot
 ```
 
-`build` reads `assets/asset-library/inputs/*.json`, publishes optimized artwork, thumbnails, and the runtime manifest, and writes the audit manifest, contact sheets, and storage report under `<archive>/review`. The `--inputs`, `--runtime`, and `--review` options override those locations. Open any collection HTML file in `review/contact-sheets` locally and use the collection links to move between sheets. Browser artwork processing runs offline. Use the review directory from the previous run to check stable IDs and archived artwork against the prior audit. Measure the change in installer size separately against comparable normal and pilot builds.
+`build` reads `assets/asset-library/inputs/*.json`, publishes optimized artwork, thumbnails, and the runtime manifest, and writes the audit manifest, contact sheets, and storage report under `<archive>/review`. The `--inputs`, `--runtime`, and `--review` options override those locations. Open any collection HTML file in `review/contact-sheets` locally and use the collection links to move between sheets. Browser artwork processing runs offline. The bundled inputs require original SHA-256 pins and are checked against the committed `assets/asset-library/pilot-audit.json` baseline even with a fresh output directory. Keep the review directory between runs to check additional IDs against their first audit. Measure the change in installer size separately against comparable normal and pilot builds.
+
+## Search supported sources
+
+```sh
+node scripts/asset-discovery.mjs ambientcg "brushed metal"
+node scripts/asset-discovery.mjs met stencil
+```
+
+The script returns a bounded set of source pages from the official [ambientCG API](https://docs.ambientcg.com/api/v2/full_json/) and [Met Collection API](https://metmuseum.github.io/). It does not download artwork. Use the source pages to verify rights, provenance, and visual fit before adding an input.
 
 ## Add a reviewed asset
 
@@ -23,7 +32,7 @@ npm run build -- --mode asset-pilot
 4. Record approved edits in `modifications`. A vector crop uses `svgViewBox: [x, y, width, height]` in SVG user coordinates. `removeRootElements` lists SVG element names and requires exactly one matching root child per name. A raster crop uses normalized `rasterCrop: [x, y, width, height]` within the original image. The optimizer trims fully transparent padding for raster stickers. Keep frame geometry and transparent openings intact.
 5. For a Decorative Frame, declare `mediaSlots` as an array of stable IDs, normalized `x`, `y`, `width`, and `height`, plus a `shape`. Use `rectangle`, `rounded`, `ellipse`, or `path`. A rounded slot has a `radius` relative to the local short side, up to 0.5. A path slot supplies SVG path data in the slot's local unit square. Leave some transparency in every opening and paint reflections into the artwork's alpha above the media. Mark a background `seamless: true` after checking both repeat directions visually.
 6. Run the build, examine the contact sheets, and review near-duplicate candidates and size totals. Check transparent artwork for embedded checkerboards, light or dark halos, and excess padding. Review backgrounds at export size and tiled when applicable. Inspect frame openings empty and filled, then verify candidate artwork in the editor and export.
-7. Keep stable IDs when updating names, collection memberships, tags, or colors. For new artwork or different slot geometry, add a new asset ID. Keep a retired version with `hidden: true` while redistribution permits so existing projects can still load it.
+7. Keep stable IDs when updating names, collection memberships, tags, or colors. For new artwork or different slot geometry, add a new asset ID. Keep a retired version with `hidden: true` while redistribution permits so existing projects can still load it. When a Decorative Frame version reuses the exact original with changed slots, set `supersedes` to the preceding hidden frame's ID. The two versions can share optimized artwork and a thumbnail.
 
 The optional `download` command fetches an already reviewed and SHA-256-pinned acquired entry. Save the dated evidence first. It downloads only the recorded HTTPS URL, checks the original or package hash, and writes missing archive files without replacing existing bytes. HTTPS redirects are supported. Retrieve the files manually when a source uses a different permitted workflow.
 

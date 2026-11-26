@@ -54,6 +54,8 @@ export async function inspectAndRender(page, directory, asset, prepared) {
       const canvas = document.createElement('canvas');
       canvas.width = width;
       canvas.height = height;
+      // Use a software-backed context for repeatable SVG filter rasterization.
+      if (format === 'svg') canvas.getContext('2d', { willReadFrequently: true });
       return canvas;
     }
 

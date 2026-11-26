@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
-import { newProject, templates, applyTemplate, restoreComposition, slideSize, emptyLibrary, importTransfer, setSlideCount, assignPhoto, readTransfer, makeTransfer, saveTemplate } from '../src/project.ts';
+import { newProject, templates, applyTemplate, restoreComposition, slideSize, emptyLibrary, importTransfer, setSlideCount, assignPhoto, readTransfer, makeTransfer, saveTemplate, editGeometry, mediaIntersectsSlide } from '../src/project.ts';
+import { installCatalog } from '../src/asset-library/catalog.ts';
 
 test('a new Portrait project has four 1080 × 1350 slides and starts with four empty slots', () => {
   const project = newProject(templates[0]);
@@ -139,4 +140,36 @@ test('decorative frame media survives transfer and is cleared from reusable temp
   assert.equal(reusable.slots.window.photoId, undefined);
   assert.deepEqual(reusable.slots.window.crop, { x: 0.5, y: 0.5, zoom: 1 });
   assert.equal(slot.photoId, photo.id);
+});
+
+test('catalog layer resizing uses the original ratio for inspector edits and two-axis drags', (t) => {
+  installCatalog({ collections: [], assets: [{ id: 'wide', width: 600, height: 200 }] }, {});
+  t.after(() => installCatalog({ collections: [], assets: [] }, {}));
+  const composition = { ratio: '1:1', count: 1, pageHeight: 100 };
+  for (const kind of ['decorative-frame', 'catalog-sticker']) {
+    const layer = { id: kind, kind, assetId: 'wide', x: 0, y: 0, w: 80, h: 80, visibleWidth: 60 };
+    editGeometry(composition, layer, { w: 1 });
+    assert.ok(Math.abs(layer.w - 36) < 1e-9);
+    assert.ok(Math.abs(layer.h - 12) < 1e-9);
+    assert.equal(layer.visibleWidth, undefined);
+    editGeometry(composition, layer, { h: 1000 });
+    assert.ok(Math.abs(layer.w - 200) < 1e-9);
+    assert.ok(Math.abs(layer.h - 200 / 3) < 1e-9);
+    editGeometry(composition, layer, { w: 90, h: 105 });
+    assert.ok(Math.abs(layer.w - 112.5) < 1e-9);
+    assert.ok(Math.abs(layer.h - 37.5) < 1e-9);
+  }
+});
+
+test('decorative slot slide membership follows the parent rotation and clipping', () => {
+  const slot = { id: 'rotated:video', kind: 'frame', x: 79, y: 10, w: 8, h: 10 };
+  const parent = { id: 'rotated', kind: 'decorative-frame', x: 75, y: 0, w: 40, h: 100, slots: { video: slot } };
+  const composition = { layers: [parent] };
+  assert.equal(mediaIntersectsSlide(composition, slot, 0, 100), true);
+  assert.equal(mediaIntersectsSlide(composition, slot, 1, 100), false);
+  parent.rotation = Math.PI / 2;
+  assert.equal(mediaIntersectsSlide(composition, slot, 0, 100), false);
+  assert.equal(mediaIntersectsSlide(composition, slot, 1, 100), true);
+  parent.visibleWidth = 3;
+  assert.equal(mediaIntersectsSlide(composition, slot, 1, 100), false);
 });

@@ -382,11 +382,29 @@ export function layerIntersectsSlide(layer: Layer, slide: number, width: number)
 export function editGeometry(composition: Composition, layer: Layer, edits: Partial<Rect>) {
   const width = composition.count * compositionSlideWidth(composition);
   const height = slideHeight(composition);
-  if (edits.w !== undefined) {
-    layer.w = Math.min(width * 2, Math.max(12, edits.w));
+  const { w, h } = edits;
+  if ((layer.kind === 'decorative-frame' || layer.kind === 'catalog-sticker') &&
+      (w !== undefined || h !== undefined)) {
+    const asset = findAsset(layer.assetId);
+    const ratio = asset ? asset.width / asset.height : layer.w / layer.h;
+    const diagonal = Math.hypot(ratio, 1);
+    const horizontal = ratio / diagonal;
+    const vertical = 1 / diagonal;
+    const requested = w === undefined ? (h ?? layer.h) / vertical : h === undefined ? w / horizontal :
+      w * horizontal + h * vertical;
+    const maximum = Math.min(width * 2 / horizontal, height * 2 / vertical);
+    const minimum = Math.max(12 / horizontal, 12 / vertical);
+    const length = Math.min(maximum, Math.max(minimum, requested));
+    layer.w = length * horizontal;
+    layer.h = length * vertical;
     delete layer.visibleWidth;
+  } else {
+    if (w !== undefined) {
+      layer.w = Math.min(width * 2, Math.max(12, w));
+      delete layer.visibleWidth;
+    }
+    if (h !== undefined) layer.h = Math.min(height * 2, Math.max(12, h));
   }
-  if (edits.h !== undefined) layer.h = Math.min(height * 2, Math.max(12, edits.h));
   if (edits.x !== undefined) layer.x = Math.min(width - 8, Math.max(8 - layerWidth(layer), edits.x));
   if (edits.y !== undefined) layer.y = Math.min(height - 8, Math.max(8 - layer.h, edits.y));
 }

@@ -35,8 +35,8 @@
     "artworkFiles": 25,
     "artworkBytes": 4056009,
     "thumbnailFiles": 25,
-    "thumbnailBytes": 148678,
-    "totalBytes": 4204687,
+    "thumbnailBytes": 164900,
+    "totalBytes": 4220909,
     "reviewThresholdBytes": 15728640,
     "optionalPackThresholdBytes": 78643200
   },
@@ -109,8 +109,8 @@
       "artworkSha256": "5a2946b33be781bcc46961d5a4070327f286b069047d2b796ef4101c43cfd9c0",
       "artworkBytes": 2115,
       "thumbnail": "thumbnails/aqua-drop.webp",
-      "thumbnailSha256": "8bdf866a7c70862a6f1b4b994d3a459a0d384f6d5b6c5fc90c9cf89a2b071ed7",
-      "thumbnailBytes": 2916,
+      "thumbnailSha256": "5dbf9ff6f26b57853fb95d73bdeb1256de6728007766ab5fc840cda1b541cb7c",
+      "thumbnailBytes": 2858,
       "thumbnailDimensions": [
         98,
         151
@@ -126,12 +126,12 @@
         ],
         "left": 0,
         "top": 0,
-        "right": 96,
+        "right": 97,
         "bottom": 150,
-        "transparentPixels": 5885,
-        "translucentPixels": 521
+        "transparentPixels": 5870,
+        "translucentPixels": 513
       },
-      "perceptualHash": "0001000000110000110110001011110000111111001111111011100101011100",
+      "perceptualHash": "0001000000110000110110001011111000111111001111111011100101011100",
       "backgroundSeams": null
     },
     {
@@ -303,8 +303,8 @@
       "artworkSha256": "1aa2603e57f21f709ccaca3f372b141f1c3bde8fde3f696e9670a94d29f1952a",
       "artworkBytes": 1206238,
       "thumbnail": "thumbnails/chrome-filigree-butterfly.webp",
-      "thumbnailSha256": "db8f708645c9fe113bc4478633b3dc9ae2e613b71199fcdc20614271f6686abc",
-      "thumbnailBytes": 19702,
+      "thumbnailSha256": "15e686439eb3397902fa13b63f358dcda3d34bf24c5d3e6136f1ff18996dec3f",
+      "thumbnailBytes": 27522,
       "thumbnailDimensions": [
         256,
         156
@@ -322,10 +322,10 @@
         "top": 9,
         "right": 1008,
         "bottom": 612,
-        "transparentPixels": 496928,
-        "translucentPixels": 43553
+        "transparentPixels": 496588,
+        "translucentPixels": 42977
       },
-      "perceptualHash": "0000000000000000110000110101010101010111001001000000000000101000",
+      "perceptualHash": "0000000000000000110000110101010101010110001001000000000000011000",
       "backgroundSeams": null
     },
     {
@@ -483,8 +483,8 @@
       "artworkSha256": "7ba4fa35dc2cc31287decd04b67b0a5a35330127f703e85dd28d6ccc471882b3",
       "artworkBytes": 2747,
       "thumbnail": "thumbnails/cobalt-glass.webp",
-      "thumbnailSha256": "bf59a0b5c0f379cbab6a4c48ffaf11b83d7f02327b40f0d4421095adde9fa8ef",
-      "thumbnailBytes": 922,
+      "thumbnailSha256": "ae14171c045b56439f0c2577514d34fa9a108c956dd49353aa8272ef9cb154ae",
+      "thumbnailBytes": 936,
       "thumbnailDimensions": [
         50,
         50
@@ -502,10 +502,10 @@
         "top": 0,
         "right": 49,
         "bottom": 49,
-        "transparentPixels": 611,
-        "translucentPixels": 175
+        "transparentPixels": 608,
+        "translucentPixels": 170
       },
-      "perceptualHash": "0111000011111100011010011111000011110000011100011110000001100000",
+      "perceptualHash": "0111000011111100011010011111000011110000011100011111000001000100",
       "backgroundSeams": null
     },
     {
@@ -575,8 +575,8 @@
       "artworkSha256": "c1c8739f5a5b2cb9c289a6b4e339425eb6cdf0641c8f049969f672f45458e453",
       "artworkBytes": 11337,
       "thumbnail": "thumbnails/contact-print-strip.webp",
-      "thumbnailSha256": "4c802c85a6ab9d159d65f5e59bd3839fc6d52d32cca5587b2013007922a3784a",
-      "thumbnailBytes": 2882,
+      "thumbnailSha256": "19ab882551b44ae53ca93f4435a6a124c90b0e2e246c39672f33fc57e8d01753",
+      "thumbnailBytes": 2918,
       "thumbnailDimensions": [
         67,
         256
@@ -594,10 +594,10 @@
         "top": 5,
         "right": 146,
         "bottom": 571,
-        "transparentPixels": 9960,
-        "translucentPixels": 1438
+        "transparentPixels": 9972,
+        "translucentPixels": 1450
       },
-      "perceptualHash": "0000000100000010000000110000000100000001000000100000001100000001",
+      "perceptualHash": "0000000100000010000000100000000100000001000000100000000100000001",
       "backgroundSeams": null
     },
     {
@@ -672,8 +672,8 @@
       "artworkSha256": "72b26e143be3d9d2b96190243fd0861336dbb77c51c291509396c474e2493dbd",
       "artworkBytes": 402023,
       "thumbnail": "thumbnails/faceted-silver-star.webp",
-      "thumbnailSha256": "10cf08ce16ba03712840ff22d838b1e760d6a3aca37dfe4cff1eb7b60900aab4",
-      "thumbnailBytes": 3032,
+      "thumbnailSha256": "499bd79dff389bc0adede4b7c54acd64c8052d1e8f01da17916b4a404543eb52",
+      "thumbnailBytes": 3270,
       "thumbnailDimensions": [
         256,
         160
@@ -687,14 +687,14 @@
           1024,
           640
         ],
-        "left": 174,
+        "left": 175,
         "top": 0,
-        "right": 849,
+        "right": 848,
         "bottom": 639,
-        "transparentPixels": 516410,
-        "translucentPixels": 3486
+        "transparentPixels": 516360,
+        "translucentPixels": 3418
       },
-      "perceptualHash": "0000100000001000000010000010110000101000000010000010100000000000",
+      "perceptualHash": "0000100000001000000010000000110000101000000010000010100000000000",
       "backgroundSeams": null
     },
     {
@@ -764,8 +764,8 @@
       "artworkSha256": "0a650493664613956b96cc6768fed0dfc0eebddac2721d40d328afb92b9a326d",
       "artworkBytes": 14077,
       "thumbnail": "thumbnails/flash-shot.webp",
-      "thumbnailSha256": "1d39787ad63f024b9ddcb38dd1039f97ac0ee97e0d9389edf4324208eae58301",
-      "thumbnailBytes": 9174,
+      "thumbnailSha256": "115c97cd4ad3befa2cd51e8607c93912ad1904ffa2aba5e3a6cedc874c0bfe0c",
+      "thumbnailBytes": 9278,
       "thumbnailDimensions": [
         227,
         256
@@ -783,10 +783,10 @@
         "top": 0,
         "right": 299,
         "bottom": 339,
-        "transparentPixels": 45639,
-        "translucentPixels": 6692
+        "transparentPixels": 45648,
+        "translucentPixels": 6762
       },
-      "perceptualHash": "0000100000001010001000100001101011000010111010001111011011010000",
+      "perceptualHash": "0000100000001010001000100000001011000010111010001111011011010000",
       "backgroundSeams": null
     },
     {
@@ -812,6 +812,7 @@
         "sage"
       ],
       "original": "originals/gallery-circle.svg",
+      "originalSha256": "13ce738b42c9375f84b92fc5e685ae1c1684a1ac2040293b58c17958ac909e6e",
       "origin": "original",
       "license": "Ritagli-original",
       "author": "Ritagli",
@@ -830,7 +831,6 @@
         }
       ],
       "source": "Ritagli",
-      "originalSha256": "13ce738b42c9375f84b92fc5e685ae1c1684a1ac2040293b58c17958ac909e6e",
       "originalBytes": 5517,
       "originalFormat": "svg",
       "evidenceFiles": [
@@ -850,8 +850,8 @@
       "artworkSha256": "73babe1673f024aec95562b8643ea9f22f8f080d222f0335a6f11d2969d157e0",
       "artworkBytes": 5479,
       "thumbnail": "thumbnails/gallery-circle.webp",
-      "thumbnailSha256": "b5a01e71c4998831b548925d2c7cfd5483a38620508f4e1aa8d7877d958d6eac",
-      "thumbnailBytes": 2928,
+      "thumbnailSha256": "a024c656b9ae317c2384863a5b2156ee34e5564e6410738931e2a892d35537b7",
+      "thumbnailBytes": 3210,
       "thumbnailDimensions": [
         229,
         256
@@ -870,15 +870,15 @@
         "right": 751,
         "bottom": 841,
         "transparentPixels": 294271,
-        "translucentPixels": 2047
+        "translucentPixels": 1967
       },
-      "perceptualHash": "1111111111000001100000001000000010000000110000011111111011110001",
+      "perceptualHash": "1101111111000001100000001000000010000000110000011111111111111001",
       "slotStats": [
         {
           "id": "main",
           "pixels": 151854,
           "visiblePixels": 151854,
-          "translucentPixels": 1264
+          "translucentPixels": 1370
         }
       ],
       "backgroundSeams": null
@@ -951,8 +951,8 @@
       "artworkSha256": "4dbcfe1d0de446f248063a24953994ae611b186795ab6f5fe9a37688ee3bce4e",
       "artworkBytes": 6830,
       "thumbnail": "thumbnails/glossy-globe.webp",
-      "thumbnailSha256": "03bb818b244463c2b7e1ac1be0852a54e536e0983c8f7f9655d2f00381167662",
-      "thumbnailBytes": 9720,
+      "thumbnailSha256": "2181b94fddfb36b32a25ee4a82c4fad65166c71cf196503173f14931433caf98",
+      "thumbnailBytes": 9810,
       "thumbnailDimensions": [
         256,
         256
@@ -970,10 +970,10 @@
         "top": 0,
         "right": 447,
         "bottom": 447,
-        "transparentPixels": 43980,
-        "translucentPixels": 4767
+        "transparentPixels": 43924,
+        "translucentPixels": 4714
       },
-      "perceptualHash": "0100110001010111010101110101100100010010000110111110100001001100",
+      "perceptualHash": "0100110001010111010101110101100100010010000110111010100001001000",
       "backgroundSeams": null
     },
     {
@@ -1043,8 +1043,8 @@
       "artworkSha256": "8ab4bb4a551800fcd26323323c66080660ea9492a48305eb1ae2ac74f3e14352",
       "artworkBytes": 20210,
       "thumbnail": "thumbnails/gold-film-canister.webp",
-      "thumbnailSha256": "2b6d800f09477555d3758b68a2d94cdad50c4f3c42387361078706f291fa9f44",
-      "thumbnailBytes": 3854,
+      "thumbnailSha256": "f08fb0ade858ffcb4abde933cf7357da2e784dd87ca84228f22e5e749f5c83ab",
+      "thumbnailBytes": 4328,
       "thumbnailDimensions": [
         256,
         207
@@ -1062,10 +1062,10 @@
         "top": 0,
         "right": 587,
         "bottom": 472,
-        "transparentPixels": 92038,
-        "translucentPixels": 7478
+        "transparentPixels": 92040,
+        "translucentPixels": 7460
       },
-      "perceptualHash": "0000010011110001111100011111000100110001001100010011000100001011",
+      "perceptualHash": "0000010011110001111100011111000100110001001100010011000100001001",
       "backgroundSeams": null
     },
     {
@@ -1091,6 +1091,7 @@
         "copper"
       ],
       "original": "originals/half-frame-negative.svg",
+      "originalSha256": "4a9d015a04c53c36c1dfe6a5b2a2b5e48e5a81db11ba5669a0a6c7e29133f0e8",
       "origin": "original",
       "license": "Ritagli-original",
       "author": "Ritagli",
@@ -1117,7 +1118,6 @@
         }
       ],
       "source": "Ritagli",
-      "originalSha256": "4a9d015a04c53c36c1dfe6a5b2a2b5e48e5a81db11ba5669a0a6c7e29133f0e8",
       "originalBytes": 3813,
       "originalFormat": "svg",
       "evidenceFiles": [
@@ -1137,8 +1137,8 @@
       "artworkSha256": "e8a740c8e43eac5c8419d78426c787e13cc44ded2a396425612c539f83450f9d",
       "artworkBytes": 3791,
       "thumbnail": "thumbnails/half-frame-negative.webp",
-      "thumbnailSha256": "99e2b7ccdb265ef029cdf60770cdd6f5038e27130ed75a81dcbd1791e0943e4b",
-      "thumbnailBytes": 1522,
+      "thumbnailSha256": "82661fa9ccd53f614ebd756d8071362d4340dcee61f20867a8ca56b4cb945e23",
+      "thumbnailBytes": 2022,
       "thumbnailDimensions": [
         256,
         144
@@ -1156,8 +1156,8 @@
         "top": 2,
         "right": 957,
         "bottom": 537,
-        "transparentPixels": 372688,
-        "translucentPixels": 756
+        "transparentPixels": 372696,
+        "translucentPixels": 764
       },
       "perceptualHash": "0101000000010000000100000001000000010000000100000001000001010000",
       "slotStats": [
@@ -1165,13 +1165,13 @@
           "id": "left",
           "pixels": 73080,
           "visiblePixels": 73080,
-          "translucentPixels": 0
+          "translucentPixels": 580
         },
         {
           "id": "right",
           "pixels": 73080,
           "visiblePixels": 73080,
-          "translucentPixels": 0
+          "translucentPixels": 580
         }
       ],
       "backgroundSeams": null
@@ -1223,8 +1223,8 @@
       "artworkSha256": "73e56144b92e01a0cbb1de8db1cb7658c571e41d5c08e603ebabf81bcda46592",
       "artworkBytes": 1858,
       "thumbnail": "thumbnails/ion-spark.webp",
-      "thumbnailSha256": "3f87b885ab2d711926d59d1b6ad0d9b058e24aa6b36ef0e39e7b880e26084013",
-      "thumbnailBytes": 5394,
+      "thumbnailSha256": "e5c3a25219c6353fcd56059d878585f8f8a521957dd5cfc1785b9be8aad49924",
+      "thumbnailBytes": 5838,
       "thumbnailDimensions": [
         239,
         256
@@ -1242,8 +1242,8 @@
         "top": 10,
         "right": 546,
         "bottom": 586,
-        "transparentPixels": 265071,
-        "translucentPixels": 3788
+        "transparentPixels": 265085,
+        "translucentPixels": 3830
       },
       "perceptualHash": "0000100000001000000010000111100001100000001001000000100000010000",
       "backgroundSeams": null
@@ -1473,6 +1473,7 @@
         "blue"
       ],
       "original": "originals/lagoon-glass.svg",
+      "originalSha256": "7dd3697cc490a8fb3c64a1e3c8029f585139c2e28ac25f7f6c175b2d8881ac29",
       "origin": "original",
       "license": "Ritagli-original",
       "author": "Ritagli",
@@ -1501,7 +1502,6 @@
         }
       ],
       "source": "Ritagli",
-      "originalSha256": "7dd3697cc490a8fb3c64a1e3c8029f585139c2e28ac25f7f6c175b2d8881ac29",
       "originalBytes": 2900,
       "originalFormat": "svg",
       "evidenceFiles": [
@@ -1521,8 +1521,8 @@
       "artworkSha256": "b5b9000d768f4c50a6ca6208b77cb5f5f35683d1d0055689b0317ee1ab0fd864",
       "artworkBytes": 2853,
       "thumbnail": "thumbnails/lagoon-glass.webp",
-      "thumbnailSha256": "56c8a5f12e6b4eb569d7f2bd64d350e685ec9e8b9d58cf2c2d79720e47a40a5d",
-      "thumbnailBytes": 5718,
+      "thumbnailSha256": "0e9b841e3e2c4a74374bf621e679483961cffaca52f3a9b94788d6aec651c936",
+      "thumbnailBytes": 6720,
       "thumbnailDimensions": [
         256,
         189
@@ -1540,22 +1540,22 @@
         "top": 34,
         "right": 966,
         "bottom": 704,
-        "transparentPixels": 427270,
-        "translucentPixels": 61338
+        "transparentPixels": 427518,
+        "translucentPixels": 61560
       },
-      "perceptualHash": "0111111010001011000111110000101100001001000010010000100010000001",
+      "perceptualHash": "0111111010001111000111110000101100001001000010010000100000000001",
       "slotStats": [
         {
           "id": "main",
           "pixels": 86381,
-          "visiblePixels": 85262,
-          "translucentPixels": 16895
+          "visiblePixels": 85265,
+          "translucentPixels": 17129
         },
         {
           "id": "detail",
           "pixels": 37348,
-          "visiblePixels": 36620,
-          "translucentPixels": 8324
+          "visiblePixels": 36629,
+          "translucentPixels": 8671
         }
       ],
       "backgroundSeams": null
@@ -1635,8 +1635,8 @@
       "artworkSha256": "b6b164db484ea76b53734e4c28451a57c6fe4a063f10605c8c022cf1845a8c61",
       "artworkBytes": 96048,
       "thumbnail": "thumbnails/lime-jelly-flower.webp",
-      "thumbnailSha256": "fafa6b5d9726357bff9c3ef0555b383c83053aa5ebf2371456b6e6e5bb5989e8",
-      "thumbnailBytes": 13088,
+      "thumbnailSha256": "54ba3e35b6c1919d805cdcb12b11b707cd43e90d35b0188d97541ee3fe2c32ed",
+      "thumbnailBytes": 13092,
       "thumbnailDimensions": [
         252,
         256
@@ -1652,10 +1652,10 @@
         ],
         "left": 0,
         "top": 4,
-        "right": 360,
+        "right": 359,
         "bottom": 369,
-        "transparentPixels": 70882,
-        "translucentPixels": 20716
+        "transparentPixels": 70630,
+        "translucentPixels": 19593
       },
       "perceptualHash": "0000100001100010101010000100010001101001101000000110001000101000",
       "backgroundSeams": null
@@ -1683,6 +1683,7 @@
         "pearl"
       ],
       "original": "originals/mercury-cutout.svg",
+      "originalSha256": "76dff3f21f36efffc21dce07ac63b8cbdcb1d0502a0394be034dd9773caf0d9d",
       "origin": "original",
       "license": "Ritagli-original",
       "author": "Ritagli",
@@ -1702,7 +1703,6 @@
         }
       ],
       "source": "Ritagli",
-      "originalSha256": "76dff3f21f36efffc21dce07ac63b8cbdcb1d0502a0394be034dd9773caf0d9d",
       "originalBytes": 3695,
       "originalFormat": "svg",
       "evidenceFiles": [
@@ -1722,8 +1722,8 @@
       "artworkSha256": "21f809372f05467e224a9ad9d5882fce26dc3edeebd8ccc5ea4bf3024e663cc3",
       "artworkBytes": 3638,
       "thumbnail": "thumbnails/mercury-cutout.webp",
-      "thumbnailSha256": "dfc5cef085a95140057815f0e7f82a17fc2a122a7e40175e089c1b7f50605dea",
-      "thumbnailBytes": 6870,
+      "thumbnailSha256": "f05821f96f5198be70f6acc6bec10b54777e3c7841ac243c47ca194803732ebd",
+      "thumbnailBytes": 7826,
       "thumbnailDimensions": [
         228,
         256
@@ -1741,16 +1741,16 @@
         "top": 31,
         "right": 779,
         "bottom": 874,
-        "transparentPixels": 489747,
-        "translucentPixels": 4820
+        "transparentPixels": 490043,
+        "translucentPixels": 5271
       },
-      "perceptualHash": "0010100000101111010000100100001000000001000000100011001000000100",
+      "perceptualHash": "0000100000101111010000000100001000000001000000100011001000000100",
       "slotStats": [
         {
           "id": "main",
           "pixels": 125924,
-          "visiblePixels": 124621,
-          "translucentPixels": 2122
+          "visiblePixels": 124477,
+          "translucentPixels": 2041
         }
       ],
       "backgroundSeams": null
@@ -1803,8 +1803,8 @@
       "artworkSha256": "a747d43b6cd9d33defefc718dbb7b5335337c1ecab9c7da0ff09c344b9184834",
       "artworkBytes": 2113,
       "thumbnail": "thumbnails/plasma-heart.webp",
-      "thumbnailSha256": "f77e7cd37c30f54f4f4db3afadec730fb887050b3a151e9ea8cdd7a67ea1699d",
-      "thumbnailBytes": 6082,
+      "thumbnailSha256": "c2b1e0e773090711e22818e55f11a07af120762ce1ac17d0adbd53b46977eb9c",
+      "thumbnailBytes": 6058,
       "thumbnailDimensions": [
         256,
         233
@@ -1822,8 +1822,8 @@
         "top": 6,
         "right": 558,
         "bottom": 512,
-        "transparentPixels": 112094,
-        "translucentPixels": 2118
+        "transparentPixels": 112044,
+        "translucentPixels": 2082
       },
       "perceptualHash": "0001000101010111011111111111100011000000010000000010100000010000",
       "backgroundSeams": null
@@ -1897,8 +1897,8 @@
       "artworkSha256": "d01ac25abb9dfa568f18348c36215c011ab020d4eb01c5847b5145ccde8e467d",
       "artworkBytes": 57295,
       "thumbnail": "thumbnails/prism-optical-disc.webp",
-      "thumbnailSha256": "608cf0957e9e6e36b174d1e17ee211e378a94026b5c16932b1e200112c4bfac8",
-      "thumbnailBytes": 5824,
+      "thumbnailSha256": "98016bf36fb1dcd7c69bd93465e9cac794a3c7104986934c3d1ded9158b1039a",
+      "thumbnailBytes": 6238,
       "thumbnailDimensions": [
         256,
         256
@@ -1916,10 +1916,10 @@
         "top": 0,
         "right": 599,
         "bottom": 599,
-        "transparentPixels": 82745,
-        "translucentPixels": 5001
+        "transparentPixels": 82727,
+        "translucentPixels": 5011
       },
-      "perceptualHash": "0000011000100111110111000101010001010100110011000001101100011110",
+      "perceptualHash": "0000011000100111110111000101010001010100110001000001101100011110",
       "backgroundSeams": null
     },
     {
@@ -1989,8 +1989,8 @@
       "artworkSha256": "1914fab39a2e8506b30b12a233977d4cca49974fdd3ae46199622b57668f1159",
       "artworkBytes": 5185,
       "thumbnail": "thumbnails/soap-lens.webp",
-      "thumbnailSha256": "e1cd6c48a8a6df5a9fdad2e06970c3e366f98035d53d2b1bc5bdbd907bd2db90",
-      "thumbnailBytes": 3090,
+      "thumbnailSha256": "2ec8a44ecaf2948f176715ba28ac31e67ecc993852d617336a38fb97a79045a9",
+      "thumbnailBytes": 3306,
       "thumbnailDimensions": [
         100,
         94
@@ -2009,9 +2009,9 @@
         "right": 99,
         "bottom": 93,
         "transparentPixels": 9400,
-        "translucentPixels": 7446
+        "translucentPixels": 7474
       },
-      "perceptualHash": "0000011010000011100000010000000110000000100000001100000001110000",
+      "perceptualHash": "0000011011000011100000010000000100000000100000001100000001110000",
       "backgroundSeams": null
     },
     {
@@ -2081,8 +2081,8 @@
       "artworkSha256": "b7a8c8563a8fb60af07c32e6f8e8ae95b73de99dd198fc3b279b6b274767d6eb",
       "artworkBytes": 29912,
       "thumbnail": "thumbnails/tripod-cine-camera.webp",
-      "thumbnailSha256": "dc6a47677819463e9bc53336c6b81f8dcfe000e3482d1da27552664dcdaaa2a0",
-      "thumbnailBytes": 7110,
+      "thumbnailSha256": "fb841cc03e330132a927d7f042c8d058dfff7cb984e95618dd4da8e91d266727",
+      "thumbnailBytes": 11246,
       "thumbnailDimensions": [
         190,
         256
@@ -2100,10 +2100,10 @@
         "top": 0,
         "right": 664,
         "bottom": 893,
-        "transparentPixels": 433691,
-        "translucentPixels": 22285
+        "transparentPixels": 433552,
+        "translucentPixels": 21906
       },
-      "perceptualHash": "0010100000100000011000000010000000110000000010010100100001100100",
+      "perceptualHash": "0010100000100000001000000010000000110000000010010000100001100100",
       "backgroundSeams": null
     },
     {
@@ -2173,8 +2173,8 @@
       "artworkSha256": "2deb24134769b0faf61294cf1b3155b947f4eacdb607aca6e03477e161127573",
       "artworkBytes": 209668,
       "thumbnail": "thumbnails/vintage-lens.webp",
-      "thumbnailSha256": "afc2b1ef6ccfb158178c583dde2cf5a71fe5732ce94f3efbad35a50d00723c42",
-      "thumbnailBytes": 7532,
+      "thumbnailSha256": "94a4a0a21b067acf7214197f5d8dd84a0db60df03f81aac103d0f1b3586cc3a1",
+      "thumbnailBytes": 7410,
       "thumbnailDimensions": [
         256,
         255
@@ -2190,10 +2190,10 @@
         ],
         "left": 1,
         "top": 0,
-        "right": 519,
+        "right": 520,
         "bottom": 371,
-        "transparentPixels": 204171,
-        "translucentPixels": 62339
+        "transparentPixels": 204187,
+        "translucentPixels": 62464
       },
       "perceptualHash": "0100100011000010111101001111010001111000101011000000000000000000",
       "backgroundSeams": null
@@ -2318,6 +2318,7 @@
         "warm white"
       ],
       "original": "originals/washi-postcard.svg",
+      "originalSha256": "384299e3c71e3f75f2df2b7639420d16be8664fb0802fb29f0b0cd867e47c865",
       "origin": "original",
       "license": "Ritagli-original",
       "author": "Ritagli",
@@ -2337,7 +2338,6 @@
         }
       ],
       "source": "Ritagli",
-      "originalSha256": "384299e3c71e3f75f2df2b7639420d16be8664fb0802fb29f0b0cd867e47c865",
       "originalBytes": 10264,
       "originalFormat": "svg",
       "evidenceFiles": [
@@ -2357,8 +2357,8 @@
       "artworkSha256": "67d2ec9f4f3b8ff48004659a21a0ddabff2f077dfe9db3997d2353f251946db2",
       "artworkBytes": 10226,
       "thumbnail": "thumbnails/washi-postcard.webp",
-      "thumbnailSha256": "1f0626a8035c7fabb51da94334dc6d85f2f87512915147dc7957815f07bf6c4b",
-      "thumbnailBytes": 6730,
+      "thumbnailSha256": "8e69b6f4a110cc4141e0c90cdca344b6bceda9d265488938f8a82683e93dda4d",
+      "thumbnailBytes": 6426,
       "thumbnailDimensions": [
         256,
         193
@@ -2376,8 +2376,8 @@
         "top": 10,
         "right": 891,
         "bottom": 668,
-        "transparentPixels": 377613,
-        "translucentPixels": 5307
+        "transparentPixels": 377663,
+        "translucentPixels": 5382
       },
       "perceptualHash": "1101111110000000100000001000000010000000100000001110111100010010",
       "slotStats": [
@@ -2385,7 +2385,7 @@
           "id": "main",
           "pixels": 164645,
           "visiblePixels": 164645,
-          "translucentPixels": 854
+          "translucentPixels": 1342
         }
       ],
       "backgroundSeams": null

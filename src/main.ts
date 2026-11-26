@@ -1160,7 +1160,8 @@ function updateInspector(rememberScroll = true) {
       <div class="asset-slots" role="group" aria-label="Media slots">${decorativeSlots(decorative).map(({ frame }, index) => {
         const photo = frame.photoId && photoIndex.get(frame.photoId);
         const name = `Media slot ${index + 1}`;
-        const description = photo ? (missing.has(photo.id) ? `Missing: ${photo.name}` : photo.name) : 'Empty';
+        const description = !frame.photoId ? 'Empty' : !photo ? 'Missing original' :
+          missing.has(photo.id) ? `Missing: ${photo.name}` : photo.name;
         return `<button type="button" data-action="select-layer:${escape(frame.id)}" aria-pressed="${layer?.id === frame.id}">
           <span>${name}</span><small>${escape(description)}</small></button>`;
       }).join('')}</div>

@@ -22,6 +22,7 @@
       "copper"
     ],
     "original": "originals/half-frame-negative.svg",
+    "originalSha256": "4a9d015a04c53c36c1dfe6a5b2a2b5e48e5a81db11ba5669a0a6c7e29133f0e8",
     "origin": "original",
     "license": "Ritagli-original",
     "author": "Ritagli",
@@ -71,6 +72,7 @@
       "pearl"
     ],
     "original": "originals/mercury-cutout.svg",
+    "originalSha256": "76dff3f21f36efffc21dce07ac63b8cbdcb1d0502a0394be034dd9773caf0d9d",
     "origin": "original",
     "license": "Ritagli-original",
     "author": "Ritagli",
@@ -115,6 +117,7 @@
       "blue"
     ],
     "original": "originals/lagoon-glass.svg",
+    "originalSha256": "7dd3697cc490a8fb3c64a1e3c8029f585139c2e28ac25f7f6c175b2d8881ac29",
     "origin": "original",
     "license": "Ritagli-original",
     "author": "Ritagli",
@@ -166,6 +169,7 @@
       "warm white"
     ],
     "original": "originals/washi-postcard.svg",
+    "originalSha256": "384299e3c71e3f75f2df2b7639420d16be8664fb0802fb29f0b0cd867e47c865",
     "origin": "original",
     "license": "Ritagli-original",
     "author": "Ritagli",
@@ -208,6 +212,7 @@
       "sage"
     ],
     "original": "originals/gallery-circle.svg",
+    "originalSha256": "13ce738b42c9375f84b92fc5e685ae1c1684a1ac2040293b58c17958ac909e6e",
     "origin": "original",
     "license": "Ritagli-original",
     "author": "Ritagli",

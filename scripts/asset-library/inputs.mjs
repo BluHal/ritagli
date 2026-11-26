@@ -79,7 +79,7 @@ function validateSlots(slots) {
   }
 }
 
-function validateAsset(asset, collections) {
+function validateAsset(asset, collections, requirePinnedOriginals) {
   expect(asset && typeof asset === 'object' && typeof asset.id === 'string' && slug.test(asset.id),
     'asset requires a stable slug ID');
   expect(typeof asset.name === 'string' && asset.name.trim(), 'asset requires a name');
@@ -92,8 +92,13 @@ function validateAsset(asset, collections) {
   stringList(asset.evidence, 'evidence', true);
   fileReference(asset.original, 'originals');
   for (const evidence of asset.evidence) fileReference(evidence, 'evidence');
+  if (requirePinnedOriginals) expect(typeof asset.originalSha256 === 'string', 'reviewed original SHA-256 is required');
   if (asset.originalSha256 !== undefined) expect(hashPattern.test(asset.originalSha256), 'invalid original SHA-256');
   if (asset.hidden !== undefined) expect(typeof asset.hidden === 'boolean', 'invalid asset visibility');
+  if (asset.supersedes !== undefined) {
+    expect(asset.type === 'frame' && typeof asset.supersedes === 'string' &&
+      slug.test(asset.supersedes) && asset.supersedes !== asset.id, 'invalid superseded Decorative Frame ID');
+  }
   if (asset.seamless !== undefined) {
     expect(asset.type === 'background' && typeof asset.seamless === 'boolean', 'seamless applies to backgrounds');
   }
@@ -143,7 +148,7 @@ function validateAsset(asset, collections) {
   }
 }
 
-export async function reviewedInputs(directory, definitions) {
+export async function reviewedInputs(directory, definitions, { requirePinnedOriginals = false } = {}) {
   const collections = new Set(definitions.map(({ id }) => id));
   const files = (await readdir(directory)).filter((name) => name.endsWith('.json')).sort();
   const assets = new Map();
@@ -152,7 +157,7 @@ export async function reviewedInputs(directory, definitions) {
     expect(Array.isArray(entries), `${path}: expected an array`);
     for (const entry of entries) {
       try {
-        validateAsset(entry, collections);
+        validateAsset(entry, collections, requirePinnedOriginals);
         expect(!assets.has(entry.id), 'duplicate asset ID');
         assets.set(entry.id, entry);
       } catch (error) {

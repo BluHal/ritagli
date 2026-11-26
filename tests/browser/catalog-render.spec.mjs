@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-test('preview and JPEG share a continuous background, irregular window and translucent foreground', async ({ page }) => {
+test('preview and JPEG share a continuous background, retired irregular window and translucent foreground', async ({ page }) => {
   await page.goto('/');
   const pixels = await page.evaluate(async () => {
     const { installCatalog, loadAsset } = await import('/src/asset-library/catalog.ts');
@@ -8,7 +8,7 @@ test('preview and JPEG share a continuous background, irregular window and trans
     const art = (svg) => async () => `data:image/svg+xml,${encodeURIComponent(svg)}`;
     installCatalog({ collections: [], assets: [
       { id: 'backdrop', type: 'background', file: 'artwork/background.svg' },
-      { id: 'frame', type: 'frame', file: 'artwork/frame.svg', mediaSlots: [
+      { id: 'frame', type: 'frame', file: 'artwork/frame.svg', hidden: true, mediaSlots: [
         { id: 'opening', x: 0, y: 0, width: 1, height: 1, shape: 'path', path: 'M0 0H1L0 1Z' },
       ] },
     ] }, {
@@ -46,4 +46,33 @@ test('preview and JPEG share a continuous background, irregular window and trans
   for (const [index, pixel] of pixels.jpeg.entries()) {
     for (const [channel, value] of pixel.entries()) expect(Math.abs(value - pixels.preview[index + 3][channel])).toBeLessThan(12);
   }
+});
+
+test('the editor marks missing Decorative Frame media with a shape and keeps it out of output', async ({ page }) => {
+  await page.goto('/');
+  const samples = await page.evaluate(async () => {
+    const { installCatalog } = await import('/src/asset-library/catalog.ts');
+    const { renderSlide } = await import('/src/render.ts');
+    installCatalog({ collections: [], assets: [{
+      id: 'frame', type: 'frame', mediaSlots: [
+        { id: 'opening', x: 0.1, y: 0.1, width: 0.8, height: 0.8, shape: 'ellipse' },
+      ],
+    }] }, {});
+    const slot = { id: 'placed:opening', kind: 'frame', crop: { x: .5, y: .5, zoom: 1 } };
+    const composition = { template: '', ratio: '1:1', count: 1, pageHeight: 100, background: { color: '#fff' },
+      slides: {}, layers: [
+        { id: 'placed', kind: 'decorative-frame', assetId: 'frame', x: 0, y: 0, w: 100, h: 100, slots: { opening: slot } },
+      ] };
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 100;
+    const guides = { active: slot.id, missing: new Set(['unavailable']) };
+    const sample = (editorGuides) => {
+      renderSlide(canvas, composition, 0, () => undefined, editorGuides);
+      return [...canvas.getContext('2d').getImageData(55, 50, 1, 1).data].slice(0, 3);
+    };
+    const empty = sample(guides);
+    slot.photoId = 'unavailable';
+    return { empty, missing: sample(guides), output: sample() };
+  });
+  expect(samples).toEqual({ empty: [255, 255, 255], missing: [56, 52, 71], output: [255, 255, 255] });
 });

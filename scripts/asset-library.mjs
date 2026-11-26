@@ -2,20 +2,22 @@ import { mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseArgs } from 'node:util';
+import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { archivedInput, downloadReviewed, reviewedInputs, sha256, slug, subprocess } from './asset-library/inputs.mjs';
 import { inspectAndRender, openRenderer, prepareInput } from './asset-library/render.mjs';
 import { closestPairs, contactSheet, markdownReport, statistics } from './asset-library/review.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
+const bundledInputs = join(root, 'assets/asset-library/inputs');
+const bundledAudit = join(root, 'assets/asset-library/pilot-audit.json');
 const json = (value) => JSON.stringify(value, null, 2) + '\n';
 
-async function existingAudit(path) {
+async function existingAudit(path, optional = false) {
   try {
     const audit = JSON.parse(await readFile(path, 'utf8'));
     return new Map(audit.assets.map((entry) => [entry.id, entry]));
   } catch (error) {
-    if (error.code === 'ENOENT') return new Map();
+    if (optional && error.code === 'ENOENT') return new Map();
     throw error;
   }
 }
@@ -43,20 +45,49 @@ function contains(directory, file) {
   return path === '' || (path !== '..' && !path.startsWith('..' + sep));
 }
 
-async function build({ archive, runtime, review, definitions, assets }) {
+function validateOriginals(inputs) {
+  const byId = new Map(inputs.map((entry) => [entry.asset.id, entry]));
+  const successors = new Map();
+  const originals = new Map();
+  for (const { asset, input } of inputs) {
+    if (asset.supersedes) {
+      const earlier = byId.get(asset.supersedes);
+      if (earlier?.asset.type !== 'frame' || earlier.asset.hidden !== true ||
+          earlier.input.originalSha256 !== input.originalSha256 ||
+          isDeepStrictEqual(earlier.asset.mediaSlots, asset.mediaSlots) || successors.has(asset.supersedes)) {
+        throw new Error(`${asset.id}: supersedes requires a hidden Decorative Frame with the same original and different slots, and no other successor`);
+      }
+      successors.set(asset.supersedes, asset.id);
+    }
+    const group = originals.get(input.originalSha256) ?? [];
+    group.push(asset);
+    originals.set(input.originalSha256, group);
+  }
+  for (const group of originals.values()) {
+    if (group.length === 1) continue;
+    const first = group.find((asset) => !asset.supersedes) ?? group[0];
+    const chain = new Set();
+    for (let id = first.id; id && !chain.has(id); id = successors.get(id)) chain.add(id);
+    const duplicate = group.find((asset) => !chain.has(asset.id));
+    if (first.supersedes || duplicate) {
+      throw new Error(`${duplicate?.id ?? first.id}: duplicate original from ${first.id}. Add collections to the existing asset.`);
+    }
+  }
+}
+
+async function build({ archive, runtime, review, definitions, assets, usesBundledInputs }) {
   if (contains(review, runtime) || contains(runtime, review)) throw new Error('runtime and review outputs must be separate');
   const auditFile = join(review, 'audit-manifest.json');
-  const previous = await existingAudit(auditFile);
-  const originals = new Map();
+  const previous = await existingAudit(auditFile, true);
+  if (usesBundledInputs) {
+    for (const [id, entry] of await existingAudit(bundledAudit)) previous.set(id, entry);
+  }
   const inputs = [];
   for (const asset of assets) {
     const earlier = previous.get(asset.id);
     try {
       const input = await archivedInput(archive, asset, earlier);
-      const duplicate = originals.get(input.originalSha256);
-      if (duplicate) throw new Error(`duplicate original from ${duplicate}. Add collections to the existing asset.`);
-      originals.set(input.originalSha256, asset.id);
-      if (earlier && json(earlier.mediaSlots ?? null) !== json(asset.mediaSlots ?? null)) {
+      if (earlier && !isDeepStrictEqual(earlier.mediaSlots, asset.mediaSlots)) {
         throw new Error('updated Media Slot geometry requires a new asset ID');
       }
       inputs.push({ asset, input, prepared: prepareInput(asset, input) });
@@ -64,6 +95,7 @@ async function build({ archive, runtime, review, definitions, assets }) {
       throw new Error(`${asset.id}: ${error.message}`);
     }
   }
+  validateOriginals(inputs);
   for (const id of previous.keys()) {
     if (!assets.some((asset) => asset.id === id)) throw new Error(`preserve retired asset ${id} with hidden: true`);
   }
@@ -111,8 +143,10 @@ async function build({ archive, runtime, review, definitions, assets }) {
             alpha: { dimensions: rendered.sampleDimensions, ...transparency },
             perceptualHash: rendered.hash, slotStats: rendered.slotStats, backgroundSeams: rendered.backgroundSeams,
           };
-          if (previous.get(id) && previous.get(id).artworkSha256 !== audit.artworkSha256) {
-            throw new Error('updated optimized artwork requires a new asset ID');
+          const earlier = previous.get(id);
+          if (earlier && (earlier.artworkSha256 !== audit.artworkSha256 ||
+              width * earlier.height !== height * earlier.width)) {
+            throw new Error('updated optimized artwork or aspect ratio requires a new asset ID');
           }
           entries.push({ catalog, audit, rendered });
         } catch (error) {
@@ -158,13 +192,14 @@ try {
     throw new Error('Usage: node scripts/asset-library.mjs build|download --archive <directory> [--inputs <directory>] [--runtime <directory> --review <directory> | --id <asset-id>]');
   }
   const archive = await realpath(values.archive);
-  const inputs = resolve(values.inputs ?? join(root, 'assets/asset-library/inputs'));
+  const inputs = await realpath(resolve(values.inputs ?? bundledInputs));
+  const usesBundledInputs = inputs === await realpath(bundledInputs);
   const definitions = JSON.parse(await readFile(new URL('./asset-library/collections.json', import.meta.url), 'utf8'));
   const ids = definitions.map(({ id }) => id);
   if (new Set(ids).size !== ids.length || definitions.some(({ id, name }) => typeof id !== 'string' || !slug.test(id) || typeof name !== 'string' || !name.trim())) {
     throw new Error('invalid collection definitions');
   }
-  const assets = await reviewedInputs(inputs, definitions);
+  const assets = await reviewedInputs(inputs, definitions, { requirePinnedOriginals: usesBundledInputs });
   if (action === 'download') {
     const asset = assets.find(({ id }) => id === values.id);
     await downloadReviewed(archive, asset);
@@ -172,7 +207,7 @@ try {
   } else {
     const runtime = resolve(values.runtime ?? join(root, 'src/asset-library/pilot'));
     const review = resolve(values.review ?? join(archive, 'review'));
-    await build({ archive, runtime, review, definitions, assets });
+    await build({ archive, runtime, review, definitions, assets, usesBundledInputs });
   }
 } catch (error) {
   console.error(error.message);

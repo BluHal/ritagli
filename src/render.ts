@@ -215,9 +215,25 @@ function drawDecorativeFrame(
     if (!active && frame.photoId && !missing) continue;
     ctx.save();
     ctx.strokeStyle = active ? '#e4d5ff' : (missing ? '#f5a18f' : '#8b859e');
-    ctx.lineWidth = active ? 2 : 1;
-    if (!active) ctx.setLineDash([4, 3]);
-    ctx.stroke(mediaSlotPath(slot, frame));
+    ctx.lineWidth = (active || missing) ? 2 : 1;
+    if (!frame.photoId) ctx.setLineDash([4, 3]);
+    const path = mediaSlotPath(slot, frame);
+    ctx.stroke(path);
+    if (missing) {
+      ctx.clip(path);
+      const x = frame.x + frame.w / 2;
+      const y = frame.y + frame.h / 2;
+      const radius = Math.min(9, frame.w / 4, frame.h / 4);
+      ctx.fillStyle = '#383447';
+      ctx.beginPath();
+      ctx.arc(x, y, radius, 0, 2 * Math.PI);
+      ctx.fill();
+      ctx.fillStyle = '#f5f1ff';
+      ctx.fillRect(x - radius * .09, y - radius * .49, radius * .18, radius * .59);
+      ctx.beginPath();
+      ctx.arc(x, y + radius * .37, radius * .11, 0, 2 * Math.PI);
+      ctx.fill();
+    }
     ctx.restore();
     if (active && guides.adjustment?.id === frame.id && guides.adjustment.mode === 'crop') {
       const image = frame.photoId && imageFor(frame.photoId);
