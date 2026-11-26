@@ -170,7 +170,7 @@ p, .hint { color: var(--muted); line-height: 1.55; }
 }
 .editor-button svg, .project-menu svg, .layer-sample svg { width: 18px; height: 18px; flex: none; }
 .editor-button[aria-label] { width: 34px; min-height: 34px; padding: 0; }
-.project-menu, .add-menu { position: relative; }
+.project-menu, .add-menu, .crop-presets { position: relative; }
 .project-menu summary {
   display: grid;
   place-items: center;
@@ -182,7 +182,7 @@ p, .hint { color: var(--muted); line-height: 1.55; }
   list-style: none;
   cursor: pointer;
 }
-.project-menu summary::-webkit-details-marker, .add-menu summary::-webkit-details-marker { display: none; }
+.project-menu summary::-webkit-details-marker, .add-menu summary::-webkit-details-marker, .crop-presets summary::-webkit-details-marker { display: none; }
 .project-menu-items {
   position: absolute;
   z-index: 5;
@@ -385,14 +385,14 @@ dialog form button { justify-self: end; }
 .canvas-host .film { padding-inline: 16px max(16px, calc(100% - var(--slide-width) - 16px)); }
 .canvas-host.fit-entire .film { padding-inline: 16px; margin-inline: auto; }
 .add-menu { flex: none; }
-.add-menu summary {
+.add-menu summary, .crop-presets summary {
   border: 1px solid var(--line);
   background: var(--quiet);
   cursor: pointer;
   list-style: none;
 }
-.add-menu[open] summary { border-color: var(--accent); }
-.add-menu .project-menu-items { top: auto; bottom: calc(100% + 8px); }
+.add-menu[open] summary, .crop-presets[open] summary { border-color: var(--accent); }
+.add-menu .project-menu-items, .crop-presets .project-menu-items { top: auto; bottom: calc(100% + 8px); }
 .add-menu .project-menu-items button { justify-content: flex-start; }
 .editing-target {
   flex: 0 0 auto;
@@ -413,7 +413,28 @@ dialog form button { justify-self: end; }
   gap: 4px;
 }
 .adjustment-field { gap: 7px; color: var(--muted); font-size: 12px; }
-.adjustment-field select { width: 76px; color: var(--ink); }
+.crop-presets { flex: none; }
+.crop-presets .editor-button { width: auto; min-height: 34px; padding: 5px 9px; white-space: nowrap; }
+.crop-presets summary svg { width: 14px; height: 14px; }
+.crop-presets .project-menu-items {
+  grid-template-columns: repeat(4, minmax(53px, 1fr));
+  left: auto;
+  right: 0;
+}
+.crop-presets button {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 3px;
+  padding: 5px;
+  font-size: 12px;
+}
+.crop-preset-shape {
+  display: block;
+  width: min(22px, calc(18px * var(--crop-ratio)));
+  aspect-ratio: var(--crop-ratio);
+  border: 1px solid currentColor;
+}
 .adjustment-field input[type=range] { width: 78px; }
 .canvas-host .canvas-caption { position: absolute; z-index: 3; resize: none; min-width: 0; background: #faf0df; color: #30241c; }
 .photo-large video { max-width: 100%; max-height: 60vh; }

@@ -341,8 +341,11 @@ test('frame movement, draft crop and reframe, and Add preserve the active select
   await adjustment.getByRole('slider', { name: 'Zoom' }).fill('2.1');
   await dragMedia();
   await adjustment.getByRole('button', { name: 'Crop', exact: true }).click();
-  const aspect = adjustment.getByRole('combobox', { name: 'Aspect' });
-  await aspect.selectOption({ label: '1:1' });
+  const aspect = adjustment.getByLabel('Aspect ratio', { exact: true });
+  await aspect.click();
+  const presets = adjustment.getByRole('group', { name: 'Crop presets' });
+  await expect(presets.getByRole('button')).toHaveCount(8);
+  await presets.getByRole('button', { name: '1:1', exact: true }).click();
   const bounds = await canvasBounds();
   const scale = bounds.width / 360;
   const cropTopY = bounds.y + (moved.y + (moved.h - moved.w * 0.6) / 2) * scale;
@@ -350,7 +353,7 @@ test('frame movement, draft crop and reframe, and Add preserve the active select
   await page.mouse.down();
   await page.mouse.move(bounds.x + (moved.x + moved.w * 0.48) * scale, cropTopY + 14, { steps: 4 });
   await page.mouse.up();
-  await expect(aspect).toHaveValue('custom');
+  await expect(aspect).toHaveText('Aspect Custom');
   expect(await frame()).toEqual(moved);
   await page.keyboard.press('Escape');
   await expect(adjustment).toBeHidden();
@@ -364,7 +367,8 @@ test('frame movement, draft crop and reframe, and Add preserve the active select
   await adjustment.getByRole('slider', { name: 'Zoom' }).fill('1.9');
   await dragMedia();
   await adjustment.getByRole('button', { name: 'Crop', exact: true }).click();
-  await adjustment.getByRole('combobox', { name: 'Aspect' }).selectOption({ label: '4:5' });
+  await aspect.click();
+  await adjustment.getByRole('button', { name: '4:5', exact: true }).click();
   const done = adjustment.getByRole('button', { name: 'Done', exact: true });
   const doneBounds = await done.boundingBox();
   expect(doneBounds.x).toBeGreaterThanOrEqual(0);

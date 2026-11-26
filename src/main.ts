@@ -885,14 +885,7 @@ function updateEditingTools() {
       <button type="button" data-action="adjust-mode:reframe" aria-pressed="${adjustment.mode === 'reframe'}">Reframe</button>
       <button type="button" data-action="adjust-mode:crop" aria-pressed="${adjustment.mode === 'crop'}">Crop</button>
     </div>
-    ${adjustment.mode === 'crop' ? `<label class="adjustment-field">Aspect <select id="crop-ratio">
-      ${option('', 'Original', adjustment.crop.ratio === undefined && !adjustment.crop.bounds ? '' : undefined)}
-      ${adjustment.crop.bounds ? option('custom', 'Custom', 'custom') : ''}
-      ${cropRatios.map(label => {
-        const [width, height] = label.split(':').map(Number);
-        return option(String(width / height), label, String(adjustment.crop.ratio));
-      }).join('')}
-    </select></label>` : `<label class="adjustment-field">Zoom <input id="crop-zoom" type="range" min="1" max="4" step="0.01" value="${adjustment.crop.zoom}"></label>`}
+    ${adjustment.mode === 'crop' ? cropPresetMenu(adjustment) : `<label class="adjustment-field">Zoom <input id="crop-zoom" type="range" min="1" max="4" step="0.01" value="${adjustment.crop.zoom}"></label>`}
     <div class="adjustment-actions">
       ${button('reset-adjustment', 'Reset')}${button('cancel-adjustment', 'Cancel')}${button('apply-adjustment', 'Done', 'primary')}
     </div>
@@ -907,6 +900,23 @@ function updateEditingTools() {
   ].join(''));
   if (focused?.dataset.action) focusEditingAction(focused.dataset.action);
   else if (focused?.id) tools.querySelector<HTMLElement>(`#${CSS.escape(focused.id)}`)?.focus({ preventScroll: true });
+}
+
+function cropPresetMenu(adjustment: MediaAdjustment) {
+  const ratios = cropRatios.map(label => {
+    const [width, height] = label.split(':').map(Number);
+    return { label, ratio: width / height };
+  });
+  const active = ratios.find(({ ratio }) => ratio === adjustment.crop.ratio)?.label ??
+    (adjustment.crop.bounds || adjustment.crop.ratio ? 'Custom' : 'Original');
+  return `<details class="crop-presets">
+    <summary class="editor-button" aria-label="Aspect ratio" aria-description="${active}" id="crop-preset-trigger"><span>Aspect ${active}</span>${icon('down')}</summary>
+    <div class="project-menu-items" role="group" aria-label="Crop presets">
+      <button type="button" data-action="crop-ratio:original" aria-pressed="${active === 'Original'}">Original</button>
+      ${ratios.map(({ label, ratio }) => `<button type="button" data-action="crop-ratio:${ratio}"
+        aria-pressed="${active === label}"><span class="crop-preset-shape" aria-hidden="true" style="--crop-ratio:${ratio}"></span>${label}</button>`).join('')}
+    </div>
+  </details>`;
 }
 
 function focusEditingAction(action: string) {
@@ -1798,6 +1808,16 @@ async function act(action: string) {
         editor?.redraw();
       }
       break;
+    case 'crop-ratio':
+      if (mediaAdjustment?.mode === 'crop') {
+        delete mediaAdjustment.crop.bounds;
+        if (arg === 'original') delete mediaAdjustment.crop.ratio;
+        else mediaAdjustment.crop.ratio = Number(arg);
+        updateEditingTools();
+        workspace.querySelector<HTMLElement>('#crop-preset-trigger')?.focus();
+        editor?.redraw();
+      }
+      break;
     case 'reset-adjustment':
       if (mediaAdjustment) {
         mediaAdjustment.crop = defaultCrop();
@@ -1831,7 +1851,7 @@ async function act(action: string) {
 
 root.addEventListener('click', (event) => {
   const target = (event.target as Element).closest<HTMLButtonElement>('button[data-action]');
-  for (const menu of workspace.querySelectorAll<HTMLDetailsElement>('.project-menu[open], .add-menu[open]')) {
+  for (const menu of workspace.querySelectorAll<HTMLDetailsElement>('.project-menu[open], .add-menu[open], .crop-presets[open]')) {
     if (target || !menu.contains(event.target as Node)) {
       if (target && menu.classList.contains('add-menu') && menu.contains(target)) menu.querySelector('summary')?.focus();
       menu.open = false;
@@ -1965,14 +1985,6 @@ root.addEventListener('change', (event) => {
     return;
   }
   if (input.id === 'crop-zoom') return;
-  if (input.id === 'crop-ratio' && mediaAdjustment && value !== 'custom') {
-    delete mediaAdjustment.crop.bounds;
-    if (value) mediaAdjustment.crop.ratio = Number(value);
-    else delete mediaAdjustment.crop.ratio;
-    updateEditingTools();
-    editor?.redraw();
-    return;
-  }
   if (input.closest('form') || input.id === 'photo-query') return;
   if (input.id === 'thumbnail-size') { persist(); return; }
   if (!current) return;
@@ -2144,7 +2156,7 @@ root.addEventListener('click', (event) => {
 
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && view === 'editor' && !modal.open) {
-    const menu = workspace.querySelector<HTMLDetailsElement>('.project-menu[open], .add-menu[open]');
+    const menu = workspace.querySelector<HTMLDetailsElement>('.project-menu[open], .add-menu[open], .crop-presets[open]');
     if (menu) {
       menu.open = false;
       menu.querySelector('summary')?.focus();
