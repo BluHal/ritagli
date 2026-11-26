@@ -717,7 +717,7 @@ test('catalog creation isolates projects and Library browse state', async ({ pag
   await expect(browser.getByRole('button', { name: 'Place Photo 01.png' })).toBeVisible();
   await expect(browser.getByRole('button', { name: 'Place Photo 02.png' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Projects', exact: true }).click();
-  await page.getByRole('button', { name: 'Templates', exact: true }).click();
+  await page.getByRole('button', { name: 'New carousel', exact: true }).click();
   await page.getByRole('button', { name: 'Blank 1:1' }).click();
   await page.getByRole('textbox', { name: 'Name' }).fill('Second carousel');
   await page.getByRole('button', { name: 'Create', exact: true }).click();
@@ -760,6 +760,18 @@ test('layer drag changes stacking order and Delete protects text inputs', async 
 
 test('Home previews finished examples and starts an empty editable Paper Album', async ({ page }) => {
   await mockDesktop(page, false);
+  const navigation = page.getByRole('navigation', { name: 'Workspace' });
+  await expect(navigation.getByRole('button')).toHaveText(['Home', 'Library', 'Projects']);
+  await expect(navigation.getByRole('button', { name: 'Home' })).toHaveAttribute('aria-current', 'page');
+  await page.getByRole('button', { name: 'Import', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Review import' }).getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByRole('button', { name: 'Import', exact: true })).toBeFocused();
+  await navigation.getByRole('button', { name: 'Library' }).click();
+  await expect(page.getByRole('heading', { name: 'All Photos' })).toBeVisible();
+  await navigation.getByRole('button', { name: 'Home' }).click();
+  await page.getByRole('button', { name: 'Browse templates' }).click();
+  await expect(page.getByRole('button', { name: /Paper Album.*4:5.*5 slides.*9 photo slots/ })).toBeVisible();
+  await navigation.getByRole('button', { name: 'Home' }).click();
   for (const name of ['Portrait', 'Paper Album']) {
     await page.getByRole('button', { name: `Preview ${name}`, exact: true }).click();
     await page.keyboard.press('ArrowRight');
@@ -771,6 +783,7 @@ test('Home previews finished examples and starts an empty editable Paper Album',
   await page.getByRole('button', { name: 'Use this template' }).click();
   await page.getByRole('button', { name: 'Create', exact: true }).click();
   await expect(page.getByRole('textbox', { name: 'Project name' })).toBeVisible();
+  await expect(navigation).toBeHidden();
   await expect(page.locator('#save-state')).toHaveText('Saved locally');
   const { projects, photos } = await page.evaluate(() => JSON.parse(localStorage.getItem('synthetic-library')));
   expect(photos).toEqual([]);
@@ -782,10 +795,37 @@ test('Home previews finished examples and starts an empty editable Paper Album',
   await page.getByRole('textbox', { name: 'Caption text' }).fill('My field notes');
   await page.getByRole('button', { name: 'Projects', exact: true }).click();
   await page.getByRole('button', { name: 'Home', exact: true }).click();
-  await page.getByRole('button', { name: 'Start blank' }).click();
+  await page.getByRole('button', { name: 'New carousel' }).click();
+  await page.getByRole('button', { name: 'Blank 4:5' }).click();
   await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Blank study');
   await page.getByRole('button', { name: 'Create', exact: true }).click();
   await expect(page.getByRole('textbox', { name: 'Project name' })).toHaveValue('Blank study');
+});
+
+test('Home resumes a saved carousel with its placed artwork at minimum window size', async ({ page }) => {
+  await page.setViewportSize({ width: 760, height: 600 });
+  await mockDesktop(page);
+  await importAll(page);
+  await createCarousel(page, /^Portrait/, 'Field study');
+  await page.locator('#canvas-host canvas').first().click({ position: { x: 140, y: 125 } });
+  await page.getByRole('button', { name: 'Use Photo 01.png' }).click();
+  await expect(page.locator('#save-state')).toHaveText('Saved locally');
+
+  await page.reload();
+  const resume = page.getByRole('region', { name: 'Recent projects' }).getByRole('button', { name: /Field study/ });
+  const artwork = resume.locator('canvas');
+  await expect(artwork).toBeVisible();
+  await expect.poll(() => artwork.evaluate(canvas => Array.from(canvas.getContext('2d').getImageData(canvas.width / 2, canvas.height / 2, 1, 1).data)))
+    .toEqual([52, 141, 173, 255]);
+  const bounds = await resume.boundingBox();
+  expect(bounds.x + bounds.width).toBeLessThanOrEqual(760);
+  expect(bounds.y + bounds.height).toBeLessThanOrEqual(571);
+
+  await resume.press('Enter');
+  await expect(page.getByRole('textbox', { name: 'Project name' })).toHaveValue('Field study');
+  const composition = page.locator('#canvas-host canvas').first();
+  await expect.poll(() => composition.evaluate(canvas => Array.from(canvas.getContext('2d').getImageData(canvas.width / 2, canvas.height / 2, 1, 1).data)))
+    .toEqual([52, 141, 173, 255]);
 });
 
 test('new editor opens on a continuous canvas with the insertion dock', async ({ page }) => {
