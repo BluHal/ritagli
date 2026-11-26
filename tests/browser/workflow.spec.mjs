@@ -382,6 +382,10 @@ test('frame movement, draft crop and reframe, and Add preserve the active select
 
   const add = page.getByText('Add', { exact: true, selector: 'summary' });
   await add.click();
+  for (const name of [/^Preview$/, /^Export/]) {
+    const control = await page.getByRole('button', { name }).boundingBox();
+    expect(control.x + control.width).toBeLessThanOrEqual(760);
+  }
   for (const name of ['Media', 'Text', 'Sticker', 'Frame', 'Grid']) {
     await expect(page.getByRole('button', { name, exact: true })).toBeVisible();
   }
@@ -1118,9 +1122,10 @@ test('unavailable JPEG and H.264 Originals leave the composition visible and rel
     await page.getByRole('button', { name: `Use ${name}`, exact: true }).click();
   };
   await placeInFrame(1, 'Recovery.jpg');
-  await layers.click();
-  await page.getByRole('slider', { name: 'Zoom', exact: true }).fill('2.2');
-  await layers.click();
+  await page.getByRole('button', { name: 'Adjust media', exact: true }).click();
+  const adjustment = page.getByRole('group', { name: 'Adjust media' });
+  await adjustment.getByRole('slider', { name: 'Zoom', exact: true }).fill('2.2');
+  await adjustment.getByRole('button', { name: 'Done', exact: true }).click();
   await next.click();
   await expect(navigation).toContainText('Slide 2 of 4');
   await placeInFrame(2, 'Recovery.mp4');
