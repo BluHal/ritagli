@@ -21,6 +21,8 @@ interface StudioActions extends FilmOptions {
   active?: string;
   adjustment?: MediaAdjustment;
   cropBoundsChanged: () => void;
+  viewportChanged: () => void;
+  dragChanged: (dragging: boolean) => void;
   select: (layer?: Layer) => void;
   pick: (id: string) => void;
   commit: () => void;
@@ -212,7 +214,9 @@ export function studio(host: HTMLElement, actions: StudioActions) {
   }
 
   let slide = actions.slide;
-  host.onscroll = actions.overview ? null : () => {
+  host.onscroll = () => {
+    actions.viewportChanged();
+    if (actions.overview) return;
     const index = Math.max(0, Math.min(composition.count - 1, Math.round(host.scrollLeft / width)));
     if (slide !== index) {
       slide = index;
@@ -259,6 +263,7 @@ export function studio(host: HTMLElement, actions: StudioActions) {
       const dx = (event.clientX - down.clientX) / scale;
       const dy = (event.clientY - down.clientY) / scale;
       if (!moved && Math.hypot(dx, dy) < 4) return;
+      if (!moved && layer) actions.dragChanged(true);
       moved = true;
       if (!layer || !old) return;
       if (divider && grid) {
@@ -309,6 +314,7 @@ export function studio(host: HTMLElement, actions: StudioActions) {
 
     const release = (event: PointerEvent) => {
       host.onpointermove = host.onpointerup = host.onpointercancel = null;
+      if (moved && layer) actions.dragChanged(false);
       if (host.hasPointerCapture(event.pointerId)) host.releasePointerCapture(event.pointerId);
       if (adjustment) {
         if (event.type === 'pointercancel' && old?.kind === 'frame') {

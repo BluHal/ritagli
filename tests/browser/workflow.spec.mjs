@@ -248,6 +248,16 @@ test('scrolling a large import drops queued thumbnails outside the visible grid'
   await expect(page.getByRole('button', { name: 'Preview 1673.jpg', exact: true }).locator('canvas')).toBeVisible();
 });
 
+function selectionActions(page) {
+  return page.getByRole('group', { name: 'Selection actions', exact: true });
+}
+
+async function openReplacement(page) {
+  const actions = selectionActions(page);
+  await actions.getByRole('button', { name: 'More', exact: true }).click();
+  await actions.getByRole('button', { name: 'Replace media', exact: true }).click();
+}
+
 test('import, place, crop, reopen, swipe and export Portrait', async ({ page }) => {
   await mockDesktop(page);
   await importAll(page);
@@ -267,14 +277,15 @@ test('import, place, crop, reopen, swipe and export Portrait', async ({ page }) 
   await expect(page.getByRole('button', { name: /^Use Photo/ })).toHaveCount(3);
   await page.getByRole('button', { name: 'Use Photo 01.png' }).click();
   await page.getByRole('button', { name: 'Layers', exact: true }).click();
-  const adjust = page.getByRole('button', { name: 'Adjust media', exact: true });
+  const adjust = selectionActions(page).getByRole('button', { name: 'Adjust', exact: true });
   await adjust.focus();
   await page.keyboard.press('Enter');
   const adjustment = page.getByRole('group', { name: 'Adjust media' });
   await expect(adjustment.getByRole('button', { name: 'Done', exact: true })).toBeFocused();
   await page.getByRole('slider', { name: 'Zoom' }).fill('1.75');
   await expect(first).toBeVisible();
-  const point = await first.boundingBox();
+  let point;
+  await expect.poll(async () => Boolean(point = await first.boundingBox())).toBe(true);
   await page.mouse.move(point.x + 140, point.y + 100);
   await page.mouse.down();
   await page.mouse.move(point.x + 215, point.y + 125, { steps: 12 });
@@ -314,6 +325,10 @@ test('frame movement, draft crop and reframe, and Add preserve the active select
   const canvas = page.locator('#canvas-host canvas').first();
   await canvas.click({ position: { x: 110, y: 110 } });
   await page.getByRole('button', { name: 'Use Photo 01.png' }).click();
+  const navigator = page.getByRole('group', { name: 'Slides', exact: true });
+  const navigatorY = (await navigator.boundingBox()).y;
+  const properties = page.getByRole('complementary', { name: 'Properties', exact: true });
+  await expect(properties).toBeHidden();
   const frame = () => page.evaluate(() => JSON.parse(localStorage.getItem('synthetic-library')).projects[0].composition.layers[0]);
   const original = await frame();
 
@@ -337,12 +352,29 @@ test('frame movement, draft crop and reframe, and Add preserve the active select
   expect(moved.y).toBeGreaterThan(original.y);
   expect(moved.crop).toEqual(original.crop);
 
-  const adjust = page.getByRole('button', { name: 'Adjust media', exact: true });
+  const adjust = selectionActions(page).getByRole('button', { name: 'Adjust', exact: true });
   const adjustment = page.getByRole('group', { name: 'Adjust media' });
   const host = page.getByLabel('Continuous canvas');
   await expect(host).toHaveAccessibleDescription('Frame 1 · Photo 01.png');
+  const quickActions = selectionActions(page);
+  const more = quickActions.getByRole('button', { name: 'More', exact: true });
+  await more.focus();
+  await page.keyboard.press('Enter');
+  await expect(quickActions.getByRole('button', { name: 'Replace media' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(more).toBeFocused();
+  await more.click();
+  await quickActions.getByRole('button', { name: 'Properties' }).click();
+  await expect(properties.getByText('Frame 1 · Photo 01.png')).toBeVisible();
+  expect((await navigator.boundingBox()).y).toBe(navigatorY);
+  await page.keyboard.press('Escape');
+  await expect(properties).toBeHidden();
+
   await adjust.focus();
   await page.keyboard.press('Space');
+  await expect(properties).toBeVisible();
+  await expect(quickActions).toBeHidden();
+  expect((await navigator.boundingBox()).y).toBe(navigatorY);
   await adjustment.getByRole('slider', { name: 'Zoom' }).fill('2.1');
   await dragMedia();
   await adjustment.getByRole('button', { name: 'Crop', exact: true }).click();
@@ -361,12 +393,13 @@ test('frame movement, draft crop and reframe, and Add preserve the active select
   expect(await frame()).toEqual(moved);
   await page.keyboard.press('Escape');
   await expect(adjustment).toBeHidden();
-  await expect(host).toBeFocused();
+  await expect(properties).toBeHidden();
+  await expect(adjust).toBeFocused();
+  expect((await navigator.boundingBox()).y).toBe(navigatorY);
   await expect(host).toHaveAccessibleDescription('Frame 1 · Photo 01.png');
   expect(await frame()).toEqual(moved);
 
-  await adjust.focus();
-  await page.keyboard.press('Enter');
+  await adjust.click();
   await expect(adjustment.getByRole('slider', { name: 'Zoom' })).toHaveValue('1');
   await adjustment.getByRole('slider', { name: 'Zoom' }).fill('1.9');
   await dragMedia();
@@ -405,6 +438,82 @@ test('frame movement, draft crop and reframe, and Add preserve the active select
   await page.getByRole('button', { name: 'Frame', exact: true }).click();
   await expect(host).toHaveAccessibleDescription('Frame 5');
   await expect(page.getByRole('button', { name: 'Choose media', exact: true })).toBeVisible();
+});
+
+test('selection actions stay beside media or yield to Properties when space runs out', async ({ page }) => {
+  await page.setViewportSize({ width: 760, height: 600 });
+  await mockDesktop(page);
+  await page.evaluate(() => {
+    const photos = window.testDesktop.photos;
+    const crop = { x: 0.5, y: 0.5, zoom: 1 };
+    localStorage.setItem('synthetic-library', JSON.stringify({
+      version: 1, photos, albums: [], favorites: [], zoom: 170,
+      projects: [{
+        id: 'selection-edges', name: 'Selection edges', updated: Date.now(),
+        composition: {
+          template: 'blank-portrait', ratio: '4:5', count: 4, background: { color: '#efebe1' }, slides: {},
+          layers: [
+            { id: 'top', kind: 'frame', x: -25, y: 8, w: 100, h: 88, photoId: photos[0].id, crop },
+            { id: 'middle', kind: 'frame', x: 120, y: 145, w: 102, h: 100, photoId: photos[1].id, crop },
+            { id: 'full-height', kind: 'frame', x: 360, y: 0, w: 320, h: 450, photoId: photos[2].id, crop },
+          ],
+        },
+      }],
+    }));
+  });
+  await page.reload();
+  await page.getByRole('button', { name: 'Resume Selection edges' }).click();
+  const host = page.getByLabel('Continuous canvas');
+  const actions = selectionActions(page);
+  const navigator = page.getByRole('group', { name: 'Slides', exact: true });
+  const navigatorY = (await navigator.boundingBox()).y;
+  const properties = page.getByRole('complementary', { name: 'Properties', exact: true });
+  const clickImage = async (slide, x, y) => {
+    const canvas = host.locator('canvas').nth(slide);
+    let box;
+    await expect.poll(async () => Boolean(box = await canvas.boundingBox())).toBe(true);
+    const scale = box.width / 360;
+    await canvas.click({ position: { x: x * scale, y: y * scale } });
+  };
+  await clickImage(0, 16, 40);
+  await expect(properties).toBeHidden();
+  await expect(actions).toBeVisible();
+  const canvas = await host.locator('canvas').first().boundingBox();
+  const below = await actions.boundingBox();
+  expect(below.y).toBeGreaterThan(canvas.y + 96 * canvas.width / 360);
+  expect(below.x).toBeGreaterThanOrEqual((await host.boundingBox()).x);
+  expect(below.x + below.width).toBeLessThanOrEqual(760);
+  const more = actions.getByRole('button', { name: 'More', exact: true });
+  await more.click();
+  const menu = actions.getByRole('group', { name: 'More selection actions', exact: true });
+  const menuBounds = await menu.boundingBox();
+  const stage = await host.boundingBox();
+  expect(menuBounds.x).toBeGreaterThanOrEqual(stage.x);
+  expect(menuBounds.x + menuBounds.width).toBeLessThanOrEqual(stage.x + stage.width);
+  expect(menuBounds.y).toBeGreaterThanOrEqual(stage.y);
+  expect(menuBounds.y + menuBounds.height).toBeLessThanOrEqual(stage.y + stage.height);
+  await page.keyboard.press('Escape');
+  await expect(more).toBeFocused();
+
+  await clickImage(0, 150, 185);
+  const above = await actions.boundingBox();
+  expect(above.y + above.height).toBeLessThan(canvas.y + 145 * canvas.width / 360);
+  await page.getByRole('button', { name: 'Properties', exact: true }).click();
+  await expect(properties.getByRole('heading', { name: 'Frame 2 · Photo 02.png' })).toBeVisible();
+  await clickImage(1, 55, 75);
+  await expect(properties.getByRole('heading', { name: 'Frame 3 · Photo 03.png' })).toBeVisible();
+  await expect(actions).toBeHidden();
+  const adjust = properties.getByRole('button', { name: 'Adjust', exact: true });
+  await adjust.focus();
+  await page.keyboard.press('Enter');
+  const draft = properties.getByRole('group', { name: 'Adjust media' });
+  await draft.getByRole('slider', { name: 'Zoom' }).fill('2');
+  await draft.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(adjust).toBeFocused();
+  await expect(actions).toBeHidden();
+  expect((await navigator.boundingBox()).y).toBe(navigatorY);
+  await page.keyboard.press('Enter');
+  await expect(draft.getByRole('slider', { name: 'Zoom' })).toHaveValue('1');
 });
 
 test('Preview swipes across a cut and returns to the same edit', async ({ page }) => {
@@ -514,9 +623,11 @@ test('fill all 20 Monthly slots, preserve a seam, relink, restore and export squ
     await page.getByRole('button', { name: `Place Photo ${String(index + 1).padStart(2, '0')}.png` }).click();
   }
   await selectLayer(frameIds[1]);
-  await page.getByRole('button', { name: 'Layer properties' }).click();
-  await page.getByLabel('X', { exact: true }).fill('298');
-  await page.getByLabel('X', { exact: true }).press('Tab');
+  const properties = page.getByRole('complementary', { name: 'Properties', exact: true });
+  await page.getByRole('button', { name: 'Properties', exact: true }).click();
+  await properties.getByLabel('X', { exact: true }).fill('298');
+  await properties.getByLabel('X', { exact: true }).press('Tab');
+  await page.getByRole('button', { name: 'Layers', exact: true }).click();
   const layer = page.locator(`button[data-action="${frameIds[1]}"]`);
   await layer.focus();
   const higherLayers = await layer.evaluate((row) => [...row.parentElement.children].indexOf(row));
@@ -626,7 +737,8 @@ test('favorites and album membership stay independent of placements', async ({ p
   await page.mouse.move(target.x + target.width * 0.4, target.y + target.height * 0.4, { steps: 12 });
   await page.mouse.up();
   await page.getByRole('button', { name: 'Layers', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Replace media' })).toBeVisible();
+  await selectionActions(page).getByRole('button', { name: 'More', exact: true }).click();
+  await expect(selectionActions(page).getByRole('button', { name: 'Replace media', exact: true })).toBeVisible();
 
   await page.evaluate(() => { window.testDesktop.missing = ['photo-2']; });
   await page.evaluate(() => window.testDesktop.focus());
@@ -714,26 +826,30 @@ for (const viewport of [{ width: 760, height: 600 }, { width: 1340, height: 850 
     expect(libraryBounds.right).toBeLessThanOrEqual((await boundsInWindow(host)).x);
     if (compact) await expect(properties).toBeHidden();
 
-    const adjust = page.getByRole('button', { name: 'Adjust media', exact: true });
+    const adjust = selectionActions(page).getByRole('button', { name: 'Adjust', exact: true });
     await adjust.focus();
     await page.keyboard.press('Enter');
     const adjustment = page.getByRole('group', { name: 'Adjust media' });
     const zoom = adjustment.getByRole('slider', { name: 'Zoom' });
     await zoom.fill('1.5');
-    if (!compact) await fill.click();
-    await fill.click();
     await expect(adjustment).toBeVisible();
     await expect(zoom).toHaveValue('1.5');
-    await expect(scope.locator('option:checked')).toHaveText('Selected frame');
     await expect(host).toHaveAccessibleDescription('Frame 1 · Photo 01.png');
+    if (compact) await expect(library).toBeHidden();
 
     const done = adjustment.getByRole('button', { name: 'Done', exact: true });
-    expect((await boundsInWindow(done)).y).toBeGreaterThanOrEqual((await boundsInWindow(properties)).bottom);
+    const adjustmentBounds = await boundsInWindow(page.getByRole('complementary', { name: 'Properties', exact: true }));
+    expect((await boundsInWindow(done)).right).toBeLessThanOrEqual(adjustmentBounds.right);
     await done.focus();
     await expect(done).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(adjustment).toBeHidden();
-    await expect(host).toBeFocused();
+    await expect(adjust).toBeFocused();
+    await expect(library).toBeVisible();
+    await expect.poll(() => results.evaluate((list) => list.scrollTop)).toBe(browsePosition);
+    if (compact) await expect(properties).toBeHidden();
+    else await expect(scope.locator('option:checked')).toHaveText('Selected frame');
+    if (compact) await fill.click();
 
     await next.focus();
     await page.keyboard.press('Enter');
@@ -944,7 +1060,7 @@ test('place different subsets from the same album and reopen a beta carousel', a
   await expect(browser).toBeHidden();
 
   await canvas.click({ position: { x: 145, y: 135 } });
-  await page.getByRole('button', { name: 'Replace media', exact: true }).click();
+  await openReplacement(page);
   await expect(picker.getByRole('button', { name: 'Use Photo 01.png', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await picker.getByRole('combobox', { name: 'Album' }).selectOption({ label: 'October shoot' });
   await expect(picker.getByRole('button', { name: /^Use Photo/ })).toHaveCount(50);
@@ -956,7 +1072,7 @@ test('place different subsets from the same album and reopen a beta carousel', a
   expect(firstScroll).toBeGreaterThan(0);
   await expect.poll(async () => (await savedLibrary()).projects[0].composition.layers[0]).toEqual({ ...betaFrame, photoId: 'photo-32' });
 
-  await page.getByRole('button', { name: 'Replace media', exact: true }).click();
+  await openReplacement(page);
   await expect(picker.getByRole('combobox', { name: 'Album' })).toHaveValue('shoot');
   await expect.poll(() => results.evaluate((grid) => grid.scrollTop)).toBe(firstScroll);
   await picker.getByRole('button', { name: 'Import', exact: true }).click();
@@ -996,7 +1112,7 @@ test('place different subsets from the same album and reopen a beta carousel', a
   expect((await savedLibrary()).projects[0].composition.layers.map(({ photoId }) => photoId)).toEqual(['photo-32', 'photo-38']);
   const cell = (await savedLibrary()).projects[1].composition.layers[0].cells[0];
   await expect(page.getByLabel('Continuous canvas')).toHaveAccessibleDescription('Grid cell 1 · Photo 02.png');
-  await page.getByRole('button', { name: 'Adjust media', exact: true }).click();
+  await selectionActions(page).getByRole('button', { name: 'Adjust', exact: true }).click();
   const adjustment = page.getByRole('group', { name: 'Adjust media' });
   await adjustment.getByRole('slider', { name: 'Zoom' }).fill('2');
   await adjustment.getByRole('button', { name: 'Done', exact: true }).click();
@@ -1465,7 +1581,7 @@ test('unavailable JPEG and H.264 Originals leave the composition visible and rel
     await page.getByRole('button', { name: `Use ${name}`, exact: true }).click();
   };
   await placeInFrame(1, 'Recovery.jpg');
-  await page.getByRole('button', { name: 'Adjust media', exact: true }).click();
+  await selectionActions(page).getByRole('button', { name: 'Adjust', exact: true }).click();
   const adjustment = page.getByRole('group', { name: 'Adjust media' });
   await adjustment.getByRole('slider', { name: 'Zoom', exact: true }).fill('2.2');
   await adjustment.getByRole('button', { name: 'Done', exact: true }).click();
@@ -1526,7 +1642,7 @@ test('unavailable JPEG and H.264 Originals leave the composition visible and rel
   const tray = page.getByRole('complementary', { name: 'Photo Library' });
   await expect(tray.getByRole('button', { name: 'Place Photo 01.png' })).toBeVisible();
   await expect(tray.getByRole('button', { name: /^Place Recovery/ })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Replace media', exact: true }).click();
+  await openReplacement(page);
   const picker = page.getByRole('dialog', { name: 'Photo Library picker' });
   await expect(picker.getByRole('button', { name: 'Use Photo 01.png' })).toBeVisible();
   await expect(picker.getByRole('button', { name: /^Use Recovery/ })).toHaveCount(0);

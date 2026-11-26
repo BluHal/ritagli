@@ -6,9 +6,9 @@ import './style.css';
 import { example, featuredTemplates, loadShowcase } from './showcase';
 import {
   applyTemplate, assignPhoto, defaultCrop, editGeometry, emptyLibrary, findLayer, gridFrames, mediaFrames, importTransfer, layerIntersectsSlide, layerWidth, makeTransfer, newProject,
-  palette, projectRatios, restoreComposition, saveTemplate, setSlideCount, slideHeight, compositionSlideWidth, validCustomRatio, stickerStyles, templates, textureNames,
+  palette, projectRatios, restoreComposition, rotatePoint, saveTemplate, setSlideCount, slideHeight, compositionSlideWidth, validCustomRatio, stickerStyles, templates, textureNames,
 } from './project';
-import type { Composition, Fill, Photo, Project, Template } from './project';
+import type { Composition, Fill, Frame, Photo, Project, Template } from './project';
 import { files, photoImage } from './desktop';
 import { drawFrameImage, drawFill, jpegSlide, renderSlide } from './render';
 import type { MediaAdjustment } from './render';
@@ -89,7 +89,12 @@ const cropRatios = ['1:1', '2:3', '3:4', '4:3', '4:5', '9:16', '16:9'];
 let fitEntire = false;
 let showCuts = false;
 let showPhotos = false;
-type InspectorMode = 'layers' | 'fill';
+type InspectorMode = 'layers' | 'fill' | 'properties';
+let adjustmentReturn: {
+  inspector: InspectorMode | undefined;
+  lastPanel: typeof lastEditorPanel;
+  focus: 'floating' | 'properties' | undefined;
+} | undefined;
 let inspectorMode: InspectorMode | undefined;
 let lastEditorPanel: 'photos' | 'inspector' = 'photos';
 const compactEditor = matchMedia('(max-width: 960px)');
@@ -359,6 +364,7 @@ function show(viewName: View) {
   disposeProjectArtwork = undefined;
   view = viewName;
   if (view !== 'editor') {
+    restoreAdjustmentPanels();
     dockView = 'selection';
     mediaAdjustment = undefined;
     for (const id of images.keys()) removeMedia(id);
@@ -798,6 +804,7 @@ function drawEditor() {
         <div class="editor-command-group" role="group" aria-label="Workspace panels">
           ${editorButton('panel:photos', 'Photos', 'photos', { controls: 'editor-tray', collapseLabel: true })}
           ${editorButton('panel:layers', 'Layers', 'layers', { controls: 'inspector', collapseLabel: true })}
+          ${editorButton('panel:properties', 'Properties', 'settings', { controls: 'inspector', collapseLabel: true })}
           ${editorButton('panel:fill', 'Fill', 'fill', { controls: 'inspector', collapseLabel: true })}
         </div>
         <div class="editor-command-group">
@@ -814,7 +821,11 @@ function drawEditor() {
         <div class="tray-content tray-photos"></div>
       </aside>
       <section class="editor-center" aria-label="Carousel">
-        <div class="canvas-host ${showCuts ? 'show-cuts' : ''} ${fitEntire ? 'fit-entire' : ''}" id="canvas-host" tabindex="0" aria-label="Continuous canvas"></div>
+        <div class="canvas-stage">
+          <div class="canvas-host ${showCuts ? 'show-cuts' : ''} ${fitEntire ? 'fit-entire' : ''}" id="canvas-host" tabindex="0" aria-label="Continuous canvas"></div>
+          <div id="selection-actions" role="group" aria-label="Selection actions" hidden></div>
+          <span id="editing-target" class="sr-only"></span>
+        </div>
         <div class="editor-recovery" aria-live="polite"></div>
         <div class="slide-navigation" role="group" aria-label="Slides">
           <div class="editor-command-group">
@@ -850,7 +861,13 @@ function drawEditor() {
   const host = workspace.querySelector<HTMLElement>('#canvas-host')!;
   resizeObserver = new ResizeObserver(() => {
     const width = editorWidth(host);
-    if (width !== Number(host.dataset.slideWidth)) buildEditor();
+    const previousWidth = Number(host.dataset.slideWidth);
+    if (width !== previousWidth) {
+      const offset = host.scrollLeft / previousWidth;
+      buildEditor();
+      if (!fitEntire && Number.isFinite(offset)) host.scrollLeft = offset * width;
+    }
+    positionSelectionActions();
   });
   resizeObserver.observe(host);
 }
@@ -970,7 +987,12 @@ function buildEditor() {
     overview: fitEntire,
     readOnly,
     adjustment: readOnly ? undefined : mediaAdjustment,
-    cropBoundsChanged: updateEditingTools,
+    cropBoundsChanged: updateInspector,
+    viewportChanged: positionSelectionActions,
+    dragChanged: dragging => {
+      host.classList.toggle('moving-layer', dragging);
+      positionSelectionActions();
+    },
     select: (layer) => {
       host.focus({ preventScroll: true });
       if (dockView === 'insert') dockView = 'selection';
@@ -982,6 +1004,8 @@ function buildEditor() {
     commit: () => { paintLayerSamples(); persist(true); },
     slideChanged: setActiveSlide,
   });
+  host.classList.remove('moving-layer');
+  positionSelectionActions();
 }
 
 let fillScope = 'carousel';
@@ -989,7 +1013,7 @@ let fillScope = 'carousel';
 function rememberInspectorScroll() {
   const panel = workspace.querySelector<HTMLElement>('#inspector:not([hidden])');
   const mode = panel?.dataset.mode as InspectorMode | undefined;
-  if (!panel || !mode) return;
+  if (!panel || !mode || panel.querySelector('.media-adjustment')) return;
   inspectorScroll.set(mode, {
     list: panel.querySelector('.layer-list')?.scrollTop ?? 0,
     content: panel.querySelector('.inspector-content')?.scrollTop ?? 0,
@@ -1000,6 +1024,7 @@ function syncEditorPanels() {
   const tray = workspace.querySelector<HTMLElement>('#editor-tray')!;
   const inspector = workspace.querySelector<HTMLElement>('#inspector')!;
   const results = tray.querySelector<HTMLElement>('.tray-photos')!;
+  tray.toggleAttribute('inert', Boolean(mediaAdjustment || formatDraft));
   const sharedSpace = compactEditor.matches && showPhotos && Boolean(inspectorMode);
   const trayVisible = showPhotos && (!sharedSpace || lastEditorPanel === 'photos');
   const inspectorVisible = Boolean(inspectorMode) && (!sharedSpace || lastEditorPanel === 'inspector');
@@ -1014,9 +1039,11 @@ function syncEditorPanels() {
   tray.hidden = !trayVisible;
   rememberInspectorScroll();
   inspector.hidden = !inspectorVisible;
-  for (const name of ['photos', 'layers', 'fill']) {
+  for (const name of ['photos', 'layers', 'fill', 'properties']) {
     const expanded = name === 'photos' ? trayVisible : inspectorVisible && inspectorMode === name;
-    workspace.querySelector(`[data-action="panel:${name}"]`)!.setAttribute('aria-expanded', String(expanded));
+    const control = workspace.querySelector<HTMLButtonElement>(`[data-action="panel:${name}"]`)!;
+    control.setAttribute('aria-expanded', String(expanded));
+    control.disabled = Boolean(mediaAdjustment);
   }
   updateInspector(false);
   if (hiddenPanel) workspace.querySelector<HTMLButtonElement>(`[data-action="panel:${hiddenPanel}"]`)?.focus();
@@ -1043,6 +1070,124 @@ function editingTarget(layer: NonNullable<ReturnType<typeof selectedLayer>>) {
   return 'Sticker';
 }
 
+function editingTargetLabel(layer: NonNullable<ReturnType<typeof selectedLayer>>) {
+  const target = editingTarget(layer);
+  const name = layer.kind === 'frame' && layer.photoId ? photoIndex.get(layer.photoId)?.name
+    : layer.kind === 'text' ? layer.text.split('\n')[0] || 'Caption'
+      : layer.kind === 'paper-tape' ? stickerStyles[layer.style ?? 'tape'] : undefined;
+  return name ? `${target} · ${name}` : target;
+}
+
+function mediaAdjustButton(layer: Frame) {
+  return button('adjust-media', 'Adjust', '', !layer.photoId || missing.has(layer.photoId));
+}
+
+function mediaSelectionCommands(layer: Frame, inMenu: boolean) {
+  const standalone = project()!.composition.layers.includes(layer);
+  return `
+    ${button('pick-active', layer.photoId ? 'Replace media' : 'Choose media')}
+    ${inMenu ? button('open-properties', 'Properties') : ''}
+    ${standalone ? button('duplicate-layer', 'Duplicate layer') : ''}
+    ${button('remove-layer', standalone ? 'Delete layer' : 'Remove media')}
+  `;
+}
+
+function setSelectionMenu(open: boolean, restoreFocus = false) {
+  const more = workspace.querySelector<HTMLButtonElement>('#selection-actions [data-action="selection-more"]');
+  const menu = workspace.querySelector<HTMLElement>('#selection-menu');
+  if (!more || !menu) return;
+  menu.hidden = !open;
+  more.setAttribute('aria-expanded', String(open));
+  positionSelectionActions();
+  if (open) menu.querySelector('button')?.focus({ preventScroll: true });
+  else if (restoreFocus) more.focus({ preventScroll: true });
+}
+
+function positionSelectionActions() {
+  const actions = workspace.querySelector<HTMLElement>('#selection-actions');
+  const host = workspace.querySelector<HTMLElement>('#canvas-host');
+  const canvas = host?.querySelector('canvas');
+  const layer = selectedLayer();
+  if (!actions || !host) return;
+  const hide = () => {
+    if (actions.contains(document.activeElement)) host.focus({ preventScroll: true });
+    actions.hidden = true;
+    const menu = actions.querySelector<HTMLElement>('#selection-menu');
+    if (menu) menu.hidden = true;
+    actions.querySelector('[data-action="selection-more"]')?.setAttribute('aria-expanded', 'false');
+  };
+  if (!canvas || !layer || layer.kind !== 'frame' || !layer.photoId || mediaAdjustment ||
+      formatDraft || host.classList.contains('moving-layer')) {
+    hide();
+    return;
+  }
+
+  const workspaceBounds = host.getBoundingClientRect();
+  const canvasBounds = canvas.getBoundingClientRect();
+  const scale = canvasBounds.width / compositionSlideWidth(project()!.composition);
+  const right = layer.x + layerWidth(layer);
+  const bottom = layer.y + layer.h;
+  const corners = [[layer.x, layer.y], [right, layer.y], [right, bottom], [layer.x, bottom]]
+    .map(([x, y]) => rotatePoint(layer, x, y, layer.rotation ?? 0))
+    .map(({ x, y }) => ({ x: canvasBounds.left - workspaceBounds.left + x * scale,
+      y: canvasBounds.top - workspaceBounds.top + y * scale }));
+  const targetLeft = Math.max(0, Math.min(...corners.map(({ x }) => x)));
+  const targetRight = Math.min(host.clientWidth, Math.max(...corners.map(({ x }) => x)));
+  const targetTop = Math.min(...corners.map(({ y }) => y));
+  const targetBottom = Math.max(...corners.map(({ y }) => y));
+  const inset = 8;
+  const gap = 10;
+  actions.hidden = false;
+  const { offsetWidth: width, offsetHeight: height } = actions;
+  const above = targetTop - gap - height;
+  const below = targetBottom + gap;
+  if (targetRight <= targetLeft || targetBottom <= 0 || targetTop >= host.clientHeight ||
+      width > host.clientWidth - 2 * inset || (above < inset && below + height > host.clientHeight - inset)) {
+    hide();
+    return;
+  }
+
+  const top = above >= inset ? above : below;
+  const left = Math.max(inset, Math.min((targetLeft + targetRight - width) / 2, host.clientWidth - inset - width));
+  actions.style.left = `${left}px`;
+  actions.style.top = `${top}px`;
+
+  const menu = actions.querySelector<HTMLElement>('#selection-menu:not([hidden])');
+  if (menu) {
+    menu.style.maxHeight = `${host.clientHeight - 2 * inset}px`;
+    const menuWidth = menu.offsetWidth;
+    const menuHeight = menu.offsetHeight;
+    const menuGap = 5;
+    const menuLeft = Math.max(inset, Math.min(left + width - menuWidth, host.clientWidth - inset - menuWidth));
+    const menuTop = top - menuGap - menuHeight >= inset ? top - menuGap - menuHeight
+      : Math.min(top + height + menuGap, host.clientHeight - inset - menuHeight);
+    menu.style.left = `${menuLeft - left}px`;
+    menu.style.top = `${Math.max(inset, menuTop) - top}px`;
+  }
+}
+
+function updateSelectionActions(layer?: NonNullable<ReturnType<typeof selectedLayer>>) {
+  const actions = workspace.querySelector<HTMLElement>('#selection-actions');
+  if (!actions) return;
+  const frame = layer?.kind === 'frame' && layer.photoId ? layer : undefined;
+  const key = frame?.photoId ? JSON.stringify([frame.id, frame.photoId, missing.has(frame.photoId)]) : '';
+  if (actions.dataset.target === key) {
+    positionSelectionActions();
+    return;
+  }
+  const markup = frame ? `
+    ${mediaAdjustButton(frame)}
+    ${editorButton('selection-more', 'More', 'more', { controls: 'selection-menu', expanded: false })}
+    <div id="selection-menu" role="group" aria-label="More selection actions" hidden>${mediaSelectionCommands(frame, true)}</div>
+  ` : '';
+  if (actions.contains(document.activeElement)) {
+    workspace.querySelector<HTMLElement>('#canvas-host')?.focus({ preventScroll: true });
+  }
+  actions.innerHTML = markup;
+  actions.dataset.target = key;
+  positionSelectionActions();
+}
+
 function updateEditingTools() {
   const tools = workspace.querySelector<HTMLElement>('.editor-tools');
   if (!tools || formatDraft) return;
@@ -1051,43 +1196,25 @@ function updateEditingTools() {
     dockLayer = selected?.id;
     dockView = 'selection';
   }
-  const adjustment = mediaAdjustment;
   const focused = document.activeElement instanceof HTMLElement && tools.contains(document.activeElement)
     ? document.activeElement
     : undefined;
   const host = workspace.querySelector('#canvas-host');
   const inserting = !selected || dockView === 'insert';
-  tools.setAttribute('aria-label', adjustment ? 'Adjust media' : inserting ? 'Insert elements' : 'Editing tools');
-  host?.classList.toggle('adjusting', Boolean(adjustment));
-
-  const target = selected ? editingTarget(selected) : '';
-  const photo = selected?.kind === 'frame' && selected.photoId ? photoIndex.get(selected.photoId) : undefined;
-  const targetLabel = photo ? `${target} · ${photo.name}` : target;
+  tools.setAttribute('aria-label', inserting ? 'Insert elements' : 'Editing tools');
+  tools.toggleAttribute('inert', Boolean(mediaAdjustment));
+  host?.classList.toggle('adjusting', Boolean(mediaAdjustment));
+  const description = workspace.querySelector('#editing-target')!;
+  description.textContent = selected ? editingTargetLabel(selected) : '';
   if (selected) host?.setAttribute('aria-describedby', 'editing-target');
   else host?.removeAttribute('aria-describedby');
 
-  const targetText = selected ? `<span id="editing-target" class="sr-only">${escape(targetLabel)}</span>` : '';
   const heading = (label: string, detail?: string) => `<div class="dock-context">
     <span>${escape(label)}</span>
     ${detail ? `<small title="${escape(detail)}">${escape(detail)}</small>` : ''}
   </div>`;
-  if (adjustment && selected?.kind === 'frame') {
-    tools.innerHTML = `${targetText}<div class="dock-row adjustment-row">
-      ${heading('Adjust media', photo?.name ?? target)}
-      <div class="dock-commands">
-        <div class="adjustment-modes" role="group" aria-label="Media adjustment mode">
-          <button type="button" data-action="adjust-mode:reframe" aria-pressed="${adjustment.mode === 'reframe'}">Reframe</button>
-          <button type="button" data-action="adjust-mode:crop" aria-pressed="${adjustment.mode === 'crop'}">Crop</button>
-        </div>
-        ${adjustment.mode === 'reframe' ? `<label class="dock-field adjustment-field">Zoom <input id="crop-zoom" type="range" min="1" max="4" step="0.01" value="${adjustment.crop.zoom}"></label>` : ''}
-      </div>
-      <div class="dock-actions">
-        ${button('reset-adjustment', 'Reset')}${button('cancel-adjustment', 'Cancel')}${button('apply-adjustment', 'Done', 'primary')}
-      </div>
-    </div>
-    ${adjustment.mode === 'crop' ? cropPresetControls(adjustment) : ''}`;
-  } else if (inserting) {
-    tools.innerHTML = `${targetText}<div class="dock-row">
+  if (inserting) {
+    tools.innerHTML = `<div class="dock-row">
       ${heading('Insert')}
       <div class="dock-commands insertion-commands">
         ${editorButton('media', 'Media', 'photos')}
@@ -1099,21 +1226,24 @@ function updateEditingTools() {
       ${selected ? `<div class="dock-actions">${editorButton('dock:selection', 'Back to selection', 'back', { compact: true })}</div>` : ''}
     </div>`;
   } else if (selected) {
-    const properties = dockView === 'properties';
+    const filled = selected.kind === 'frame' && Boolean(selected.photoId);
+    const properties = dockView === 'properties' && !filled;
+    const photo = selected.kind === 'frame' && selected.photoId ? photoIndex.get(selected.photoId) : undefined;
     const text = selected.kind === 'text' ? selected.text.split('\n')[0] || 'Caption' : undefined;
-    tools.innerHTML = `${targetText}<div class="dock-row">
-      ${heading(photo ? 'Media' : target, photo?.name ?? text)}
-      <div class="dock-commands">${selectionCommands(selected)}</div>
+    tools.innerHTML = `<div class="dock-row${filled ? ' media-dock-row' : ''}">
+      ${heading(filled ? 'Media' : editingTarget(selected), photo?.name ?? text)}
+      <div class="dock-commands">${filled ? '' : selectionCommands(selected)}</div>
       <div class="dock-actions">
-        ${editorButton('dock:properties', 'Layer properties', 'settings', { collapseLabel: true, pressed: properties })}
+        ${filled ? '' : `${editorButton('dock:properties', 'Layer properties', 'settings', { collapseLabel: true, pressed: properties })}
         ${editorButton('duplicate-layer', 'Duplicate layer', 'duplicate', { compact: true })}
-        ${editorButton('remove-layer', 'Delete layer', 'trash', { compact: true })}
+        ${editorButton('remove-layer', 'Delete layer', 'trash', { compact: true })}`}
         ${editorButton('deselect', 'Deselect', 'close', { compact: true })}
         ${editorButton('dock:insert', 'Add', 'add')}
       </div>
     </div>
     ${properties ? layerProperties(selected) : ''}`;
   }
+  updateSelectionActions(selected);
   if (focused) {
     const replacement = focused.dataset.action ? `[data-action="${CSS.escape(focused.dataset.action)}"]`
       : focused.id ? `#${CSS.escape(focused.id)}`
@@ -1140,8 +1270,7 @@ function updateCaptionLabel(text: string) {
 
 function selectionCommands(layer: NonNullable<ReturnType<typeof selectedLayer>>) {
   if (layer.kind === 'frame') {
-    return `${layer.photoId ? button('adjust-media', 'Adjust media', 'dock-main-action', missing.has(layer.photoId)) : ''}
-      ${editorButton('pick-active', layer.photoId ? 'Replace media' : 'Choose media', 'photos')}`;
+    return editorButton('pick-active', 'Choose media', 'photos');
   }
   if (layer.kind === 'text') {
     const face = layer.font ?? (layer.serif ? 'serif' : 'sans');
@@ -1203,23 +1332,51 @@ function cropPresetControls(adjustment: MediaAdjustment) {
 }
 
 function focusEditingAction(action: string) {
-  workspace.querySelector<HTMLButtonElement>(`.editor-tools [data-action="${CSS.escape(action)}"]`)?.focus();
+  const surface = mediaAdjustment ? '#inspector' : '.editor-tools';
+  workspace.querySelector<HTMLButtonElement>(`${surface} [data-action="${CSS.escape(action)}"]`)?.focus({ preventScroll: true });
+}
+
+function adjustmentControls(adjustment: MediaAdjustment) {
+  return `
+    <div class="media-adjustment" role="group" aria-label="Adjust media">
+      <div class="adjustment-modes" role="group" aria-label="Media adjustment mode">
+        <button type="button" data-action="adjust-mode:reframe" aria-pressed="${adjustment.mode === 'reframe'}">Reframe</button>
+        <button type="button" data-action="adjust-mode:crop" aria-pressed="${adjustment.mode === 'crop'}">Crop</button>
+      </div>
+      ${adjustment.mode === 'reframe'
+        ? `<label class="adjustment-field">Zoom <input id="crop-zoom" type="range" min="1" max="4" step="0.01" value="${adjustment.crop.zoom}"></label>`
+        : cropPresetControls(adjustment)}
+      <div class="adjustment-actions">
+        ${button('reset-adjustment', 'Reset')}${button('cancel-adjustment', 'Cancel')}${button('apply-adjustment', 'Done', 'primary')}
+      </div>
+    </div>`;
+}
+
+function restoreAdjustmentPanels() {
+  if (!adjustmentReturn) return;
+  inspectorMode = adjustmentReturn.inspector;
+  lastEditorPanel = adjustmentReturn.lastPanel;
+  adjustmentReturn = undefined;
 }
 
 function finishMediaAdjustment(apply: boolean) {
   const adjustment = mediaAdjustment;
   if (!adjustment) return;
   const frame = selectedLayer();
+  const returnFocus = adjustmentReturn?.focus;
   mediaAdjustment = undefined;
-  editor?.adjust();
+  restoreAdjustmentPanels();
   if (apply && frame?.kind === 'frame' && frame.id === adjustment.id &&
       JSON.stringify(frame.crop) !== JSON.stringify(adjustment.crop)) {
     frame.crop = adjustment.crop;
     persist(true);
   }
-  updateInspector();
+  editor?.adjust();
+  syncEditorPanels();
   updateHistoryButtons();
-  workspace.querySelector<HTMLElement>('#canvas-host')?.focus({ preventScroll: true });
+  const surface = returnFocus === 'floating' ? '#selection-actions' : returnFocus === 'properties' ? '#inspector' : undefined;
+  const opener = surface && workspace.querySelector<HTMLButtonElement>(`${surface}:not([hidden]) [data-action="adjust-media"]`);
+  (opener || workspace.querySelector<HTMLElement>('#canvas-host'))?.focus({ preventScroll: true });
 }
 
 function updateInspector(rememberScroll = true) {
@@ -1227,17 +1384,18 @@ function updateInspector(rememberScroll = true) {
   const panel = workspace.querySelector<HTMLElement>('#inspector');
   const current = project();
   if (!panel || panel.hidden || !current || !inspectorMode) return;
-  if (rememberScroll) rememberInspectorScroll();
+  if (rememberScroll && !mediaAdjustment) rememberInspectorScroll();
   const layer = selectedLayer();
   if (layer?.kind !== 'frame' && fillScope === 'slot') fillScope = 'carousel';
-  panel.setAttribute('aria-label', inspectorMode === 'layers' ? 'Layers' : 'Fill');
-  const scroll = inspectorScroll.get(inspectorMode);
+  const title = { layers: 'Layers', fill: 'Fill', properties: 'Properties' }[inspectorMode];
+  panel.setAttribute('aria-label', title);
+  const scroll = !mediaAdjustment ? inspectorScroll.get(inspectorMode) : undefined;
   panel.dataset.mode = inspectorMode;
   const activeControl = document.activeElement;
   panel.innerHTML = `
-    <div class="panel-heading"><h2>${inspectorMode === 'layers' ? 'Layers' : 'Fill'}</h2>
-      ${editorButton('close-inspector', 'Close inspector', 'close', { compact: true })}</div>
-    <div class="inspector-content" ${mediaAdjustment ? 'inert' : ''}>
+    <div class="panel-heading"><h2>${title}</h2>
+      ${mediaAdjustment ? '' : editorButton('close-inspector', 'Close inspector', 'close', { compact: true })}</div>
+    <div class="inspector-content">
     ${inspectorMode === 'layers' ? `<section>
       <div class="layer-list" role="group" aria-label="Select layer">${current.composition.layers.map((item, index) => {
         const photo = item.kind === 'frame' && item.photoId ? photoIndex.get(item.photoId) : undefined;
@@ -1252,12 +1410,12 @@ function updateInspector(rememberScroll = true) {
           <span class="layer-grip" aria-hidden="true">${icon('grip')}</span></button>`;
       }).reverse().join('') || '<p class="hint">Add a frame or caption to start layering.</p>'}</div>
     </section>
-    ` : `<section>
+    ` : inspectorMode === 'fill' ? `<section>
       <label><span class="sr-only">Fill target</span><select id="fill-scope">${option('carousel', 'Whole carousel', fillScope)}
         ${option('slide', `Slide ${activeSlide + 1}`, fillScope)}${layer?.kind === 'frame' ? option('slot', 'Selected frame', fillScope) : ''}
       </select></label><div id="fill-controls"></div>
-    </section>`}
-    ${missing.size ? button('relink', 'Relink missing photos', 'warning') : ''}
+    </section>` : propertiesContent(layer)}
+    ${missing.size && !mediaAdjustment ? button('relink', 'Relink missing photos', 'warning') : ''}
     </div>
   `;
   if (scroll) {
@@ -1269,6 +1427,18 @@ function updateInspector(rememberScroll = true) {
   }
   paintFillControls();
   paintLayerSamples();
+}
+
+function propertiesContent(layer?: NonNullable<ReturnType<typeof selectedLayer>>) {
+  if (!layer) return '<p class="hint">Select a layer to edit its properties.</p>';
+  const legacyPropertiesOpen = dockView === 'properties' && !(layer.kind === 'frame' && layer.photoId);
+  return `<h3 class="properties-target">${escape(editingTargetLabel(layer))}</h3>
+    ${mediaAdjustment ? adjustmentControls(mediaAdjustment) : `
+      ${layer.kind === 'frame' ? `<div class="properties-actions" role="group" aria-label="Media commands">
+        ${layer.photoId ? mediaAdjustButton(layer) : ''}${mediaSelectionCommands(layer, false)}
+      </div>` : ''}
+      ${legacyPropertiesOpen ? '' : layerProperties(layer)}`}
+  `;
 }
 
 function paintLayerSamples() {
@@ -1817,6 +1987,7 @@ const catalog = () => [...templates, ...library.customTemplates ?? [], blank(fal
 
 function activate(item: Project, destination: View, keepPanels = false) {
   dockView = 'selection';
+  restoreAdjustmentPanels();
   if (!keepPanels) {
     fitEntire = false;
     showCuts = false;
@@ -1875,7 +2046,7 @@ async function act(action: string) {
   if (formatDraft && !['format', 'cancel-format', 'prev-slide', 'next-slide', 'fit', 'cuts', 'panel'].includes(command)) {
     finishFormat(false, false);
   }
-  if (['add-frame', 'add-text', 'insert-sticker', 'insert-grid', 'remove-layer'].includes(command)) {
+  if (['add-frame', 'add-text', 'insert-sticker', 'insert-grid', 'remove-layer', 'add-slide', 'remove-slide'].includes(command)) {
     finishMediaAdjustment(false);
   }
   switch (command) {
@@ -1986,6 +2157,7 @@ async function act(action: string) {
       if (modal.classList.contains('photo-dialog') && modal.open) drawPhotoPreview();
       break;
     case 'panel': {
+      if (mediaAdjustment) break;
       const expanded = workspace.querySelector(`[data-action="panel:${arg}"]`)?.getAttribute('aria-expanded') === 'true';
       if (arg === 'photos') {
         showPhotos = !expanded;
@@ -1993,15 +2165,26 @@ async function act(action: string) {
           lastEditorPanel = 'photos';
           void refreshMissing().catch(report);
         }
-      } else if (arg === 'layers' || arg === 'fill') {
+      } else if (arg === 'layers' || arg === 'fill' || arg === 'properties') {
+        if (arg === 'properties' && dockView === 'properties') dockView = 'selection';
         inspectorMode = expanded ? undefined : arg;
         if (inspectorMode) lastEditorPanel = 'inspector';
       }
       syncEditorPanels();
       break;
     }
+    case 'selection-more':
+      setSelectionMenu(Boolean(workspace.querySelector<HTMLElement>('#selection-menu')?.hidden));
+      break;
+    case 'open-properties':
+      inspectorMode = 'properties';
+      lastEditorPanel = 'inspector';
+      syncEditorPanels();
+      workspace.querySelector<HTMLElement>('#inspector [data-action="close-inspector"]')?.focus({ preventScroll: true });
+      break;
     case 'close-photos':
     case 'close-inspector': {
+      if (mediaAdjustment) break;
       const panel = command === 'close-photos' ? 'photos' : inspectorMode;
       if (panel === 'photos') showPhotos = false;
       else inspectorMode = undefined;
@@ -2043,6 +2226,10 @@ async function act(action: string) {
       break;
     case 'dock':
       if (layer && !mediaAdjustment) {
+        if (arg === 'properties' && inspectorMode === 'properties') {
+          inspectorMode = undefined;
+          syncEditorPanels();
+        }
         dockView = arg === 'insert' ? 'insert' : arg === 'properties' && dockView !== 'properties' ? 'properties' : 'selection';
         updateEditingTools();
         focusEditingAction(dockView === 'insert' ? 'media' : arg === 'selection' ? 'dock:insert' : 'dock:properties');
@@ -2073,6 +2260,7 @@ async function act(action: string) {
       if (layer && (layer.kind === 'paper-tape' || layer.kind === 'frame')) {
         layer.rotation = ((layer.rotation ?? 0) + Math.PI / 12) % (Math.PI * 2);
         editor?.redraw();
+        positionSelectionActions();
         persist(true);
       }
       break;
@@ -2132,6 +2320,7 @@ async function act(action: string) {
       if (current) askName('Save template', 'save-template', current.name);
       break;
     case 'format':
+      finishMediaAdjustment(false);
       if (formatDraft) finishFormat(false);
       else if (current) openFormat(current.composition);
       break;
@@ -2193,19 +2382,28 @@ async function act(action: string) {
       persist(true);
       break;
     }
-    case 'adjust-media':
-      if (layer?.kind !== 'frame' || !layer.photoId || missing.has(layer.photoId)) break;
+    case 'adjust-media': {
+      if (mediaAdjustment || layer?.kind !== 'frame' || !layer.photoId || missing.has(layer.photoId)) break;
+      const opener = document.activeElement;
+      adjustmentReturn = {
+        inspector: inspectorMode,
+        lastPanel: lastEditorPanel,
+        focus: opener?.closest('#selection-actions') ? 'floating' : opener?.closest('#inspector') ? 'properties' : undefined,
+      };
+      inspectorMode = 'properties';
+      lastEditorPanel = 'inspector';
       dockView = 'selection';
       mediaAdjustment = { id: layer.id, crop: structuredClone(layer.crop), mode: 'reframe' };
       editor?.adjust(mediaAdjustment);
-      updateInspector();
+      syncEditorPanels();
       updateHistoryButtons();
       focusEditingAction('apply-adjustment');
       break;
+    }
     case 'adjust-mode':
       if (mediaAdjustment && (arg === 'crop' || arg === 'reframe')) {
         mediaAdjustment.mode = arg;
-        updateEditingTools();
+        updateInspector();
         focusEditingAction(action);
         editor?.redraw();
       }
@@ -2215,7 +2413,7 @@ async function act(action: string) {
         delete mediaAdjustment.crop.bounds;
         if (arg === 'original') delete mediaAdjustment.crop.ratio;
         else mediaAdjustment.crop.ratio = Number(arg);
-        updateEditingTools();
+        updateInspector();
         focusEditingAction(action);
         editor?.redraw();
       }
@@ -2223,7 +2421,7 @@ async function act(action: string) {
     case 'reset-adjustment':
       if (mediaAdjustment) {
         mediaAdjustment.crop = defaultCrop();
-        updateEditingTools();
+        updateInspector();
         focusEditingAction(action);
         editor?.redraw();
       }
@@ -2258,9 +2456,17 @@ root.addEventListener('click', (event) => {
       menu.open = false;
     }
   }
+  const selectionMenu = workspace.querySelector('#selection-menu:not([hidden])');
+  const fromSelectionMenu = selectionMenu?.contains(event.target as Node);
+  if (selectionMenu && target?.dataset.action !== 'selection-more' && (target || !fromSelectionMenu)) {
+    setSelectionMenu(false, Boolean(target && fromSelectionMenu));
+  }
   if (target?.dataset.action) {
     const action = target.dataset.action;
-    if (action === 'import-photos' || action === 'import-folder') target.focus();
+    if (['import-photos', 'import-folder', 'adjust-media', 'selection-more'].includes(action) ||
+        (action === 'pick-active' && !fromSelectionMenu)) {
+      target.focus({ preventScroll: true });
+    }
     void act(action).then(() => {
       if (!target.isConnected && !modal.open && action.startsWith('favorite:')) {
         workspace.querySelector<HTMLButtonElement>(`button[data-action="${CSS.escape(action)}"]`)?.focus({ preventScroll: true });
@@ -2411,6 +2617,7 @@ root.addEventListener('change', (event) => {
     const slideLabel = workspace.querySelector('.layer-item[aria-pressed=true] .layer-slide span:last-child');
     if (slideLabel) slideLabel.textContent = String(layerStartSlide(layer.x, current.composition.count) + 1);
     paintLayerSamples();
+    positionSelectionActions();
   } else if (layer?.kind === 'grid' && input.id === 'grid-layout') {
     void act(`grid-layout:${value}`);
     return;
@@ -2556,7 +2763,10 @@ root.addEventListener('click', (event) => {
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && view === 'editor' && !modal.open) {
     const menu = workspace.querySelector<HTMLDetailsElement>('.project-menu[open]');
-    if (menu) {
+    if (workspace.querySelector('#selection-menu:not([hidden])')) {
+      event.preventDefault();
+      setSelectionMenu(false, true);
+    } else if (menu) {
       menu.open = false;
       menu.querySelector('summary')?.focus();
     } else if (formatDraft) {
