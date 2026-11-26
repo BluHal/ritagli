@@ -911,29 +911,36 @@ test('All Photos filters, sorts, and previews the matching photos', async ({ pag
   await expect(page.getByRole('dialog')).toContainText('1 of 1');
 });
 
-test('place different subsets from the same album and reopen a beta carousel', async ({ page }) => {
+test('auditions three Originals across a cut and places different subsets from the same Album', async ({ page }) => {
   await mockDesktop(page, false);
   const betaFrame = {
-    id: 'beta-frame', kind: 'frame', photoId: 'photo-1', x: 28, y: 30, w: 300, h: 370,
-    rotation: 0.04, crop: { x: 0.27, y: 0.61, zoom: 1.5 }, border: '#9c8274', borderWidth: 8,
+    id: 'beta-frame', kind: 'frame', photoId: 'photo-1', x: 252, y: 30, w: 190, h: 370,
+    rotation: 0.04, crop: { x: 0.27, y: 0.61, zoom: 1.5, ratio: '4:5', bounds: { x: 0.1, y: 0.2, w: 0.6, h: 0.7 } }, border: '#9c8274', borderWidth: 8,
   };
-  await page.evaluate((frame) => {
+  const emptyFrame = { ...betaFrame, id: 'empty', x: 560 };
+  delete emptyFrame.photoId;
+  const otherFrames = [
+    { ...betaFrame, id: 'detail-3', photoId: 'photo-3', x: 760, w: 280 },
+    { ...betaFrame, id: 'detail-4', photoId: 'photo-4', x: 1070, y: 70, w: 340, h: 290 },
+    { ...betaFrame, id: 'detail-5', photoId: 'photo-5', x: 1480, w: 280 },
+  ];
+  await page.evaluate((layers) => {
     const photos = Array.from({ length: 51 }, (_, index) => ({
       id: `photo-${index + 1}`, name: `Photo ${String(index + 1).padStart(2, '0')}.png`,
       path: `/shoot/${index + 1}.png`, modified: 1000 - index,
     }));
     localStorage.setItem('synthetic-library', JSON.stringify({
-      photos, favorites: [photos[0].id], zoom: 160,
+      photos, favorites: photos.slice(0, 40).map(({ id }) => id), zoom: 160,
       albums: [{ id: 'shoot', name: 'October shoot', photos: photos.slice(0, 50).map(({ id }) => id) }],
       projects: [{
         id: 'beta', name: 'Beta carousel', selected: ['photo-1'], updated: 100,
         composition: {
-          template: 'portrait', ratio: '4:5', count: 2, background: { color: '#efebe1' }, slides: {},
-          layers: [frame, { ...frame, id: 'empty', photoId: undefined, x: 560 }],
+          template: 'wide-to-detail', ratio: '4:5', count: 5, background: { color: '#efebe1' }, slides: {},
+          layers,
         },
       }],
     }));
-  }, betaFrame);
+  }, [betaFrame, emptyFrame, ...otherFrames]);
   await page.reload();
   await page.getByRole('button', { name: 'Resume Beta carousel', exact: true }).click();
   const browser = page.getByRole('complementary', { name: 'Photo Library' });
@@ -943,36 +950,78 @@ test('place different subsets from the same album and reopen a beta carousel', a
   const savedLibrary = () => page.evaluate(() => JSON.parse(localStorage.getItem('synthetic-library')));
   await expect(browser).toBeHidden();
 
-  await canvas.click({ position: { x: 145, y: 135 } });
-  await page.getByRole('button', { name: 'Replace media', exact: true }).click();
-  await expect(picker.getByRole('button', { name: 'Use Photo 01.png', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await picker.getByRole('combobox', { name: 'Album' }).selectOption({ label: 'October shoot' });
-  await expect(picker.getByRole('button', { name: /^Use Photo/ })).toHaveCount(50);
-  await results.evaluate((grid) => { grid.scrollTop = 470; });
-  const replacement = picker.getByRole('button', { name: 'Use Photo 32.png', exact: true });
-  await replacement.scrollIntoViewIfNeeded();
-  const firstScroll = await results.evaluate((grid) => grid.scrollTop);
-  await replacement.click();
-  expect(firstScroll).toBeGreaterThan(0);
-  await expect.poll(async () => (await savedLibrary()).projects[0].composition.layers[0]).toEqual({ ...betaFrame, photoId: 'photo-32' });
+  const canvasHost = page.getByLabel('Continuous canvas');
+  const canvasBounds = await canvas.boundingBox();
+  await canvasHost.evaluate((element) => { element.scrollLeft = 76; });
+  await canvas.click({ position: { x: canvasBounds.width * 0.85, y: canvasBounds.height * 0.3 } });
+  const offset = await canvasHost.evaluate((element) => element.scrollLeft);
+  expect(offset).toBe(76);
 
-  await page.getByRole('button', { name: 'Replace media', exact: true }).click();
-  await expect(picker.getByRole('combobox', { name: 'Album' })).toHaveValue('shoot');
-  await expect.poll(() => results.evaluate((grid) => grid.scrollTop)).toBe(firstScroll);
+  const openReplacement = () => page.getByRole('button', { name: 'Replace media', exact: true }).click();
+  const album = picker.getByRole('combobox', { name: 'Album' });
+  const filter = picker.getByRole('combobox', { name: 'Filter' });
+  const sort = picker.getByRole('combobox', { name: 'Sort' });
+  const search = picker.getByRole('searchbox');
+  const scroll = () => results.evaluate((grid) => grid.scrollTop);
+  const savedComposition = async () => (await savedLibrary()).projects[0].composition;
+  const assertAlbumContext = async (position, selected) => {
+    await expect(album).toHaveValue('shoot');
+    await expect(filter).toHaveValue('favorites');
+    await expect(sort).toHaveValue('name-asc');
+    await expect(search).toHaveValue('Photo');
+    await expect(picker.getByRole('button', { name: `Use Photo ${selected}.png`, exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(scroll).toBe(position);
+  };
+
+  await openReplacement();
+  await expect(album).toHaveValue('');
+  await expect(picker.getByRole('button', { name: /^Use Photo/ })).toHaveCount(51);
+  await album.selectOption({ label: 'October shoot' });
+  await expect(picker.getByRole('button', { name: /^Use Photo/ })).toHaveCount(50);
+  await filter.selectOption('favorites');
+  await sort.selectOption('name-asc');
+  await search.fill('Photo');
+  await expect(picker.getByRole('button', { name: /^Use Photo/ })).toHaveCount(40);
+  expect((await savedComposition()).count).toBe(5);
+
+  let position;
+  for (const number of [30, 31, 32]) {
+    const replacement = picker.getByRole('button', { name: `Use Photo ${number}.png`, exact: true });
+    await replacement.scrollIntoViewIfNeeded();
+    position = await scroll();
+    expect(position).toBeGreaterThan(0);
+    await replacement.click();
+    await expect(picker).toBeHidden();
+    await expect.poll(async () => (await savedComposition()).layers).toEqual([{ ...betaFrame, photoId: `photo-${number}` }, emptyFrame, ...otherFrames]);
+    expect(await canvasHost.evaluate((element) => element.scrollLeft)).toBe(offset);
+    await openReplacement();
+    await assertAlbumContext(position, number);
+  }
+
   await picker.getByRole('button', { name: 'Import', exact: true }).click();
   await page.getByRole('dialog', { name: 'Review import' }).getByRole('button', { name: 'Cancel' }).click();
-  await expect(picker.getByRole('combobox', { name: 'Album' })).toHaveValue('shoot');
-  await expect.poll(() => results.evaluate((grid) => grid.scrollTop)).toBe(firstScroll);
+  await assertAlbumContext(position, 32);
+  await expect(picker.getByText('Frame 1', { exact: true })).toBeVisible();
+  await picker.getByRole('button', { name: 'Close', exact: true }).click();
+
+  const nextCanvas = canvasHost.locator('canvas').nth(1);
+  const nextBounds = await nextCanvas.boundingBox();
+  await nextCanvas.click({ position: { x: nextBounds.width * 0.7, y: nextBounds.height * 0.22 } });
+  await expect(picker.getByRole('heading', { name: 'Choose media' })).toBeVisible();
+  await expect(picker.getByText('Frame 2', { exact: true })).toBeVisible();
+  await expect(album).toHaveValue('shoot');
+  await expect.poll(scroll).toBe(position);
   await picker.getByRole('button', { name: 'Close', exact: true }).click();
 
   await page.getByRole('button', { name: 'Photos', exact: true }).click();
   await expect(browser.getByRole('combobox', { name: 'Album' })).toHaveValue('shoot');
-  await expect(browser.getByRole('button', { name: /^Place Photo/ })).toHaveCount(50);
+  await expect(browser.getByRole('button', { name: /^Place Photo/ })).toHaveCount(40);
   const browseList = browser.locator('.tray-photos');
-  await browseList.evaluate((list) => { list.scrollTop = 480; });
+  const trayPosition = await browseList.evaluate((list) => { list.scrollTop = 225; return list.scrollTop; });
+  expect(trayPosition).toBeGreaterThan(0);
   await page.getByRole('button', { name: 'Close Photo Library' }).click();
   await page.getByRole('button', { name: 'Photos', exact: true }).click();
-  await expect.poll(() => browseList.evaluate((list) => list.scrollTop)).toBe(480);
+  await expect.poll(() => browseList.evaluate((list) => list.scrollTop)).toBe(trayPosition);
   await browser.getByRole('searchbox').fill('Photo 38');
   const source = await browser.getByRole('button', { name: 'Place Photo 38.png', exact: true }).boundingBox();
   const target = await page.locator('#canvas-host canvas').nth(1).boundingBox();
@@ -993,15 +1042,37 @@ test('place different subsets from the same album and reopen a beta carousel', a
   await picker.getByRole('button', { name: 'Use Photo 02.png', exact: true }).click();
   await expect.poll(async () => (await savedLibrary()).projects[1].composition.layers[0].cells[0].photoId).toBe('photo-2');
   expect((await savedLibrary()).albums[0].photos).toHaveLength(50);
-  expect((await savedLibrary()).projects[0].composition.layers.map(({ photoId }) => photoId)).toEqual(['photo-32', 'photo-38']);
+  expect((await savedLibrary()).projects[0].composition.layers.map(({ photoId }) => photoId)).toEqual(['photo-32', 'photo-38', 'photo-3', 'photo-4', 'photo-5']);
   const cell = (await savedLibrary()).projects[1].composition.layers[0].cells[0];
   await expect(page.getByLabel('Continuous canvas')).toHaveAccessibleDescription('Grid cell 1 · Photo 02.png');
   await page.getByRole('button', { name: 'Adjust media', exact: true }).click();
   const adjustment = page.getByRole('group', { name: 'Adjust media' });
   await adjustment.getByRole('slider', { name: 'Zoom' }).fill('2');
   await adjustment.getByRole('button', { name: 'Done', exact: true }).click();
-  await expect.poll(async () => (await savedLibrary()).projects[1].composition.layers[0].cells[0])
-    .toEqual({ ...cell, crop: { ...cell.crop, zoom: 2 } });
+  const adjustedCell = { ...cell, crop: { ...cell.crop, zoom: 2 } };
+  const savedGrid = async () => (await savedLibrary()).projects[1].composition.layers[0];
+  await expect.poll(async () => (await savedGrid()).cells[0]).toEqual(adjustedCell);
+  const grid = await savedGrid();
+
+  await openReplacement();
+  await expect(picker.getByText('Grid cell 1', { exact: true })).toBeVisible();
+  await album.selectOption('');
+  await expect(picker.getByRole('button', { name: 'Use Photo 51.png', exact: true })).toBeVisible();
+  await sort.selectOption('name-asc');
+  await search.fill('Photo');
+  const gridReplacement = picker.getByRole('button', { name: 'Use Photo 35.png', exact: true });
+  await gridReplacement.scrollIntoViewIfNeeded();
+  const libraryPosition = await scroll();
+  expect(libraryPosition).toBeGreaterThan(0);
+  await gridReplacement.click();
+  await expect.poll(savedGrid).toEqual({ ...grid, cells: [{ ...adjustedCell, photoId: 'photo-35' }, grid.cells[1]] });
+  await openReplacement();
+  await expect(album).toHaveValue('');
+  await expect(sort).toHaveValue('name-asc');
+  await expect(search).toHaveValue('Photo');
+  await expect(gridReplacement).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(scroll).toBe(libraryPosition);
+  expect((await savedLibrary()).albums[0].photos).toHaveLength(50);
 });
 
 test('import and both cancellations return to the same empty Grid cell', async ({ page }) => {
