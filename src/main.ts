@@ -5,7 +5,7 @@ import { presets as gridPresets } from './grid';
 import './style.css';
 import { example, featuredTemplates, loadShowcase } from './showcase';
 import {
-  applyTemplate, assignPhoto, defaultCrop, editGeometry, emptyLibrary, exportIssues, findLayer, gridFrames, mediaFrames, importTransfer, layerIntersectsSlide, layerWidth, makeTransfer, newProject,
+  applyTemplate, assignPhoto, defaultCrop, editGeometry, emptyLibrary, findLayer, gridFrames, mediaFrames, importTransfer, layerIntersectsSlide, layerWidth, makeTransfer, newProject,
   palette, projectRatios, restoreComposition, saveTemplate, setSlideCount, slideHeight, compositionSlideWidth, validCustomRatio, stickerStyles, templates, textureNames,
 } from './project';
 import type { Composition, Fill, Photo, Project, Ratio, Template } from './project';
@@ -82,6 +82,7 @@ type ImportReview = {
 };
 let importReview: ImportReview | undefined;
 let exporting = false;
+let exportDestination: string | undefined;
 let dirty = false;
 let saving: Promise<void> | undefined;
 let photoIndex = new Map<string, Photo>();
@@ -126,6 +127,7 @@ let editor: ReturnType<typeof studio> | undefined;
 let swiping: ReturnType<typeof preview> | undefined;
 let disposeThumbnails: (() => void) | undefined;
 let disposePickerThumbnails: (() => void) | undefined;
+let disposeProjectArtwork: (() => void) | undefined;
 let resizeObserver: ResizeObserver | undefined;
 let missingCheck: Promise<void> | undefined;
 
@@ -137,20 +139,29 @@ root.innerHTML = `
   <header class="app-header">
     <button class="brand" aria-label="Ritagli Home" data-action="view:home"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>Ritagli</button>
     <nav aria-label="Workspace">
-      ${button('view:home', 'Home')}${button('view:library', 'Library')}${button('view:projects', 'Projects')}${button('view:templates', 'Templates')}
+      ${button('view:home', 'Home')}${button('view:library', 'Library')}${button('view:projects', 'Projects')}
     </nav>
     <div id="header-actions"></div>
   </header>
   <main id="workspace" aria-busy="true"><p class="startup">Opening the library…</p></main>
-  <footer class="status-bar"><span id="status" role="status"></span><span id="save-state"></span></footer>
+  <footer class="status-bar">
+    <span id="status" role="status"></span>
+    <button type="button" id="export-reveal" data-action="reveal-export" hidden>Reveal folder</button>
+    <span id="save-state"></span>
+  </footer>
   <dialog id="modal"></dialog>
 `;
 
 const workspace = root.querySelector<HTMLElement>('#workspace')!;
 const modal = root.querySelector<HTMLDialogElement>('#modal')!;
 
-function announce(message: string) {
-  root.querySelector('#status')!.textContent = message;
+function announce(message: string, { warning = false, folder }: { warning?: boolean; folder?: string } = {}) {
+  exportDestination = folder;
+  root.querySelector<HTMLButtonElement>('#export-reveal')!.hidden = !folder;
+  const status = root.querySelector<HTMLElement>('#status')!;
+  status.textContent = message;
+  status.title = message;
+  status.classList.toggle('warning', warning);
 }
 
 function saveLabel(message: string) {
@@ -258,6 +269,8 @@ function refreshMissing() {
     } else if (view === 'library') {
       drawLibrary();
       if (inspectedChanged && modal.open && modal.classList.contains('photo-dialog')) drawPhotoPreview();
+    } else if (view === 'home' || view === 'projects') {
+      mountProjectArtwork();
     }
     drawHeader();
   });
@@ -298,21 +311,19 @@ function loadEditorImages() {
 }
 
 function drawHeader() {
-  for (const nav of root.querySelectorAll<HTMLButtonElement>('nav button')) {
+  for (const nav of root.querySelectorAll<HTMLButtonElement>('.app-header nav button')) {
     const active = nav.dataset.action === `view:${view}`;
-    nav.toggleAttribute('aria-current', active);
+    if (active) nav.setAttribute('aria-current', 'page');
+    else nav.removeAttribute('aria-current');
     nav.disabled = !ready;
   }
-  root.querySelector('#header-actions')!.innerHTML = ready && (view === 'library' || view === 'projects') ? button('new', 'New carousel', 'primary') : '';
+  const headerActions = root.querySelector('#header-actions')!;
+  const canCreate = ready && (view === 'library' || view === 'projects');
+  if (canCreate !== headerActions.hasChildNodes()) headerActions.innerHTML = canCreate ? button('new', 'New carousel', 'primary') : '';
   const exportButton = workspace.querySelector<HTMLButtonElement>('.editor-heading [data-action="export"]');
   if (exportButton) {
     exportButton.disabled = exporting;
-    const composition = project()?.composition;
-    const motion = composition && mediaFrames(composition).some(frame => {
-      const photo = frame.photoId && photoIndex.get(frame.photoId);
-      return photo && isClip(photo);
-    });
-    exportButton.querySelector('span')!.textContent = exporting ? 'Exporting…' : motion ? 'Export carousel' : 'Export JPEGs';
+    exportButton.querySelector('span')!.textContent = exporting ? 'Exporting…' : 'Export';
   }
 }
 
@@ -324,18 +335,21 @@ function show(viewName: View) {
   resizeObserver?.disconnect();
   editor = undefined;
   disposeThumbnails?.();
+  disposeProjectArtwork?.();
+  disposeProjectArtwork = undefined;
   view = viewName;
   if (view !== 'editor') {
     mediaAdjustment = undefined;
     for (const id of images.keys()) removeMedia(id);
   }
-  root.classList.toggle('editing', view === 'editor');
+  root.classList.toggle('editing', view === 'editor' || view === 'change-template');
   drawHeader();
   if (view === 'library') drawLibrary();
   if (view === 'home') drawHome();
   if (view === 'projects') drawProjects();
   if (view === 'templates' || view === 'change-template') drawTemplates(view === 'change-template');
   if (view === 'editor') drawEditor();
+  else workspace.scrollTop = 0;
 }
 
 function mountThumbnails(container: Element, inModal = false, resolvePhoto = (key: string) => photoIndex.get(key)) {
@@ -494,22 +508,32 @@ function drawLibraryResults() {
 }
 
 function drawHome() {
-  const recent = [...library.projects].sort((a, b) => b.updated - a.updated).slice(0, 6);
-  workspace.className = 'page home-page';
+  const recent = recentProjects().slice(0, 3);
+  workspace.className = recent.length ? 'page home-page has-recent' : 'page home-page';
   workspace.innerHTML = `
-    <div class="page-heading"><h1>Home</h1>${button('create-from:blank-portrait', 'Start blank', 'primary')}</div>
-    <section class="recent-projects"><h2>Recent projects</h2>${recent.length
-      ? recent.map(item => button(`open:${item.id}`, item.name)).join('')
-      : '<p>Your saved carousels will appear here.</p>'}</section>
-    <section class="showcase" aria-label="Template examples"></section>`;
+    <div class="page-heading">
+      <div><h1>Compose a carousel</h1><p>Arrange photos and clips on one continuous canvas.</p></div>
+      <div class="heading-actions">${button('import-photos', 'Import')}${button('new', 'New carousel', 'primary')}</div>
+    </div>
+    ${recent.length ? `<section class="recent-projects" aria-labelledby="recent-title"><h2 id="recent-title">Recent projects</h2>
+      <div class="recent-grid">${recent.map(item => `<button class="recent-project" type="button" data-action="open:${escape(item.id)}" aria-label="Resume ${escape(item.name)}">
+        ${projectArtwork(item)}<span class="recent-details"><strong title="${escape(item.name)}">${escape(item.name)}</strong><span>Resume ${icon('forward')}</span></span>
+      </button>`).join('')}</div></section>` : ''}
+    <section aria-labelledby="showcase-title">
+      <div class="section-heading"><h2 id="showcase-title">Finished examples</h2>${button('browse-templates', 'Browse templates', 'subtle')}</div>
+      <div class="showcase"></div>
+    </section>`;
   const showcase = workspace.querySelector('.showcase')!;
   for (const item of featuredTemplates) {
     const card = document.createElement('button');
+    card.type = 'button';
     card.className = 'example-card';
     card.dataset.action = `example:${item.id}`;
     card.setAttribute('aria-label', `Preview ${item.name}`);
-    card.innerHTML = `<span class="example-art"></span><strong>${item.name}</strong>
-      <span>${item.ratio} · ${item.count} slides · ${slotCount(item)} photo slots</span>`;
+    card.innerHTML = `<span class="example-art" aria-hidden="true"></span><span class="example-details">
+      <strong>${item.name}</strong><span class="template-meta">${templateMetadata(item)}</span>
+      <span class="example-play">${icon('play')}<span>Preview</span></span>
+    </span>`;
     showcase.append(card);
     const sample = example(item);
     void loadShowcase().then(() => {
@@ -517,16 +541,74 @@ function drawHome() {
       for (let slide = 0; slide < (item.id === 'paper' ? 2 : 1); slide++) {
         const canvas = document.createElement('canvas');
         canvas.width = 480;
-        canvas.height = 600;
+        canvas.height = Math.round(canvas.width * slideHeight(sample.composition) / compositionSlideWidth(sample.composition));
         renderSlide(canvas, sample.composition, slide, id => sample.images.get(id));
         card.firstElementChild!.append(canvas);
       }
     }).catch(report);
   }
+  mountProjectArtwork();
+}
+
+const recentProjects = () => [...library.projects].sort((a, b) => b.updated - a.updated);
+
+function projectArtwork(item: Project) {
+  return `<span class="project-art" aria-hidden="true"><canvas data-project-art="${escape(item.id)}"></canvas></span>`;
+}
+
+async function paintProjectArtwork(canvas: HTMLCanvasElement, item: Project, signal: AbortSignal) {
+  const composition = structuredClone(item.composition);
+  const width = compositionSlideWidth(composition);
+  const height = slideHeight(composition);
+  const placed = mediaFrames(composition).filter(frame => frame.photoId && !missing.has(frame.photoId) && photoIndex.has(frame.photoId));
+  const onSlide = (slide: number) => placed.filter(frame => layerIntersectsSlide(frame, slide, width));
+  let slide = Math.max(0, Math.min(item.editorSlide ?? 0, composition.count - 1));
+  if (placed.length && !onSlide(slide).length) {
+    for (let index = 0; index < composition.count; index++) {
+      if (onSlide(index).length) {
+        slide = index;
+        break;
+      }
+    }
+  }
+  const artwork = new Map<string, HTMLImageElement>();
+  canvas.width = 360;
+  canvas.height = Math.max(1, Math.round(canvas.width * height / width));
+  const draw = () => renderSlide(canvas, composition, slide, id => artwork.get(id));
+  draw();
+  const refs = new Set(onSlide(slide).map(frame => frame.photoId!));
+  await Promise.allSettled(photos(refs).map(async photo => {
+    const image = await photoImage(photo, 480, signal);
+    if (!missing.has(photo.id)) artwork.set(photo.id, image);
+  }));
+  if (!signal.aborted) draw();
+}
+
+function mountProjectArtwork() {
+  disposeProjectArtwork?.();
+  disposeProjectArtwork = undefined;
+  const canvases = workspace.querySelectorAll<HTMLCanvasElement>('[data-project-art]');
+  if (!canvases.length) return;
+  const projects = new Map(library.projects.map(item => [item.id, item]));
+  const requests = new AbortController();
+  const observer = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      const canvas = entry.target as HTMLCanvasElement;
+      const item = projects.get(canvas.dataset.projectArt!);
+      if (item && !requests.signal.aborted) void paintProjectArtwork(canvas, item, requests.signal).catch(report);
+      observer.unobserve(canvas);
+    }
+  });
+  for (const canvas of canvases) observer.observe(canvas);
+  disposeProjectArtwork = () => {
+    observer.disconnect();
+    requests.abort();
+  };
 }
 
 function drawProjects() {
-  const projects = [...library.projects].sort((a, b) => b.updated - a.updated);
+  const projects = recentProjects();
   workspace.className = 'page';
   workspace.innerHTML = `
     <div class="page-heading"><div><h1>Projects</h1><p>${projects.length} saved ${projects.length === 1 ? 'carousel' : 'carousels'}</p></div>
@@ -538,7 +620,7 @@ function drawProjects() {
   for (const item of projects) {
     const card = document.createElement('article');
     card.className = 'project-card';
-    card.append(gallery({ ...item.composition, count: Math.min(4, item.composition.count) }));
+    card.innerHTML = projectArtwork(item);
     const details = document.createElement('div');
     details.className = 'card-details';
     details.innerHTML = `<h2>${escape(item.name)}</h2><p>${item.composition.count} slides</p>
@@ -547,6 +629,7 @@ function drawProjects() {
     card.append(details);
     grid.append(card);
   }
+  mountProjectArtwork();
 }
 
 const slotCount = (template: Template) => mediaFrames({
@@ -554,19 +637,33 @@ const slotCount = (template: Template) => mediaFrames({
   background: template.background, slides: template.slides ?? {}, layers: template.layers,
 }).length;
 
+function templateMetadata(template: Template) {
+  const ratio = template.ratio === 'custom' ? `${template.customRatio?.width}:${template.customRatio?.height}` : template.ratio;
+  const count = slotCount(template);
+  return `${ratio} · ${template.count} ${template.count === 1 ? 'slide' : 'slides'} · ${count} photo ${count === 1 ? 'slot' : 'slots'}`;
+}
+
 function drawTemplates(changing: boolean) {
   const action = changing ? 'confirm-template' : 'create-from';
-  const cards = [...templates, ...library.customTemplates ?? []];
+  const custom = library.customTemplates ?? [];
   workspace.className = 'page';
   workspace.innerHTML = `
     <div class="page-heading">
-      <div><h1>${changing ? 'Change template' : 'Templates'}</h1><p>${changing ? escape(project()!.name) : 'Choose a template or start with a blank slide.'}</p></div>
-      <div class="heading-actions">${changing ? button('view:editor', 'Back to project') : ''}${button(`${action}:blank-portrait`, 'Blank 4:5')}${button(`${action}:blank-square`, 'Blank 1:1')}</div>
+      <div><h1 tabindex="-1">${changing ? 'Change template' : 'Templates'}</h1><p>${changing ? escape(project()!.name) : 'Choose an editable layout or start with a blank slide.'}</p></div>
+      ${changing ? button('view:editor', 'Back to project') : ''}
     </div>
-    <div class="template-grid"></div>
+    <section class="catalog-section" aria-labelledby="blank-title">
+      <div class="section-heading"><h2 id="blank-title">Blank canvas</h2><div class="heading-actions">${button(`${action}:blank-portrait`, 'Blank 4:5')}${button(`${action}:blank-square`, 'Blank 1:1')}</div></div>
+    </section>
+    <section class="catalog-section" aria-labelledby="built-in-title">
+      <div class="section-heading"><h2 id="built-in-title">Built-in templates</h2></div><div class="template-grid" id="built-in-templates"></div>
+    </section>
+    ${custom.length ? `<section class="catalog-section" aria-labelledby="custom-title">
+      <div class="section-heading"><h2 id="custom-title">Custom templates</h2></div><div class="template-grid" id="custom-templates"></div>
+    </section>` : ''}
   `;
-  const grid = workspace.querySelector('.template-grid')!;
-  for (const item of cards) {
+  for (const item of [...templates, ...custom]) {
+    const grid = workspace.querySelector(templates.includes(item) ? '#built-in-templates' : '#custom-templates')!;
     const choice = document.createElement('button');
     choice.className = 'template-card';
     choice.type = 'button';
@@ -574,7 +671,7 @@ function drawTemplates(changing: boolean) {
     choice.append(gallery({ template: item.id, ratio: item.ratio, count: Math.min(item.count, 4), background: item.background, slides: item.slides ?? {}, customRatio: item.customRatio, pageHeight: item.pageHeight, layers: item.layers }));
     const details = document.createElement('div');
     details.className = 'card-details';
-    details.innerHTML = `<h2>${escape(item.name)}</h2><p>${item.ratio === 'custom' ? `${item.customRatio?.width}:${item.customRatio?.height}` : item.ratio} · ${item.count} slides · ${slotCount(item)} photo slots</p>`;
+    details.innerHTML = `<h3>${escape(item.name)}</h3><p>${templateMetadata(item)}</p>`;
     choice.append(details);
     grid.append(choice);
   }
@@ -668,7 +765,7 @@ function drawEditor() {
         ${editorButton('panel:photos', 'Photos', 'photos', { controls: 'editor-tray' })}
         ${editorButton('panel:fill', 'Fill', 'fill', { controls: 'inspector' })}
         ${editorButton('preview', 'Preview', 'play')}
-        ${editorButton('export', 'Export JPEGs', 'export', { primary: true })}
+        ${editorButton('export', 'Export', 'export', { primary: true })}
       </div>
     </header>
     <div class="editor-body">
@@ -915,14 +1012,7 @@ function updateEditingTools() {
       <button type="button" data-action="adjust-mode:reframe" aria-pressed="${adjustment.mode === 'reframe'}">Reframe</button>
       <button type="button" data-action="adjust-mode:crop" aria-pressed="${adjustment.mode === 'crop'}">Crop</button>
     </div>
-    ${adjustment.mode === 'crop' ? `<label class="adjustment-field">Aspect <select id="crop-ratio">
-      ${option('', 'Original', adjustment.crop.ratio === undefined && !adjustment.crop.bounds ? '' : undefined)}
-      ${adjustment.crop.bounds ? option('custom', 'Custom', 'custom') : ''}
-      ${cropRatios.map(label => {
-        const [width, height] = label.split(':').map(Number);
-        return option(String(width / height), label, String(adjustment.crop.ratio));
-      }).join('')}
-    </select></label>` : `<label class="adjustment-field">Zoom <input id="crop-zoom" type="range" min="1" max="4" step="0.01" value="${adjustment.crop.zoom}"></label>`}
+    ${adjustment.mode === 'crop' ? cropPresetMenu(adjustment) : `<label class="adjustment-field">Zoom <input id="crop-zoom" type="range" min="1" max="4" step="0.01" value="${adjustment.crop.zoom}"></label>`}
     <div class="adjustment-actions">
       ${button('reset-adjustment', 'Reset')}${button('cancel-adjustment', 'Cancel')}${button('apply-adjustment', 'Done', 'primary')}
     </div>
@@ -937,6 +1027,23 @@ function updateEditingTools() {
   ].join(''));
   if (focused?.dataset.action) focusEditingAction(focused.dataset.action);
   else if (focused?.id) tools.querySelector<HTMLElement>(`#${CSS.escape(focused.id)}`)?.focus({ preventScroll: true });
+}
+
+function cropPresetMenu(adjustment: MediaAdjustment) {
+  const ratios = cropRatios.map(label => {
+    const [width, height] = label.split(':').map(Number);
+    return { label, ratio: width / height };
+  });
+  const active = ratios.find(({ ratio }) => ratio === adjustment.crop.ratio)?.label ??
+    (adjustment.crop.bounds || adjustment.crop.ratio ? 'Custom' : 'Original');
+  return `<details class="crop-presets">
+    <summary class="editor-button" aria-label="Aspect ratio" aria-description="${active}" id="crop-preset-trigger"><span>Aspect ${active}</span>${icon('down')}</summary>
+    <div class="project-menu-items" role="group" aria-label="Crop presets">
+      <button type="button" data-action="crop-ratio:original" aria-pressed="${active === 'Original'}">Original</button>
+      ${ratios.map(({ label, ratio }) => `<button type="button" data-action="crop-ratio:${ratio}"
+        aria-pressed="${active === label}"><span class="crop-preset-shape" aria-hidden="true" style="--crop-ratio:${ratio}"></span>${label}</button>`).join('')}
+    </div>
+  </details>`;
 }
 
 function focusEditingAction(action: string) {
@@ -1194,7 +1301,8 @@ function showPreview(template?: Template, format?: typeof pendingFormat) {
   const current = project()?.composition;
   const composition = sample?.composition ?? (format && current ? { ...current, ...format } : current);
   if (!composition) return;
-  previewReturnFocus = !template && !format ? workspace.querySelector<HTMLButtonElement>('[data-action="preview"]') ?? undefined : undefined;
+  const opener = template ? `example:${template.id}` : 'preview';
+  previewReturnFocus = format ? undefined : workspace.querySelector<HTMLButtonElement>(`[data-action="${CSS.escape(opener)}"]`) ?? undefined;
   const title = template?.name ?? (format ? 'Format preview' : 'Carousel preview');
   openModal(`${modalHeading(title)}
     <div id="swipe" class="swipe" role="region" tabindex="0" aria-label="Swipe through slides" aria-keyshortcuts="ArrowLeft ArrowRight"></div>
@@ -1422,22 +1530,11 @@ async function exportProject() {
   drawHeader();
   const originals = new Map<string, Media>();
   try {
-    const refs = new Set(mediaFrames(composition).flatMap((layer) => layer.photoId ? [layer.photoId] : []));
-    const unavailable = new Set([...await files.missing(photos(refs)), ...[...refs].filter((id) => !photoIndex.has(id))]);
-    const issues = exportIssues(composition, unavailable);
-    if (issues.missing.length) {
-      await refreshMissing();
-      openModal(`${modalHeading('Originals needed for export', 'Relink these photos before exporting the carousel.')}
-        <ul class="missing-list">${issues.missing.map((id) => `<li>${escape(photoIndex.get(id)?.name ?? id)}</li>`).join('')}</ul>
-        <div class="modal-actions">${button('relink', 'Choose replacement folder', 'primary')}</div>`, 'Missing originals');
-      return;
-    }
-    if (issues.empty && !await files.confirmExport(issues.empty)) return;
     const folder = await files.pickFolder();
     if (typeof folder !== 'string') return;
+    await refreshMissing();
 
     const slides: number[][] = [];
-    let motionSlides = 0;
     for (let i = 0; i < composition.count; i++) {
       announce(`Rendering slide ${i + 1} of ${composition.count}…`);
       const used = new Set(mediaFrames(composition).flatMap((layer) => layer.photoId &&
@@ -1448,17 +1545,22 @@ async function exportProject() {
         originals.delete(id);
       }
       for (const photo of photos(used)) {
-        if (originals.has(photo.id)) continue;
-        try { originals.set(photo.id, await (isClip(photo) ? openVideo(photo) : photoImage(photo))); }
-        catch (error) { throw new Error(`Could not export ${photo.name}. ${errorText(error)}`); }
+        if (missing.has(photo.id) || originals.has(photo.id)) continue;
+        try {
+          originals.set(photo.id, await (isClip(photo) ? openVideo(photo) : photoImage(photo)));
+        } catch (error) {
+          await refreshMissing();
+          if (!missing.has(photo.id)) throw new Error(`Could not read ${photo.name}. ${errorText(error)}`);
+        }
       }
       const motion = [...originals.values()].some(isVideo);
-      if (motion) motionSlides++;
       const media = motion ? await mp4Slide(composition, i, originals) : await jpegSlide(composition, i, originals);
       slides.push(Array.from(new Uint8Array(await media.arrayBuffer())));
     }
     await files.export(folder, slides);
-    announce(motionSlides ? `Exported ${slides.length} slides (${motionSlides} MP4).` : `Exported ${slides.length} JPEGs.`);
+    announce(`Exported ${slides.length} ${slides.length === 1 ? 'slide' : 'slides'} to ${folder}`, { folder });
+  } catch (error) {
+    announce(`Could not export. ${errorText(error)}`, { warning: true });
   } finally {
     for (const source of originals.values()) if (isVideo(source)) disposeVideo(source);
     exporting = false;
@@ -1535,7 +1637,11 @@ async function act(action: string) {
     case 'view': show(arg as View); break;
     case 'filter': filter = arg; drawLibrary(); workspace.querySelector('.library-scroll')!.scrollTop = 0; break;
     case 'close': modal.close(); break;
-    case 'new': show('templates'); break;
+    case 'new':
+    case 'browse-templates':
+      show('templates');
+      workspace.querySelector('h1')?.focus({ preventScroll: true });
+      break;
     case 'reset-photo-filters': {
       const options = libraryPhotoOptions();
       options.query = '';
@@ -1786,6 +1892,16 @@ async function act(action: string) {
     case 'prev-slide': editor?.go(activeSlide - 1); break;
     case 'next-slide': editor?.go(activeSlide + 1); break;
     case 'export': await exportProject(); break;
+    case 'reveal-export': {
+      const folder = exportDestination;
+      if (!folder) break;
+      try {
+        await files.revealExportFolder(folder);
+      } catch (error) {
+        if (exportDestination === folder) announce(`Could not reveal ${folder}. ${errorText(error)}`, { warning: true, folder });
+      }
+      break;
+    }
     case 'add-slide':
     case 'remove-slide': {
       if (!current) break;
@@ -1842,6 +1958,16 @@ async function act(action: string) {
         editor?.redraw();
       }
       break;
+    case 'crop-ratio':
+      if (mediaAdjustment?.mode === 'crop') {
+        delete mediaAdjustment.crop.bounds;
+        if (arg === 'original') delete mediaAdjustment.crop.ratio;
+        else mediaAdjustment.crop.ratio = Number(arg);
+        updateEditingTools();
+        workspace.querySelector<HTMLElement>('#crop-preset-trigger')?.focus();
+        editor?.redraw();
+      }
+      break;
     case 'reset-adjustment':
       if (mediaAdjustment) {
         mediaAdjustment.crop = defaultCrop();
@@ -1875,7 +2001,7 @@ async function act(action: string) {
 
 root.addEventListener('click', (event) => {
   const target = (event.target as Element).closest<HTMLButtonElement>('button[data-action]');
-  for (const menu of workspace.querySelectorAll<HTMLDetailsElement>('.project-menu[open], .add-menu[open]')) {
+  for (const menu of workspace.querySelectorAll<HTMLDetailsElement>('.project-menu[open], .add-menu[open], .crop-presets[open]')) {
     if (target || !menu.contains(event.target as Node)) {
       if (target && menu.classList.contains('add-menu') && menu.contains(target)) menu.querySelector('summary')?.focus();
       menu.open = false;
@@ -2013,14 +2139,6 @@ root.addEventListener('change', (event) => {
     return;
   }
   if (input.id === 'crop-zoom') return;
-  if (input.id === 'crop-ratio' && mediaAdjustment && value !== 'custom') {
-    delete mediaAdjustment.crop.bounds;
-    if (value) mediaAdjustment.crop.ratio = Number(value);
-    else delete mediaAdjustment.crop.ratio;
-    updateEditingTools();
-    editor?.redraw();
-    return;
-  }
   if (input.closest('form') || input.id === 'photo-query') return;
   if (input.id === 'thumbnail-size') { persist(); return; }
   if (!current) return;
@@ -2192,7 +2310,7 @@ root.addEventListener('click', (event) => {
 
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && view === 'editor' && !modal.open) {
-    const menu = workspace.querySelector<HTMLDetailsElement>('.project-menu[open], .add-menu[open]');
+    const menu = workspace.querySelector<HTMLDetailsElement>('.project-menu[open], .add-menu[open], .crop-presets[open]');
     if (menu) {
       menu.open = false;
       menu.querySelector('summary')?.focus();

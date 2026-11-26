@@ -2,7 +2,7 @@ import { isClip, videoPoster } from './video';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { confirm, open, save } from '@tauri-apps/plugin-dialog';
+import { open, save } from '@tauri-apps/plugin-dialog';
 import type { Library, Photo } from './project';
 
 export const files = {
@@ -28,10 +28,7 @@ export const files = {
   relink: (folder: string, photos: Photo[]) => invoke<{ photos: Photo[]; ambiguous: number }>('relink_photos', { folder, photos }),
   export: (folder: string, slides: number[][]) =>
     invoke<void>('export_slides', { folder, slides }),
-  confirmExport: (empty: number) => confirm(
-    `${empty} photo ${empty === 1 ? 'slot is' : 'slots are'} empty. Export the visible composition anyway?`,
-    { title: 'Export slides', kind: 'warning', okLabel: 'Export anyway' },
-  ),
+  revealExportFolder: (folder: string) => invoke<void>('reveal_export_folder', { folder }),
   openProject: () => open({ filters: [{ name: 'Ritagli project', extensions: ['carousel'] }] }),
   saveProject: (name: string) => save({ defaultPath: `${name.replace(/[\\/:*?"<>|]/g, '-')}.carousel`, filters: [
     { name: 'Ritagli project', extensions: ['carousel'] },
