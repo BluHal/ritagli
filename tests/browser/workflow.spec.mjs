@@ -380,6 +380,10 @@ test('frame movement, draft crop and reframe, and Add preserve the active select
 
   const add = page.getByText('Add', { exact: true, selector: 'summary' });
   await add.click();
+  for (const name of [/^Preview$/, /^Export/]) {
+    const control = await page.getByRole('button', { name }).boundingBox();
+    expect(control.x + control.width).toBeLessThanOrEqual(760);
+  }
   for (const name of ['Media', 'Text', 'Sticker', 'Frame', 'Grid']) {
     await expect(page.getByRole('button', { name, exact: true })).toBeVisible();
   }

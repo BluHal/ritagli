@@ -133,6 +133,7 @@ p, .hint { color: var(--muted); line-height: 1.55; }
 }
 #workspace.editor-workspace {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr) auto;
   overflow: hidden;
 }
@@ -401,6 +402,7 @@ dialog form button { justify-self: end; }
   color: var(--muted);
   font-size: 12px;
 }
+.inspector-content[inert] { opacity: 0.58; }
 .editor-tools.adjusting { gap: 8px; flex-wrap: wrap; overflow: visible; }
 .adjustment-modes, .adjustment-field, .adjustment-actions {
   display: flex;
