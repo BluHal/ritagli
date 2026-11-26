@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
-import { newProject, templates, applyTemplate, restoreComposition, slideSize, exportIssues, emptyLibrary, importTransfer, setSlideCount, assignPhoto, readTransfer, makeTransfer } from '../src/project.ts';
+import { newProject, templates, applyTemplate, restoreComposition, slideSize, emptyLibrary, importTransfer, setSlideCount, assignPhoto, readTransfer, makeTransfer } from '../src/project.ts';
 
 test('a new Portrait project has four 1080 × 1350 slides and starts with four empty slots', () => {
   const project = newProject(templates[0]);
   assert.equal(project.composition.count, 4);
   assert.deepEqual(slideSize(project.composition), { width: 1080, height: 1350 });
-  assert.deepEqual(exportIssues(project.composition, new Set()), { empty: 4, missing: [] });
+  assert.equal(project.composition.layers.filter((layer) => layer.kind === 'frame' && !layer.photoId).length, 4);
 });
 
 test('layouts preserve selection and can restore the original crop and placement', () => {
@@ -39,14 +39,6 @@ test('the catalog has the documented ratios, slide counts, and empty photo slots
   const monthly = templates.at(-1);
   assert.equal(monthly.layers.filter((layer) => layer.kind === 'text').length, 5);
   assert.deepEqual(slideSize(newProject(templates[2]).composition), { width: 1080, height: 1080 });
-});
-
-test('a fill covers an empty slot while a missing original remains listed separately', () => {
-  const { composition } = newProject(templates[0]);
-  composition.layers[0].fill = { color: '#d3c3b3', texture: 'cotton' };
-  assignPhoto(composition.layers[1], 'photo-a');
-  assignPhoto(composition.layers[2], 'photo-a');
-  assert.deepEqual(exportIssues(composition, new Set(['photo-a'])), { empty: 1, missing: ['photo-a'] });
 });
 
 test('removing a last slide retains prior geometry and adding it back leaves it blank', () => {
@@ -114,7 +106,7 @@ test('custom templates preserve styling and clear media even in hidden grid cell
   assert.equal(copy.composition.slides[1].color, '#eeeeee');
 });
 
-test('removing the final slide clips grids without blocking export for hidden media', async () => {
+test('removing the final slide clips grids and preserves hidden cell placements', async () => {
   const { gridFrames } = await import('../src/project.ts');
   const { composition } = newProject(templates[0]);
   composition.count = 2;
@@ -122,7 +114,8 @@ test('removing the final slide clips grids without blocking export for hidden me
   assignPhoto(gridFrames(grid)[1], 'missing');
   composition.layers = [grid];
   setSlideCount(composition, 1);
-  assert.deepEqual(exportIssues(composition, new Set(['missing'])), { empty: 1, missing: [] });
+  assert.deepEqual(gridFrames(grid).map((frame) => frame.photoId), [undefined]);
+  assert.equal(grid.cells[1].photoId, 'missing');
   setSlideCount(composition, 2);
   assert.equal(gridFrames(grid).length, 1);
 });

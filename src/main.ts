@@ -5,7 +5,7 @@ import { presets as gridPresets } from './grid';
 import './style.css';
 import { example, featuredTemplates, loadShowcase } from './showcase';
 import {
-  applyTemplate, assignPhoto, defaultCrop, editGeometry, emptyLibrary, exportIssues, findLayer, gridFrames, mediaFrames, importTransfer, layerIntersectsSlide, layerWidth, makeTransfer, newProject,
+  applyTemplate, assignPhoto, defaultCrop, editGeometry, emptyLibrary, findLayer, gridFrames, mediaFrames, importTransfer, layerIntersectsSlide, layerWidth, makeTransfer, newProject,
   palette, projectRatios, restoreComposition, saveTemplate, setSlideCount, slideHeight, compositionSlideWidth, validCustomRatio, stickerStyles, templates, textureNames,
 } from './project';
 import type { Composition, Fill, Photo, Project, Ratio, Template } from './project';
@@ -80,6 +80,7 @@ type ImportReview = {
 };
 let importReview: ImportReview | undefined;
 let exporting = false;
+let exportDestination: string | undefined;
 let dirty = false;
 let saving: Promise<void> | undefined;
 let photoIndex = new Map<string, Photo>();
@@ -141,15 +142,24 @@ root.innerHTML = `
     <div id="header-actions"></div>
   </header>
   <main id="workspace" aria-busy="true"><p class="startup">Opening the library…</p></main>
-  <footer class="status-bar"><span id="status" role="status"></span><span id="save-state"></span></footer>
+  <footer class="status-bar">
+    <span id="status" role="status"></span>
+    <button type="button" id="export-reveal" data-action="reveal-export" hidden>Reveal folder</button>
+    <span id="save-state"></span>
+  </footer>
   <dialog id="modal"></dialog>
 `;
 
 const workspace = root.querySelector<HTMLElement>('#workspace')!;
 const modal = root.querySelector<HTMLDialogElement>('#modal')!;
 
-function announce(message: string) {
-  root.querySelector('#status')!.textContent = message;
+function announce(message: string, { warning = false, folder }: { warning?: boolean; folder?: string } = {}) {
+  exportDestination = folder;
+  root.querySelector<HTMLButtonElement>('#export-reveal')!.hidden = !folder;
+  const status = root.querySelector<HTMLElement>('#status')!;
+  status.textContent = message;
+  status.title = message;
+  status.classList.toggle('warning', warning);
 }
 
 function saveLabel(message: string) {
@@ -311,12 +321,7 @@ function drawHeader() {
   const exportButton = workspace.querySelector<HTMLButtonElement>('.editor-heading [data-action="export"]');
   if (exportButton) {
     exportButton.disabled = exporting;
-    const composition = project()?.composition;
-    const motion = composition && mediaFrames(composition).some(frame => {
-      const photo = frame.photoId && photoIndex.get(frame.photoId);
-      return photo && isClip(photo);
-    });
-    exportButton.querySelector('span')!.textContent = exporting ? 'Exporting…' : motion ? 'Export carousel' : 'Export JPEGs';
+    exportButton.querySelector('span')!.textContent = exporting ? 'Exporting…' : 'Export';
   }
 }
 
@@ -757,7 +762,7 @@ function drawEditor() {
         ${editorButton('panel:photos', 'Photos', 'photos', { controls: 'editor-tray' })}
         ${editorButton('panel:fill', 'Fill', 'fill', { controls: 'inspector' })}
         ${editorButton('preview', 'Preview', 'play')}
-        ${editorButton('export', 'Export JPEGs', 'export', { primary: true })}
+        ${editorButton('export', 'Export', 'export', { primary: true })}
       </div>
     </header>
     <div class="editor-body">
@@ -1523,22 +1528,11 @@ async function exportProject() {
   drawHeader();
   const originals = new Map<string, Media>();
   try {
-    const refs = new Set(mediaFrames(composition).flatMap((layer) => layer.photoId ? [layer.photoId] : []));
-    const unavailable = new Set([...await files.missing(photos(refs)), ...[...refs].filter((id) => !photoIndex.has(id))]);
-    const issues = exportIssues(composition, unavailable);
-    if (issues.missing.length) {
-      await refreshMissing();
-      openModal(`${modalHeading('Originals needed for export', 'Relink these photos before exporting the carousel.')}
-        <ul class="missing-list">${issues.missing.map((id) => `<li>${escape(photoIndex.get(id)?.name ?? id)}</li>`).join('')}</ul>
-        <div class="modal-actions">${button('relink', 'Choose replacement folder', 'primary')}</div>`, 'Missing originals');
-      return;
-    }
-    if (issues.empty && !await files.confirmExport(issues.empty)) return;
     const folder = await files.pickFolder();
     if (typeof folder !== 'string') return;
+    await refreshMissing();
 
     const slides: number[][] = [];
-    let motionSlides = 0;
     for (let i = 0; i < composition.count; i++) {
       announce(`Rendering slide ${i + 1} of ${composition.count}…`);
       const used = new Set(mediaFrames(composition).flatMap((layer) => layer.photoId &&
@@ -1549,17 +1543,22 @@ async function exportProject() {
         originals.delete(id);
       }
       for (const photo of photos(used)) {
-        if (originals.has(photo.id)) continue;
-        try { originals.set(photo.id, await (isClip(photo) ? openVideo(photo) : photoImage(photo))); }
-        catch (error) { throw new Error(`Could not export ${photo.name}. ${errorText(error)}`); }
+        if (missing.has(photo.id) || originals.has(photo.id)) continue;
+        try {
+          originals.set(photo.id, await (isClip(photo) ? openVideo(photo) : photoImage(photo)));
+        } catch (error) {
+          await refreshMissing();
+          if (!missing.has(photo.id)) throw new Error(`Could not read ${photo.name}. ${errorText(error)}`);
+        }
       }
       const motion = [...originals.values()].some(isVideo);
-      if (motion) motionSlides++;
       const media = motion ? await mp4Slide(composition, i, originals) : await jpegSlide(composition, i, originals);
       slides.push(Array.from(new Uint8Array(await media.arrayBuffer())));
     }
     await files.export(folder, slides);
-    announce(motionSlides ? `Exported ${slides.length} slides (${motionSlides} MP4).` : `Exported ${slides.length} JPEGs.`);
+    announce(`Exported ${slides.length} ${slides.length === 1 ? 'slide' : 'slides'} to ${folder}`, { folder });
+  } catch (error) {
+    announce(`Could not export. ${errorText(error)}`, { warning: true });
   } finally {
     for (const source of originals.values()) if (isVideo(source)) disposeVideo(source);
     exporting = false;
@@ -1881,6 +1880,16 @@ async function act(action: string) {
     case 'prev-slide': editor?.go(activeSlide - 1); break;
     case 'next-slide': editor?.go(activeSlide + 1); break;
     case 'export': await exportProject(); break;
+    case 'reveal-export': {
+      const folder = exportDestination;
+      if (!folder) break;
+      try {
+        await files.revealExportFolder(folder);
+      } catch (error) {
+        if (exportDestination === folder) announce(`Could not reveal ${folder}. ${errorText(error)}`, { warning: true, folder });
+      }
+      break;
+    }
     case 'add-slide':
     case 'remove-slide': {
       if (!current) break;

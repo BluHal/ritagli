@@ -61,9 +61,11 @@ p, .hint { color: var(--muted); line-height: 1.55; }
 .brand-mark, .empty-mark { display: flex; gap: 3px; align-items: stretch; }
 .brand-mark i, .empty-mark i { width: 5px; height: 15px; background: var(--accent); border-radius: 1px; }
 .brand-mark i:last-child, .empty-mark i:last-child { width: 7px; }
-.status-bar { background: #242932; border-top: 1px solid var(--line); color: var(--muted); padding: 0 14px; font-size: 12px; gap: 16px; }
+.status-bar { background: #242932; border-top: 1px solid var(--line); color: var(--muted); padding: 0 14px; font-size: 12px; gap: 12px; justify-content: flex-start; }
 #status { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-#save-state { flex-shrink: 0; }
+#export-reveal { min-height: 23px; padding: 2px 7px; flex-shrink: 0; }
+#export-reveal:focus-visible { outline-offset: -2px; }
+#save-state { flex-shrink: 0; margin-inline-start: auto; }
 .startup { padding: 24px; }
 #workspace { min-height: 0; overflow: auto; }
 .page, .library-scroll { padding: 35px clamp(22px, 4vw, 62px); background: var(--work); }
@@ -348,7 +350,6 @@ dialog form button { justify-self: end; }
 .swipe.dragging { cursor: grabbing; }
 .preview-actions { justify-content: center; gap: 16px; }
 .preview-actions span { min-width: 54px; text-align: center; }
-.missing-list { max-height: 45vh; overflow: auto; overflow-wrap: anywhere; }
 
 @media (max-width: 950px) {
   .app-header { padding-inline: 12px; }

@@ -18,7 +18,7 @@ async function mockDesktop(page, openLibrary = true) {
     const image = new Promise((resolve) => synthetic.toBlob(async (blob) => resolve(await blob.arrayBuffer()), 'image/png'));
     const jpeg = new Promise((resolve) => synthetic.toBlob(async (blob) => resolve(await blob.arrayBuffer()), 'image/jpeg'));
 
-    const state = window.testDesktop = { missing: [], exports: [], confirmations: 0, imported: photos.slice(0, 3), accept: true, imageRequests: [], heldImages: [] };
+    const state = window.testDesktop = { missing: [], exports: [], imported: photos.slice(0, 3), imageRequests: [], heldImages: [] };
     const listeners = new Map();
     state.drop = (paths) => listeners.get('tauri://drag-drop')?.({ payload: { paths, position: { x: 12, y: 12 } } });
     state.focus = () => listeners.get('tauri://focus')?.({ payload: true });
@@ -31,13 +31,15 @@ async function mockDesktop(page, openLibrary = true) {
       },
       unregisterCallback: () => {},
       invoke: async (command, payload) => {
+        state.exportTrace?.push(command);
         switch (command) {
           case 'plugin:event|listen': listeners.set(payload.event, callbacks.get(payload.handler)); return 1;
           case 'load_library': return JSON.parse(localStorage.getItem('synthetic-library'));
           case 'save_library': localStorage.setItem('synthetic-library', JSON.stringify(payload.library)); return;
-          case 'plugin:dialog|open': return state.cancelFileDialog ? null
-            : payload.options.directory ? '/chosen-folder' : ['/shoot/1.png', '/shoot/2.png'];
-          case 'plugin:dialog|message': state.confirmations++; return state.accept ? 'Export anyway' : 'Cancel';
+          case 'plugin:dialog|open':
+            if (state.cancelFileDialog) return null;
+            if (!payload.options.directory) return ['/shoot/1.png', '/shoot/2.png'];
+            return state.chooseFolder ? await new Promise((resolve) => { state.returnFolder = resolve; }) : '/chosen-folder';
           case 'scan_import_candidates': return state.imported;
           case 'video_bytes': return state.videoBytes;
           case 'photo_image':
@@ -50,7 +52,10 @@ async function mockDesktop(page, openLibrary = true) {
             state.missing = [];
             return { photos: linked, ambiguous: 0 };
           }
+          case 'reveal_export_folder': state.revealedFolder = payload.folder; return;
           case 'export_slides':
+            if (state.writeError) throw new Error(state.writeError);
+            state.writtenFolder = payload.folder;
             state.exports = payload.slides.map((bytes, index) => ({ filename: `${String(index + 1).padStart(2, '0')}.${String.fromCharCode(...bytes.slice(4, 8)) === 'ftyp' ? 'mp4' : 'jpg'}`, bytes }));
             return;
           default: throw new Error(`Unexpected command ${command}`);
@@ -69,7 +74,7 @@ async function importAll(page, from = 'Import folder') {
 }
 
 async function exportDimensions(page) {
-  await page.getByRole('button', { name: 'Export JPEGs' }).click();
+  await page.getByRole('button', { name: 'Export', exact: true }).click();
   await expect(page.getByRole('status')).toContainText('Exported');
   return page.evaluate(async () => Promise.all(window.testDesktop.exports.map(async ({ filename, bytes }) => {
     const blob = new Blob([new Uint8Array(bytes)], { type: 'image/jpeg' });
@@ -299,7 +304,6 @@ test('import, place, crop, reopen, swipe and export Portrait', async ({ page }) 
   expect(await exportDimensions(page)).toEqual([
     ['01.jpg', 1080, 1350], ['02.jpg', 1080, 1350], ['03.jpg', 1080, 1350], ['04.jpg', 1080, 1350],
   ]);
-  expect(await page.evaluate(() => window.testDesktop.confirmations)).toBe(1);
 });
 
 test('frame movement, draft crop and reframe, and Add preserve the active selection', async ({ page }) => {
@@ -550,13 +554,10 @@ test('fill all 20 Monthly slots, preserve a seam, relink, restore and export squ
     expect(exported[index].every((channel, i) => Math.abs(channel - expected[i]) <= 5)).toBe(true);
   }
   expect(leftPreview).toEqual(rightPreview);
-  expect(await page.evaluate(() => window.testDesktop.confirmations)).toBe(0);
 
   await page.evaluate(() => { window.testDesktop.missing = ['photo-2']; });
-  await page.getByRole('button', { name: 'Export JPEGs' }).click();
-  await expect(page.getByRole('dialog', { name: 'Missing originals' })).toContainText('Photo 02.png');
-  expect(await page.evaluate(() => window.testDesktop.confirmations)).toBe(0);
-  await page.getByRole('button', { name: 'Choose replacement folder' }).click();
+  expect((await exportDimensions(page)).length).toBe(8);
+  await page.getByRole('button', { name: 'Relink 1 missing original', exact: true }).click();
   await expect(page.getByRole('status')).toHaveText('Relinked 1 photo.');
 
   await page.getByLabel('Project options').click();
@@ -578,11 +579,6 @@ test('fill all 20 Monthly slots, preserve a seam, relink, restore and export squ
   await expect(page.getByRole('group', { name: 'Select layer' }).getByRole('button')).toHaveCount(25);
   await page.getByLabel('Project options').click();
   await page.getByRole('button', { name: 'Restore layout' }).click();
-  await page.evaluate(() => { window.testDesktop.accept = false; window.testDesktop.exports = []; });
-  await page.getByRole('button', { name: 'Export JPEGs' }).click();
-  await expect.poll(() => page.evaluate(() => window.testDesktop.confirmations)).toBe(1);
-  expect(await page.evaluate(() => window.testDesktop.exports.length)).toBe(0);
-  await page.evaluate(() => { window.testDesktop.accept = true; });
   expect(await exportDimensions(page)).toEqual([
     ['01.jpg', 1080, 1080], ['02.jpg', 1080, 1080], ['03.jpg', 1080, 1080], ['04.jpg', 1080, 1080],
   ]);
@@ -627,8 +623,8 @@ test('favorites and album membership stay independent of placements', async ({ p
   await expect(page.getByRole('button', { name: 'Replace photo' })).toBeVisible();
 
   await page.evaluate(() => { window.testDesktop.missing = ['photo-2']; });
-  await page.getByRole('button', { name: 'Export JPEGs' }).click();
-  await page.getByRole('button', { name: 'Choose replacement folder' }).click();
+  await page.evaluate(() => window.testDesktop.focus());
+  await page.getByRole('button', { name: 'Relink 1 missing original', exact: true }).click();
   await expect(page.getByRole('status')).toHaveText('Relinked 1 photo.');
   await page.getByLabel('Project options').click();
   await page.getByRole('button', { name: 'Library', exact: true }).click();
@@ -1079,6 +1075,56 @@ test('dragging a frame is one undoable edit and redo survives reopening', async 
 });
 
 
+test('Export opens the folder picker first and cancellation writes nothing', async ({ page }) => {
+  await mockDesktop(page);
+  await createCarousel(page, /^Portrait/);
+  await page.evaluate(() => {
+    window.testDesktop.chooseFolder = true;
+    window.testDesktop.exportTrace = [];
+  });
+  const exportButton = page.getByRole('button', { name: /^Export/ });
+  await exportButton.click();
+  await expect.poll(() => page.evaluate(() => typeof window.testDesktop.returnFolder)).toBe('function');
+  const steps = await page.evaluate(() => window.testDesktop.exportTrace);
+  expect(steps).toEqual(['plugin:dialog|open']);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.evaluate(() => window.testDesktop.returnFolder(null));
+  await expect(exportButton).toBeEnabled();
+  expect(await page.evaluate(() => window.testDesktop.exports)).toHaveLength(0);
+});
+
+test('a failed export reports the write error and offers no reveal', async ({ page }) => {
+  await mockDesktop(page);
+  await createCarousel(page, 'Blank 4:5');
+  await page.evaluate(() => { window.testDesktop.writeError = 'Permission denied for /chosen-folder/01.jpg.'; });
+  const exportButton = page.getByRole('button', { name: /^Export/ });
+  await exportButton.click();
+  await expect(page.getByRole('status')).toHaveText('Could not export. Permission denied for /chosen-folder/01.jpg.');
+  await expect(page.getByRole('button', { name: 'Reveal folder', exact: true })).toBeHidden();
+  await expect(exportButton).toBeEnabled();
+  expect(await page.evaluate(() => window.testDesktop.exports)).toHaveLength(0);
+});
+
+test('a successful offline export opens the exact destination on request', async ({ page, context }) => {
+  await page.setViewportSize({ width: 760, height: 600 });
+  await mockDesktop(page);
+  await createCarousel(page, 'Blank 4:5');
+  await context.setOffline(true);
+  const folder = '/Volume/Offline delivery/April';
+  await page.evaluate(() => { window.testDesktop.chooseFolder = true; });
+  await page.getByRole('button', { name: /^Export/ }).click();
+  await expect.poll(() => page.evaluate(() => typeof window.testDesktop.returnFolder)).toBe('function');
+  await page.evaluate(destination => window.testDesktop.returnFolder(destination), folder);
+  await expect(page.getByRole('status')).toHaveText(`Exported 1 slide to ${folder}`);
+  expect(await page.evaluate(() => window.testDesktop.writtenFolder)).toBe(folder);
+
+  const reveal = page.getByRole('button', { name: 'Reveal folder', exact: true });
+  await reveal.focus();
+  await expect(reveal).toBeFocused();
+  await reveal.press('Enter');
+  await expect.poll(() => page.evaluate(() => window.testDesktop.revealedFolder)).toBe(folder);
+});
+
 test('a mixed carousel exports an MP4 and JPEG in slide order', async ({ page }) => {
   await mockDesktop(page);
   await page.evaluate(async () => {
@@ -1111,17 +1157,26 @@ test('a mixed carousel exports an MP4 and JPEG in slide order', async ({ page })
   await page.getByRole('button', { name: 'Use Synthetic.mp4' }).click();
   await page.getByLabel('Project options').click();
   await page.getByRole('button', { name: 'Add slide' }).click();
-  await page.getByRole('button', { name: 'Export carousel' }).click();
-  await expect(page.getByRole('status')).toHaveText('Exported 2 slides (1 MP4).');
+  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  await expect(page.getByRole('status')).toHaveText('Exported 2 slides to /chosen-folder');
   const outputs = await page.evaluate(async () => {
     const [motion, still] = window.testDesktop.exports;
     const video = document.createElement('video');
     video.src = URL.createObjectURL(new Blob([new Uint8Array(motion.bytes)], { type: 'video/mp4' }));
     await new Promise((resolve, reject) => { video.onloadeddata = resolve; video.onerror = reject; });
-    return { names: [motion.filename, still.filename], size: [video.videoWidth, video.videoHeight], duration: video.duration };
+    const jpeg = await createImageBitmap(new Blob([new Uint8Array(still.bytes)], { type: 'image/jpeg' }));
+    return {
+      names: [motion.filename, still.filename],
+      videoSize: [video.videoWidth, video.videoHeight],
+      jpegSize: [jpeg.width, jpeg.height],
+      duration: video.duration,
+      audioTracks: video.audioTracks.length,
+    };
   });
   expect(outputs.names).toEqual(['01.mp4', '02.jpg']);
-  expect(outputs.size).toEqual([1080, 1350]);
+  expect(outputs.videoSize).toEqual([1080, 1350]);
+  expect(outputs.jpegSize).toEqual([1080, 1350]);
+  expect(outputs.audioTracks).toBe(0);
   expect(outputs.duration).toBeGreaterThan(0.4);
   expect(outputs.duration).toBeLessThan(1.2);
 });
@@ -1225,13 +1280,37 @@ test('unavailable JPEG and H.264 Originals leave the composition visible and rel
   const clipPixel = await pixel(2);
   await preview.getByRole('button', { name: 'Close', exact: true }).click();
 
-  // Cached media should disappear when Preview is reopened, even if the app stayed focused.
+  // Disconnect the originals while the editor still has both media sources cached.
   await page.evaluate(() => { window.testDesktop.missing = ['jpeg', 'clip']; });
+  expect(await exportDimensions(page)).toEqual([
+    ['01.jpg', 1080, 1350], ['02.jpg', 1080, 1350], ['03.jpg', 1080, 1350], ['04.jpg', 1080, 1350],
+  ]);
   await openPreview.click();
   await expect.poll(() => copy(1)).toBe(emptyPhotoSlide);
   await preview.getByRole('button', { name: 'Next', exact: true }).click();
   await expect.poll(() => copy(2)).toBe(emptyClipSlide);
+  const samplePoints = [[0.5, 0.5], [0.01, 0.5], [0.10, 0.5], [0.1, 0.1]];
+  const previewSamples = await Promise.all([1, 2].map(slide => canvas(slide).evaluate((element, points) =>
+    points.map(([x, y]) => [...element.getContext('2d').getImageData(element.width * x, element.height * y, 1, 1).data]), samplePoints)));
   await preview.getByRole('button', { name: 'Close', exact: true }).click();
+  const decodedSamples = await page.evaluate(async (points) => {
+    const samples = [];
+    for (const { bytes } of window.testDesktop.exports.slice(0, 2)) {
+      const bitmap = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: 'image/jpeg' }));
+      const canvas = document.createElement('canvas');
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+      const context = canvas.getContext('2d');
+      context.drawImage(bitmap, 0, 0);
+      samples.push(points.map(([x, y]) => [...context.getImageData(canvas.width * x, canvas.height * y, 1, 1).data]));
+    }
+    return samples;
+  }, samplePoints);
+  for (const [slide, samples] of previewSamples.entries()) {
+    for (const [point, rgba] of samples.entries()) {
+      expect(decodedSamples[slide][point].every((channel, i) => Math.abs(channel - rgba[i]) <= 10)).toBe(true);
+    }
+  }
   const recovery = page.getByRole('button', { name: 'Relink 2 missing originals', exact: true });
   await expect(recovery).toBeVisible();
 
