@@ -1,0 +1,229 @@
+[
+  {
+    "id": "half-frame-negative",
+    "name": "Half-Frame Negative",
+    "type": "frame",
+    "collections": [
+      "analog-photography",
+      "travel-journal",
+      "digicam"
+    ],
+    "tags": [
+      "film strip",
+      "35mm",
+      "diptych",
+      "perforation",
+      "landscape",
+      "two photos"
+    ],
+    "colors": [
+      "charcoal",
+      "amber",
+      "copper"
+    ],
+    "original": "originals/half-frame-negative.svg",
+    "origin": "original",
+    "license": "Ritagli-original",
+    "author": "Ritagli",
+    "evidence": [
+      "evidence/half-frame-negative-authorship-2026-11-26.md"
+    ],
+    "modifications": [],
+    "mediaSlots": [
+      {
+        "id": "left",
+        "x": 0.03229166666666667,
+        "y": 0.15,
+        "width": 0.45416666666666666,
+        "height": 0.7,
+        "shape": "rectangle"
+      },
+      {
+        "id": "right",
+        "x": 0.5135416666666667,
+        "y": 0.15,
+        "width": 0.45416666666666666,
+        "height": 0.7,
+        "shape": "rectangle"
+      }
+    ]
+  },
+  {
+    "id": "mercury-cutout",
+    "name": "Mercury Cutout",
+    "type": "frame",
+    "collections": [
+      "y2k",
+      "graphic-brutalist"
+    ],
+    "tags": [
+      "molten",
+      "chrome",
+      "metal",
+      "irregular",
+      "portrait",
+      "sculptural"
+    ],
+    "colors": [
+      "silver",
+      "navy",
+      "periwinkle",
+      "pearl"
+    ],
+    "original": "originals/mercury-cutout.svg",
+    "origin": "original",
+    "license": "Ritagli-original",
+    "author": "Ritagli",
+    "evidence": [
+      "evidence/mercury-cutout-authorship-2026-11-26.md"
+    ],
+    "modifications": [],
+    "mediaSlots": [
+      {
+        "id": "main",
+        "x": 0.15125,
+        "y": 0.15555555555555556,
+        "width": 0.7,
+        "height": 0.7022222222222222,
+        "shape": "path",
+        "path": "M 0.163 0.205 C 0.235 0.18 0.219 0.071 0.316 0.032 C 0.449 0.001 0.572 0.118 0.683 0.109 C 0.826 0.098 0.913 0.031 0.966 0.137 C 0.998 0.247 0.979 0.355 0.936 0.452 C 0.869 0.588 0.94 0.724 0.834 0.842 C 0.695 0.994 0.588 0.999 0.461 0.981 C 0.31 0.942 0.266 0.819 0.152 0.785 C 0.041 0.748 0.001 0.651 0.016 0.535 C 0.059 0.392 0.039 0.249 0.163 0.205 Z"
+      }
+    ]
+  },
+  {
+    "id": "lagoon-glass",
+    "name": "Lagoon Glass",
+    "type": "frame",
+    "collections": [
+      "frutiger-aero",
+      "y2k",
+      "minimal"
+    ],
+    "tags": [
+      "aqua",
+      "translucent",
+      "glass",
+      "reflection",
+      "two photos",
+      "rounded",
+      "portrait and detail"
+    ],
+    "colors": [
+      "aqua",
+      "teal",
+      "mint",
+      "blue"
+    ],
+    "original": "originals/lagoon-glass.svg",
+    "origin": "original",
+    "license": "Ritagli-original",
+    "author": "Ritagli",
+    "evidence": [
+      "evidence/lagoon-glass-authorship-2026-11-26.md"
+    ],
+    "modifications": [],
+    "mediaSlots": [
+      {
+        "id": "main",
+        "x": 0.117,
+        "y": 0.16756756756756758,
+        "width": 0.431,
+        "height": 0.6675675675675675,
+        "shape": "rounded",
+        "radius": 0.12761020881670534
+      },
+      {
+        "id": "detail",
+        "x": 0.611,
+        "y": 0.37567567567567567,
+        "width": 0.273,
+        "height": 0.4594594594594595,
+        "shape": "rounded",
+        "radius": 0.17216117216117216
+      }
+    ]
+  },
+  {
+    "id": "washi-postcard",
+    "name": "Washi Postcard",
+    "type": "frame",
+    "collections": [
+      "japanese-stationery",
+      "travel-journal",
+      "editorial"
+    ],
+    "tags": [
+      "washi",
+      "paper",
+      "postcard",
+      "deckled",
+      "waves",
+      "landscape"
+    ],
+    "colors": [
+      "cream",
+      "indigo",
+      "warm white"
+    ],
+    "original": "originals/washi-postcard.svg",
+    "origin": "original",
+    "license": "Ritagli-original",
+    "author": "Ritagli",
+    "evidence": [
+      "evidence/washi-postcard-authorship-2026-11-26.md"
+    ],
+    "modifications": [],
+    "mediaSlots": [
+      {
+        "id": "main",
+        "x": 0.08666666666666667,
+        "y": 0.1514705882352941,
+        "width": 0.8044444444444444,
+        "height": 0.6602941176470588,
+        "shape": "rounded",
+        "radius": 0.0400890868596882
+      }
+    ]
+  },
+  {
+    "id": "gallery-circle",
+    "name": "Gallery Circle",
+    "type": "frame",
+    "collections": [
+      "minimal",
+      "analog-photography",
+      "graphic-brutalist"
+    ],
+    "tags": [
+      "gallery",
+      "circle",
+      "matboard",
+      "mount",
+      "fine art",
+      "beveled"
+    ],
+    "colors": [
+      "ivory",
+      "stone",
+      "sage"
+    ],
+    "original": "originals/gallery-circle.svg",
+    "origin": "original",
+    "license": "Ritagli-original",
+    "author": "Ritagli",
+    "evidence": [
+      "evidence/gallery-circle-authorship-2026-11-26.md"
+    ],
+    "modifications": [],
+    "mediaSlots": [
+      {
+        "id": "main",
+        "x": 0.11578947368421053,
+        "y": 0.10705882352941176,
+        "width": 0.7684210526315789,
+        "height": 0.6870588235294117,
+        "shape": "ellipse"
+      }
+    ]
+  }
+]

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
-import { newProject, templates, applyTemplate, restoreComposition, slideSize, emptyLibrary, importTransfer, setSlideCount, assignPhoto, readTransfer, makeTransfer } from '../src/project.ts';
+import { newProject, templates, applyTemplate, restoreComposition, slideSize, emptyLibrary, importTransfer, setSlideCount, assignPhoto, readTransfer, makeTransfer, saveTemplate } from '../src/project.ts';
 
 test('a new Portrait project has four 1080 × 1350 slides and starts with four empty slots', () => {
   const project = newProject(templates[0]);
@@ -118,4 +118,25 @@ test('removing the final slide clips grids and preserves hidden cell placements'
   assert.equal(grid.cells[1].photoId, 'missing');
   setSlideCount(composition, 2);
   assert.equal(gridFrames(grid).length, 1);
+});
+
+test('decorative frame media survives transfer and is cleared from reusable templates', () => {
+  const project = newProject(templates[0]);
+  const photo = { id: 'decorative-photo', path: '/fixture.jpg', name: 'fixture.jpg', modified: 0 };
+  const slot = { id: 'graphic:window', kind: 'frame', x: 20, y: 20, w: 90, h: 90,
+    photoId: photo.id, crop: { x: 0.2, y: 0.5, zoom: 1.4 } };
+  project.composition.layers.push({
+    id: 'graphic', kind: 'decorative-frame', assetId: 'retired-frame-v1',
+    x: 10, y: 10, w: 120, h: 120, slots: { window: slot },
+  });
+  const transferred = readTransfer(structuredClone(makeTransfer(project, [photo])));
+  assert.deepEqual(transferred.photos, [photo]);
+  const restored = transferred.project.composition.layers.at(-1);
+  assert.equal(restored.assetId, 'retired-frame-v1');
+  assert.deepEqual(restored.slots.window, slot);
+  const reusable = saveTemplate(project.composition, 'Reusable frame').layers.at(-1);
+  assert.equal(reusable.assetId, 'retired-frame-v1');
+  assert.equal(reusable.slots.window.photoId, undefined);
+  assert.deepEqual(reusable.slots.window.crop, { x: 0.5, y: 0.5, zoom: 1 });
+  assert.equal(slot.photoId, photo.id);
 });

@@ -1,3 +1,6 @@
+import { assetFileUrl, catalog as artworkCatalog, findAsset } from './asset-library/catalog';
+import type { AssetType } from './asset-library/catalog';
+import { loadPilotCatalog } from './asset-library/pilot-loader';
 import { mp4Slide } from './motion-export';
 import { disposeVideo, isClip, isVideo, openVideo } from './video';
 import type { Media } from './video';
@@ -5,10 +8,10 @@ import { presets as gridPresets } from './grid';
 import './style.css';
 import { example, featuredTemplates, loadShowcase } from './showcase';
 import {
-  applyTemplate, assignPhoto, defaultCrop, editGeometry, emptyLibrary, findLayer, gridFrames, mediaFrames, importTransfer, layerIntersectsSlide, layerWidth, makeTransfer, newProject,
+  applyTemplate, assignPhoto, decorativeParent, decorativeSlots, defaultCrop, editGeometry, emptyLibrary, findLayer, gridFrames, mediaFrames, importTransfer, loadCompositionAssets, mediaIntersectsSlide, layerWidth, makeTransfer, newProject,
   palette, projectRatios, restoreComposition, saveTemplate, setSlideCount, slideHeight, compositionSlideWidth, validCustomRatio, stickerStyles, templates, textureNames,
 } from './project';
-import type { Composition, Fill, Photo, Project, Ratio, Template } from './project';
+import type { Composition, Fill, Layer, Photo, Project, Ratio, Template } from './project';
 import { files, photoImage } from './desktop';
 import { drawFrameImage, drawFill, jpegSlide, renderSlide } from './render';
 import type { MediaAdjustment } from './render';
@@ -24,6 +27,7 @@ const button = (action: string, label: string, classes = '', disabled = false) =
 
 const icons = {
   back: '<path d="m14 5-7 7 7 7"/>',
+  favorite: '<path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1L3.2 9.4l6.1-.9L12 3Z"/>',
   forward: '<path d="m10 5 7 7-7 7"/>',
   down: '<path d="m6 9 6 6 6-6"/>',
   add: '<path d="M5 12h14M12 5v14"/>',
@@ -287,6 +291,12 @@ function report(error: unknown) {
 function loadEditorImages() {
   const current = project();
   if (!current) return;
+  void loadCompositionAssets(current.composition).then(() => {
+    if (view !== 'editor' || project() !== current) return;
+    editor?.redraw();
+    swiping?.redraw();
+    paintTextureSample();
+  });
   const used = new Set(mediaFrames(current.composition).flatMap((layer) => layer.photoId ? [layer.photoId] : []));
   for (const id of images.keys()) if (!used.has(id)) removeMedia(id);
   for (const photo of photos(used)) {
@@ -566,7 +576,7 @@ async function paintProjectArtwork(canvas: HTMLCanvasElement, item: Project, sig
   const width = compositionSlideWidth(composition);
   const height = slideHeight(composition);
   const placed = mediaFrames(composition).filter(frame => frame.photoId && !missing.has(frame.photoId) && photoIndex.has(frame.photoId));
-  const onSlide = (slide: number) => placed.filter(frame => layerIntersectsSlide(frame, slide, width));
+  const onSlide = (slide: number) => placed.filter(frame => mediaIntersectsSlide(composition, frame, slide, width));
   let slide = Math.max(0, Math.min(item.editorSlide ?? 0, composition.count - 1));
   if (placed.length && !onSlide(slide).length) {
     for (let index = 0; index < composition.count; index++) {
@@ -582,10 +592,13 @@ async function paintProjectArtwork(canvas: HTMLCanvasElement, item: Project, sig
   const draw = () => renderSlide(canvas, composition, slide, id => artwork.get(id));
   draw();
   const refs = new Set(onSlide(slide).map(frame => frame.photoId!));
-  await Promise.allSettled(photos(refs).map(async photo => {
-    const image = await photoImage(photo, 480, signal);
-    if (!missing.has(photo.id)) artwork.set(photo.id, image);
-  }));
+  await Promise.all([
+    loadCompositionAssets(composition),
+    Promise.allSettled(photos(refs).map(async photo => {
+      const image = await photoImage(photo, 480, signal);
+      if (!missing.has(photo.id)) artwork.set(photo.id, image);
+    })),
+  ]);
   if (!signal.aborted) draw();
 }
 
@@ -673,7 +686,7 @@ function drawTemplates(changing: boolean) {
     choice.className = 'template-card';
     choice.type = 'button';
     choice.dataset.action = `${action}:${item.id}`;
-    choice.append(gallery({ template: item.id, ratio: item.ratio, count: Math.min(item.count, 4), background: item.background, slides: item.slides ?? {}, customRatio: item.customRatio, pageHeight: item.pageHeight, layers: item.layers }));
+    choice.append(gallery({ template: item.id, ratio: item.ratio, count: item.count, background: item.background, slides: item.slides ?? {}, customRatio: item.customRatio, pageHeight: item.pageHeight, layers: item.layers }));
     const details = document.createElement('div');
     details.className = 'card-details';
     details.innerHTML = `<h3>${escape(item.name)}</h3><p>${templateMetadata(item)}</p>`;
@@ -805,7 +818,7 @@ function drawEditor() {
           ${editorButton('media', 'Media', 'photos')}
           ${editorButton('add-text', 'Text', 'caption')}
           ${editorButton('sticker', 'Sticker', 'fill')}
-          ${editorButton('add-frame', 'Frame', 'frame')}
+          ${editorButton(hasArtwork('frame') ? 'frame-picker' : 'add-frame', 'Frame', 'frame')}
           ${editorButton('grid', 'Grid', 'layers')}
         </div>
       </details>
@@ -992,16 +1005,29 @@ function layerStartSlide(x: number, count: number) {
   return Math.min(count - 1, Math.max(0, Math.floor(x / compositionSlideWidth(project()!.composition))));
 }
 
+function hasArtwork(type: AssetType) {
+  return artworkCatalog.assets.some(asset => asset.type === type && !asset.hidden);
+}
+
 function editingTarget(layer: NonNullable<ReturnType<typeof selectedLayer>>) {
   const layers = project()?.composition.layers ?? [];
   const index = layers.indexOf(layer);
   if (layer.kind === 'frame') {
+    const composition = project()?.composition;
+    const parent = composition && decorativeParent(composition, layer.id);
+    if (parent) {
+      const index = decorativeSlots(parent).findIndex(({ frame }) => frame.id === layer.id);
+      return `Media slot ${index + 1}`;
+    }
     if (index >= 0) return `Frame ${index + 1}`;
     const grid = layers.find(item => item.kind === 'grid' && item.cells.includes(layer));
     return grid?.kind === 'grid' ? `Grid cell ${grid.cells.indexOf(layer) + 1}` : 'Grid cell';
   }
   if (layer.kind === 'text') return 'Text';
   if (layer.kind === 'grid') return 'Grid';
+  if (layer.kind === 'decorative-frame' || layer.kind === 'catalog-sticker') {
+    return findAsset(layer.assetId)?.name ?? (layer.kind === 'decorative-frame' ? 'Decorative Frame' : 'Sticker');
+  }
   return 'Sticker';
 }
 
@@ -1022,6 +1048,8 @@ function updateEditingTools() {
     host?.removeAttribute('aria-describedby');
     return;
   }
+  const composition = project()!.composition;
+  const parent = decorativeParent(composition, selected.id);
   const target = editingTarget(selected);
   const photo = selected.kind === 'frame' && selected.photoId ? photoIndex.get(selected.photoId) : undefined;
   const targetLabel = photo ? `${target} · ${photo.name}` : target;
@@ -1041,9 +1069,14 @@ function updateEditingTools() {
       ...(selected.photoId ? [button('adjust-media', 'Adjust media', '', missing.has(selected.photoId))] : [])] : []),
     ...(selected.kind === 'text' ? [button('edit-text', 'Edit text'), button('text-style:handwritten', 'Handwritten'), button('text-style:sans', 'Label'), button('text-style:serif', 'Title')] : []),
     ...(selected.kind === 'grid' ? [button('edit-grid', 'Grid layout')] : []),
-    ...(selected.kind === 'paper-tape' || (selected.kind === 'frame' && project()?.composition.layers.includes(selected))
-      ? [button('rotate-layer', selected.kind === 'paper-tape' ? 'Rotate sticker' : 'Rotate frame')] : []),
-    button('duplicate-layer', 'Duplicate layer'), button('remove-layer', 'Delete layer'), button('deselect', 'Done'),
+    ...(selected.kind === 'decorative-frame' && decorativeSlots(selected).length ? [button('show-slots', 'Media slots')] : []),
+    ...(selected.kind === 'paper-tape' || selected.kind === 'catalog-sticker' || selected.kind === 'decorative-frame' ||
+      (selected.kind === 'frame' && composition.layers.includes(selected))
+      ? [button('rotate-layer', selected.kind === 'paper-tape' || selected.kind === 'catalog-sticker' ? 'Rotate sticker' : 'Rotate frame')] : []),
+    ...(parent ? [button(`select-layer:${parent.id}`, 'Select frame')] : [
+      button('duplicate-layer', 'Duplicate layer'), button('remove-layer', 'Delete layer'),
+    ]),
+    button('deselect', 'Done'),
   ].join(''));
   if (focused?.dataset.action) focusEditingAction(focused.dataset.action);
   else if (focused?.id) tools.querySelector<HTMLElement>(`#${CSS.escape(focused.id)}`)?.focus({ preventScroll: true });
@@ -1093,7 +1126,9 @@ function updateInspector(rememberScroll = true) {
   if (!panel || panel.hidden || !current || !inspectorMode) return;
   if (rememberScroll) rememberInspectorScroll();
   const layer = selectedLayer();
-  if (layer?.kind !== 'frame' && fillScope === 'slot') fillScope = 'carousel';
+  const parent = decorativeParent(current.composition, layer?.id);
+  const decorative = layer?.kind === 'decorative-frame' ? layer : parent;
+  if ((layer?.kind !== 'frame' || parent) && fillScope === 'slot') fillScope = 'carousel';
   const fields = ['x', 'y', 'w', 'h'] as const;
   panel.setAttribute('aria-label', inspectorMode === 'layers' ? 'Layers' : 'Fill');
   const scroll = inspectorScroll.get(inspectorMode);
@@ -1106,9 +1141,11 @@ function updateInspector(rememberScroll = true) {
     ${inspectorMode === 'layers' ? `<section>
       <div class="layer-list" role="group" aria-label="Select layer">${current.composition.layers.map((item, index) => {
         const photo = item.kind === 'frame' && item.photoId ? photoIndex.get(item.photoId) : undefined;
-        const title = item.kind === 'text' ? item.text.split('\n')[0] || 'Caption' : item.kind === 'grid' ? 'Grid' : item.kind === 'paper-tape' ? stickerStyles[item.style ?? 'tape'] : photo?.name ?? `Frame ${index + 1}`;
+        const title = item.kind === 'text' ? item.text.split('\n')[0] || 'Caption'
+          : item.kind === 'paper-tape' ? stickerStyles[item.style ?? 'tape']
+          : item.kind === 'frame' ? photo?.name ?? `Frame ${index + 1}` : editingTarget(item);
         const slide = layerStartSlide(item.x, current.composition.count) + 1;
-        return `<button type="button" class="layer-item" data-layer-id="${escape(item.id)}" data-action="select-layer:${escape(item.id)}" aria-pressed="${activeLayer === item.id}" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown Delete"
+        return `<button type="button" class="layer-item" data-layer-id="${escape(item.id)}" data-action="select-layer:${escape(item.id)}" aria-pressed="${activeLayer === item.id || parent?.id === item.id}" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown Delete"
           title="${escape(title)}"><span class="layer-sample" aria-hidden="true">
             ${icon(item.kind === 'text' ? 'caption' : photo ? 'photos' : 'frame')}
             ${item.kind === 'frame' && (photo || item.fill) ? `<canvas width="80" height="56" data-layer-sample="${escape(item.id)}" hidden></canvas>` : ''}
@@ -1116,10 +1153,19 @@ function updateInspector(rememberScroll = true) {
           <span class="layer-slide"><span class="sr-only">Slide </span><span>${slide}</span></span>
           <span class="layer-grip" aria-hidden="true">${icon('grip')}</span></button>`;
       }).reverse().join('') || '<p class="hint">Add a frame or caption to start layering.</p>'}</div>
-      ${layer ? `<div class="button-row">${button('remove-layer', 'Delete', 'warning')}</div>
+      ${layer && !parent ? `<div class="button-row">${button('remove-layer', 'Delete', 'warning')}</div>
         <div class="geometry">${(current.composition.layers.includes(layer) ? fields : []).map((field, index) => `<label>${['X', 'Y', 'Width', 'Height'][index]}<input type="number" data-geometry="${field}" value="${Math.round(layer[field])}"></label>`).join('')}</div>` : ''}
     </section>
-    ${layer?.kind === 'frame' ? `<section><h2>Photo</h2>
+    ${decorative ? `<section><h2>Media slots</h2>
+      <div class="asset-slots" role="group" aria-label="Media slots">${decorativeSlots(decorative).map(({ frame }, index) => {
+        const photo = frame.photoId && photoIndex.get(frame.photoId);
+        const name = `Media slot ${index + 1}`;
+        const description = photo ? (missing.has(photo.id) ? `Missing: ${photo.name}` : photo.name) : 'Empty';
+        return `<button type="button" data-action="select-layer:${escape(frame.id)}" aria-pressed="${layer?.id === frame.id}">
+          <span>${name}</span><small>${escape(description)}</small></button>`;
+      }).join('')}</div>
+      ${layer?.kind === 'frame' ? button('remove-photo', 'Clear media', '', !layer.photoId) : ''}
+    </section>` : layer?.kind === 'frame' ? `<section><h2>Photo</h2>
       ${layer.photoId && missing.has(layer.photoId) ? '<p class="warning">Missing original</p>' : ''}
       <div class="button-row">${button('pick-active', layer.photoId ? 'Replace photo' : 'Add photo')}${button('remove-photo', 'Clear photo', '', !layer.photoId)}</div>
       <label class="field-row">Border <input id="border-color" type="color" value="${escape(layer.border ?? '#f9f4e8')}"></label>
@@ -1137,7 +1183,7 @@ function updateInspector(rememberScroll = true) {
     </section>` : ''}
     ` : `<section>
       <label><span class="sr-only">Fill target</span><select id="fill-scope">${option('carousel', 'Whole carousel', fillScope)}
-        ${option('slide', `Slide ${activeSlide + 1}`, fillScope)}${layer?.kind === 'frame' ? option('slot', 'Selected frame', fillScope) : ''}
+        ${option('slide', `Slide ${activeSlide + 1}`, fillScope)}${layer?.kind === 'frame' && !parent ? option('slot', 'Selected frame', fillScope) : ''}
       </select></label><div id="fill-controls"></div>
     </section>`}
     ${missing.size ? button('relink', 'Relink missing photos', 'warning') : ''}
@@ -1199,6 +1245,7 @@ function assignFill(fill?: Fill) {
   } else if (fillScope === 'slot' && layer?.kind === 'frame') layer.fill = fill;
   else current.background = fill ?? { color: '#efebe1' };
   editor?.redraw();
+  if (fill?.imageId) loadEditorImages();
   persist(true);
 }
 
@@ -1207,12 +1254,19 @@ function paintFillControls() {
   if (!control) return;
   const fill = currentFill();
   control.innerHTML = `
+    ${fillScope !== 'slot' && (fill?.imageId || hasArtwork('background')) ? `<div class="background-image-control">
+      ${hasArtwork('background') ? button('background-picker', fill?.imageId ? 'Change background' : 'Choose background') : ''}
+      ${fill?.imageId ? `<canvas class="texture-sample" width="240" height="42" aria-hidden="true"></canvas>
+        <span>${escape(findAsset(fill.imageId)?.name ?? 'Image background')}</span>
+        ${findAsset(fill.imageId)?.seamless ? `<label class="field-row">Repeat seamless image <input id="background-repeat" type="checkbox" ${fill.repeat ? 'checked' : ''}></label>` : ''}
+        ${button('clear-background-image', 'Remove image')}` : ''}
+    </div>` : ''}
     <div class="palette">${palette.map((color) =>
       `<button type="button" data-action="fill:${color}" style="--chip:${color}" aria-label="Color ${color}" aria-pressed="${fill?.color === color}"></button>`).join('')}</div>
     <label class="field-row">Custom color <input id="fill-color" type="color" value="${escape(fillStyle(fill))}"></label>
     <label class="field-row">Texture <select id="texture">${option('', 'None', fill?.texture ?? '')}${Object.entries(textureNames).map(
       ([key, name]) => option(key, name, fill?.texture)).join('')}</select></label>
-    ${fill?.texture ? `<canvas class="texture-sample" width="240" height="28" aria-hidden="true"></canvas><label class="field-row">Intensity <input id="intensity" type="range" min="0" max="1" step="0.01" value="${fill.intensity ?? 0.65}"></label>` : ''}
+    ${fill?.texture ? `${fill.imageId ? '' : '<canvas class="texture-sample" width="240" height="28" aria-hidden="true"></canvas>'}<label class="field-row">Intensity <input id="intensity" type="range" min="0" max="1" step="0.01" value="${fill.intensity ?? 0.65}"></label>` : ''}
     ${fill && fillScope !== 'carousel' ? button('clear-fill', 'Clear fill') : ''}
   `;
   paintTextureSample();
@@ -1239,6 +1293,113 @@ function modalHeading(title: string, subtitle = '', closeButton = true) {
   return `<div class="modal-heading"><div><h2>${escape(title)}</h2>${subtitle ? `<p>${escape(subtitle)}</p>` : ''}</div>
     ${closeButton ? button('close', 'Close') : ''}</div>`;
 }
+
+const assetPickerTitles: Record<AssetType, string> = {
+  sticker: 'Stickers', frame: 'Decorative Frames', background: 'Backgrounds',
+};
+
+function builtInStickerButtons() {
+  return Object.entries(stickerStyles).map(([style, label]) => button(`insert-sticker:${style}`, label)).join('');
+}
+
+function showAssetPicker(type: AssetType) {
+  const title = assetPickerTitles[type];
+  openModal(`${modalHeading(title)}
+    <div class="library-tools asset-filters">
+      <label class="photo-search"><span class="sr-only">Search assets</span><input type="search" id="asset-query" placeholder="Search name, tag, or color" autofocus></label>
+      <label>Collection <select id="asset-collection">${option('', 'All collections')}
+        ${artworkCatalog.collections.map(({ id, name }) => option(id, name)).join('')}</select></label>
+      <label>Sort <select id="asset-sort">${option('name', 'Name A–Z')}${option('reverse', 'Name Z–A')}</select></label>
+      <label class="asset-favorites"><input type="checkbox" id="asset-favorites"> Favorites</label>
+    </div>
+    <div id="asset-results" class="picker-grid" aria-label="${title}" data-asset-type="${type}"></div>
+    ${type === 'sticker' ? `<section class="asset-built-ins"><h3>Paper stickers</h3><div class="button-row">${builtInStickerButtons()}</div></section>` : ''}
+    ${type === 'frame' ? `<div class="modal-actions">${button('add-frame', 'Add plain frame')}</div>` : ''}
+  `, title, 'picker-dialog asset-picker');
+  drawAssetResults();
+}
+
+function drawAssetResults() {
+  const results = modal.querySelector<HTMLElement>('#asset-results');
+  if (!results) return;
+  const type = results.dataset.assetType;
+  const query = modal.querySelector<HTMLInputElement>('#asset-query')!.value.toLowerCase().trim().split(/\s+/).filter(Boolean);
+  const collection = modal.querySelector<HTMLSelectElement>('#asset-collection')!.value;
+  const reverse = modal.querySelector<HTMLSelectElement>('#asset-sort')!.value === 'reverse';
+  const favoritesOnly = modal.querySelector<HTMLInputElement>('#asset-favorites')!.checked;
+  const favorites = new Set(library.assetFavorites);
+  const assets = artworkCatalog.assets.filter(asset => asset.type === type && !asset.hidden &&
+    (!collection || asset.collections.includes(collection)) && (!favoritesOnly || favorites.has(asset.id)) &&
+    query.every(token => [asset.name, ...asset.tags, ...asset.colors].some(value => value.toLowerCase().includes(token))));
+  assets.sort((a, b) => (reverse ? -1 : 1) * (a.name.localeCompare(b.name) || a.id.localeCompare(b.id)));
+  const active = document.activeElement;
+  const action = active instanceof HTMLButtonElement && results.contains(active) ? active.dataset.action : undefined;
+  results.innerHTML = assets.map(asset => {
+    const favorite = favorites.has(asset.id);
+    return `<div class="asset-card">
+      <button type="button" class="picker-card" data-action="place-asset:${escape(asset.id)}" aria-label="${escape(asset.name)}">
+        <span class="asset-artwork" aria-hidden="true"></span>
+        <span class="picker-filename" title="${escape(asset.name)}">${escape(asset.name)}</span>
+        ${asset.mediaSlots?.length ? `<small>${asset.mediaSlots.length} media ${asset.mediaSlots.length === 1 ? 'slot' : 'slots'}</small>` : ''}
+      </button>
+      <button type="button" class="favorite-asset" data-action="favorite-asset:${escape(asset.id)}" aria-pressed="${favorite}"
+        aria-label="Favorite ${escape(asset.name)}" title="Favorite ${escape(asset.name)}">${icon('favorite')}</button>
+    </div>`;
+  }).join('') || '<p class="picker-empty" role="status">No assets match these filters.</p>';
+  for (const [index, artwork] of [...results.querySelectorAll('.asset-artwork')].entries()) {
+    void assetFileUrl(assets[index].thumbnail)?.then(url => {
+      if (!artwork.isConnected) return;
+      const image = new Image();
+      image.alt = '';
+      image.src = url;
+      artwork.append(image);
+    }).catch(report);
+  }
+  if (action) {
+    const button = results.querySelector<HTMLButtonElement>(`[data-action="${CSS.escape(action)}"]`);
+    (button ?? modal.querySelector<HTMLInputElement>('#asset-favorites'))?.focus({ preventScroll: true });
+  }
+}
+
+function placeCatalogAsset(id: string) {
+  const current = project();
+  const asset = findAsset(id);
+  if (!current || !asset || asset.hidden) return;
+  modal.close();
+  if (asset.type === 'background') {
+    if (fillScope === 'slot') return;
+    const { color, texture, intensity } = currentFill() ?? { color: '#efebe1' };
+    assignFill({ color, texture, intensity, imageId: asset.id });
+    paintFillControls();
+    workspace.querySelector<HTMLButtonElement>('[data-action="background-picker"]')?.focus();
+    return;
+  }
+  finishMediaAdjustment(false);
+  const composition = current.composition;
+  const width = compositionSlideWidth(composition);
+  const height = slideHeight(composition);
+  const factor = asset.type === 'frame' ? 0.72 : 0.3;
+  const scale = Math.min(width * factor / asset.width, height * factor / asset.height);
+  const w = asset.width * scale;
+  const h = asset.height * scale;
+  const box = { id: crypto.randomUUID(), assetId: asset.id, w, h,
+    x: activeSlide * width + (width - w) / 2, y: (height - h) / 2 };
+  const layer: Layer = asset.type === 'frame'
+    ? { ...box, kind: 'decorative-frame', slots: {} }
+    : { ...box, kind: 'catalog-sticker' };
+  if (layer.kind === 'decorative-frame') decorativeSlots(layer);
+  composition.layers.push(layer);
+  activeLayer = layer.id;
+  if (layer.kind === 'decorative-frame') {
+    inspectorMode = 'layers';
+    lastEditorPanel = 'inspector';
+    syncEditorPanels();
+  } else updateInspector();
+  buildEditor();
+  loadEditorImages();
+  persist(true);
+}
+
 
 function askName(title: string, action: string, value: string) {
   openModal(`${modalHeading(title)}<form data-form="${action}">
@@ -1357,6 +1518,7 @@ function showPreview(template?: Template, format?: typeof pendingFormat) {
     },
   });
   if (sample) void loadShowcase().then(() => swiping?.redraw()).catch(report);
+  void loadCompositionAssets(composition).then(() => { if (host.isConnected) swiping?.redraw(); });
   host.focus({ preventScroll: true });
 }
 
@@ -1571,13 +1733,13 @@ async function exportProject() {
   try {
     const folder = await files.pickFolder();
     if (typeof folder !== 'string') return;
-    await refreshMissing();
+    await Promise.all([refreshMissing(), loadCompositionAssets(composition)]);
 
     const slides: number[][] = [];
     for (let i = 0; i < composition.count; i++) {
       announce(`Rendering slide ${i + 1} of ${composition.count}…`);
       const used = new Set(mediaFrames(composition).flatMap((layer) => layer.photoId &&
-        layerIntersectsSlide(layer, i, compositionSlideWidth(composition)) ? [layer.photoId] : []));
+        mediaIntersectsSlide(composition, layer, i, compositionSlideWidth(composition)) ? [layer.photoId] : []));
       for (const [id, source] of originals) {
         if (used.has(id)) continue;
         if (isVideo(source)) disposeVideo(source);
@@ -1836,6 +1998,9 @@ async function act(action: string) {
         const copy = structuredClone(layer);
         copy.id = crypto.randomUUID();
         if (copy.kind === 'grid') copy.cells.forEach((cell, index) => { cell.id = `${copy.id}:${index}`; });
+        if (copy.kind === 'decorative-frame') {
+          for (const [slotId, slot] of Object.entries(copy.slots)) slot.id = `${copy.id}:${slotId}`;
+        }
         editGeometry(current.composition, copy, { x: copy.x + 12, y: copy.y + 12 });
         current.composition.layers.push(copy);
         activeLayer = copy.id;
@@ -1845,11 +2010,28 @@ async function act(action: string) {
       }
       break;
     case 'sticker':
-      openModal(`${modalHeading('Stickers')}<div class="button-row">${Object.entries(stickerStyles)
-        .map(([style, label]) => button(`insert-sticker:${style}`, label)).join('')}</div>`, 'Stickers');
+      if (hasArtwork('sticker')) showAssetPicker('sticker');
+      else openModal(`${modalHeading('Stickers')}<div class="button-row">${builtInStickerButtons()}</div>`, 'Stickers');
+      break;
+    case 'frame-picker': showAssetPicker('frame'); break;
+    case 'background-picker': showAssetPicker('background'); break;
+    case 'place-asset': placeCatalogAsset(arg); break;
+    case 'favorite-asset': {
+      if (!findAsset(arg)) break;
+      library.assetFavorites = updateChoice(library.assetFavorites ?? [], arg);
+      persist();
+      drawAssetResults();
+      break;
+    }
+    case 'show-slots':
+      inspectorMode = 'layers';
+      lastEditorPanel = 'inspector';
+      syncEditorPanels();
+      workspace.querySelector<HTMLButtonElement>('.asset-slots button')?.focus();
       break;
     case 'rotate-layer':
-      if (layer && (layer.kind === 'paper-tape' || layer.kind === 'frame')) {
+      if (layer && (layer.kind === 'paper-tape' || layer.kind === 'frame' ||
+          layer.kind === 'catalog-sticker' || layer.kind === 'decorative-frame')) {
         layer.rotation = ((layer.rotation ?? 0) + Math.PI / 12) % (Math.PI * 2);
         editor?.redraw();
         persist(true);
@@ -1958,6 +2140,7 @@ async function act(action: string) {
     case 'add-frame':
     case 'add-text':
       if (current) {
+        if (modal.open) modal.close();
         activeLayer = addLayer(current.composition, activeSlide, command === 'add-frame' ? 'frame' : 'text').id;
         mediaAdjustment = undefined;
         inspectorMode = 'layers';
@@ -1972,6 +2155,10 @@ async function act(action: string) {
       break;
     case 'remove-layer': {
       if (!layer || !current) break;
+      if (decorativeParent(current.composition, layer.id)) {
+        await act('remove-photo');
+        break;
+      }
       const layers = current.composition.layers;
       const index = layers.indexOf(layer);
       if (index >= 0) layers.splice(index, 1);
@@ -2034,6 +2221,13 @@ async function act(action: string) {
       assignFill({ ...currentFill(), color: arg });
       paintFillControls();
       break;
+    case 'clear-background-image': {
+      const fill = currentFill();
+      if (fill) assignFill({ color: fill.color, texture: fill.texture, intensity: fill.intensity });
+      paintFillControls();
+      workspace.querySelector<HTMLButtonElement>('[data-action="background-picker"]')?.focus();
+      break;
+    }
     case 'clear-fill':
       assignFill();
       paintFillControls();
@@ -2112,6 +2306,8 @@ root.addEventListener('input', (event) => {
   const value = input.value;
   if (input.id === 'import-album-name') {
     updateImportActions();
+  } else if (input.id === 'asset-query') {
+    drawAssetResults();
   } else if (input.id === 'photo-query') {
     libraryPhotoOptions().query = value;
     workspace.querySelector('.library-scroll')!.scrollTop = 0;
@@ -2164,6 +2360,10 @@ root.addEventListener('change', (event) => {
     updateImportDestination();
     return;
   }
+  if (['asset-collection', 'asset-sort', 'asset-favorites'].includes(input.id)) {
+    drawAssetResults();
+    return;
+  }
   if (input.id === 'photo-filter' || input.id === 'photo-sort') {
     const options = libraryPhotoOptions();
     if (input.id === 'photo-filter') options.filter = value;
@@ -2191,6 +2391,10 @@ root.addEventListener('change', (event) => {
     fillScope = value;
     paintFillControls();
     return;
+  } else if (input.id === 'background-repeat') {
+    const fill = currentFill();
+    if (fill?.imageId && findAsset(fill.imageId)?.seamless) assignFill({ ...fill, repeat: input.checked });
+    return;
   } else if (input.id === 'fill-color') {
     assignFill({ ...currentFill(), color: value });
     paintFillControls();
@@ -2204,7 +2408,10 @@ root.addEventListener('change', (event) => {
     const field = input.dataset.geometry as 'x' | 'y' | 'w' | 'h';
     const number = Number(value);
     if (Number.isFinite(number) && value !== '') editGeometry(current.composition, layer, { [field]: number });
-    input.value = String(Math.round(layer[field]));
+    for (const control of workspace.querySelectorAll<HTMLInputElement>('[data-geometry]')) {
+      const field = control.dataset.geometry as 'x' | 'y' | 'w' | 'h';
+      control.value = String(Math.round(layer[field]));
+    }
     const slideLabel = workspace.querySelector('.layer-item[aria-pressed=true] .layer-slide span:last-child');
     if (slideLabel) slideLabel.textContent = String(layerStartSlide(layer.x, current.composition.count) + 1);
     paintLayerSamples();
@@ -2428,6 +2635,7 @@ modal.addEventListener('close', () => {
 
 async function start() {
   try {
+    await loadPilotCatalog();
     library = await files.load() ?? emptyLibrary();
     updateIndex();
     ready = true;

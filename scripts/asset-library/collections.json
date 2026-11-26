@@ -1,0 +1,16 @@
+[
+  { "id": "analog-photography", "name": "Analog Photography" },
+  { "id": "y2k", "name": "Y2K" },
+  { "id": "frutiger-aero", "name": "Frutiger Aero" },
+  { "id": "minimal", "name": "Minimal" },
+  { "id": "travel-journal", "name": "Travel Journal" },
+  { "id": "japanese-stationery", "name": "Japanese Stationery" },
+  { "id": "botanical", "name": "Botanical" },
+  { "id": "editorial", "name": "Editorial" },
+  { "id": "purikura", "name": "Purikura" },
+  { "id": "digicam", "name": "Digicam" },
+  { "id": "grunge", "name": "Grunge" },
+  { "id": "vaporwave", "name": "Vaporwave" },
+  { "id": "mcbling", "name": "McBling" },
+  { "id": "graphic-brutalist", "name": "Graphic / Brutalist" }
+]

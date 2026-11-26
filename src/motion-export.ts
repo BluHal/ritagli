@@ -1,5 +1,5 @@
 import { renderSlide } from './render';
-import { slideSize } from './project';
+import { loadCompositionAssets, slideSize } from './project';
 import type { Composition } from './project';
 import { isVideo } from './video';
 import type { Media } from './video';
@@ -9,6 +9,7 @@ export async function mp4Slide(composition: Composition, slide: number, original
   if (!globalThis.MediaRecorder?.isTypeSupported(mimeType) || !HTMLCanvasElement.prototype.captureStream) {
     throw new Error('This webview cannot encode MP4.');
   }
+  await loadCompositionAssets(composition);
   const clips = [...originals.values()].filter(isVideo);
   const duration = Math.max(...clips.map(clip => clip.duration));
   const canvas = document.createElement('canvas');
