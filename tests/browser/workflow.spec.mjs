@@ -16,10 +16,12 @@ async function mockDesktop(page, openLibrary = true) {
       ctx.fillRect(i * 200, 0, 200, 360);
     }
     const image = new Promise((resolve) => synthetic.toBlob(async (blob) => resolve(await blob.arrayBuffer()), 'image/png'));
+    const jpeg = new Promise((resolve) => synthetic.toBlob(async (blob) => resolve(await blob.arrayBuffer()), 'image/jpeg'));
 
     const state = window.testDesktop = { missing: [], exports: [], confirmations: 0, imported: photos.slice(0, 3), accept: true, imageRequests: [], heldImages: [] };
     const listeners = new Map();
     state.drop = (paths) => listeners.get('tauri://drag-drop')?.({ payload: { paths, position: { x: 12, y: 12 } } });
+    state.focus = () => listeners.get('tauri://focus')?.({ payload: true });
     state.holdImages = sessionStorage.getItem('hold-library-thumbnails') === 'true';
     window.__TAURI_INTERNALS__ = {
       metadata: { currentWebview: { label: 'main' }, currentWindow: { label: 'main' } },
@@ -40,7 +42,7 @@ async function mockDesktop(page, openLibrary = true) {
           case 'photo_image':
             state.imageRequests.push(payload.photo.id);
             if (state.holdImages) await new Promise((resolve) => state.heldImages.push(resolve));
-            return image;
+            return payload.photo.name.endsWith('.jpg') ? jpeg : image;
           case 'missing_photos': return payload.photos.filter((photo) => state.missing.includes(photo.id)).map((photo) => photo.id);
           case 'relink_photos': {
             const linked = payload.photos.filter((photo) => state.missing.includes(photo.id)).map((photo) => ({ ...photo, path: photo.path.replace('/shoot/', '/moved/') }));
@@ -782,4 +784,154 @@ test('a mixed carousel exports an MP4 and JPEG in slide order', async ({ page })
   expect(outputs.size).toEqual([1080, 1350]);
   expect(outputs.duration).toBeGreaterThan(0.4);
   expect(outputs.duration).toBeLessThan(1.2);
+});
+
+test('unavailable JPEG and H.264 Originals leave the composition visible and relink with their edits', async ({ page }) => {
+  await mockDesktop(page);
+  await page.evaluate(async () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 160;
+    canvas.height = 120;
+    const context = canvas.getContext('2d');
+    context.fillStyle = '#1c44be';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    const stream = canvas.captureStream(24);
+    const recorder = new MediaRecorder(stream, { mimeType: 'video/mp4;codecs=avc1' });
+    const chunks = [];
+    recorder.ondataavailable = ({ data }) => chunks.push(data);
+    const stopped = new Promise(resolve => { recorder.onstop = resolve; });
+    recorder.start();
+    for (let i = 0; i < 8; i++) {
+      context.fillRect(i, i, 2, 2);
+      await new Promise(resolve => setTimeout(resolve, 45));
+    }
+    recorder.stop();
+    await stopped;
+    stream.getTracks().forEach(track => track.stop());
+    window.testDesktop.videoBytes = await new Blob(chunks, { type: 'video/mp4' }).arrayBuffer();
+    window.testDesktop.imported = [
+      { id: 'jpeg', name: 'Recovery.jpg', path: '/shoot/Recovery.jpg', modified: 1201 },
+      { id: 'clip', name: 'Recovery.mp4', path: '/shoot/Recovery.mp4', modified: 1200 },
+      window.testDesktop.photos[0],
+    ];
+  });
+  await importAll(page);
+  await page.getByRole('button', { name: '+', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Name' }).fill('Recovery shoot');
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await page.getByRole('button', { name: 'Add photos', exact: true }).click();
+  await page.getByRole('checkbox', { name: 'Recovery.jpg', exact: true }).check();
+  await page.getByRole('checkbox', { name: 'Recovery.mp4', exact: true }).check();
+  await page.getByRole('button', { name: 'Save album', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Recovery shoot' })).toBeVisible();
+  await createCarousel(page, /^Portrait/, 'Recovery study');
+
+  const navigation = page.getByRole('group', { name: 'Slides' });
+  const first = page.getByRole('button', { name: 'Previous slide' });
+  const next = page.getByRole('button', { name: 'Next slide' });
+  const openPreview = page.getByRole('button', { name: 'Preview', exact: true });
+  const preview = page.getByRole('dialog', { name: 'Carousel preview' });
+  const canvas = slide => preview.getByRole('region', { name: `Slide ${slide}`, exact: true }).locator('canvas');
+  const copy = slide => canvas(slide).evaluate(async element => {
+    const pixels = element.getContext('2d').getImageData(0, 0, element.width, element.height).data;
+    const hash = await crypto.subtle.digest('SHA-256', pixels);
+    return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
+  });
+  const pixel = slide => canvas(slide).evaluate(element =>
+    [...element.getContext('2d').getImageData(element.width / 2, element.height / 2, 1, 1).data]);
+
+  await openPreview.click();
+  await expect.poll(() => pixel(1)).toEqual([239, 235, 225, 255]);
+  const emptyPhotoSlide = await copy(1);
+  await preview.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect.poll(() => pixel(2)).toEqual([239, 235, 225, 255]);
+  const emptyClipSlide = await copy(2);
+  await preview.getByRole('button', { name: 'Close', exact: true }).click();
+
+  const placeInFrame = async (slide, name) => {
+    const frame = page.locator('#canvas-host canvas').nth(slide - 1);
+    const box = await frame.boundingBox();
+    await frame.click({ position: { x: box.width / 2, y: box.height / 2 } });
+    await page.getByRole('button', { name: `Use ${name}`, exact: true }).click();
+  };
+  await placeInFrame(1, 'Recovery.jpg');
+  const layers = page.getByRole('button', { name: 'Layers', exact: true });
+  await layers.click();
+  await page.getByRole('slider', { name: 'Zoom', exact: true }).fill('2.2');
+  await layers.click();
+  await next.click();
+  await expect(navigation).toContainText('Slide 2 of 4');
+  await placeInFrame(2, 'Recovery.mp4');
+  await first.click();
+  await expect(navigation).toContainText('Slide 1 of 4');
+
+  await openPreview.click();
+  await expect.poll(async () => (await pixel(1))[0]).toBeLessThan(100);
+  const croppedPhotoSlide = await copy(1);
+  await preview.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect.poll(async () => (await pixel(2))[0]).toBeLessThan(100);
+  const clipPixel = await pixel(2);
+  await preview.getByRole('button', { name: 'Close', exact: true }).click();
+
+  // Cached media should disappear when Preview is reopened, even if the app stayed focused.
+  await page.evaluate(() => { window.testDesktop.missing = ['jpeg', 'clip']; });
+  await openPreview.click();
+  await expect.poll(() => copy(1)).toBe(emptyPhotoSlide);
+  await preview.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect.poll(() => copy(2)).toBe(emptyClipSlide);
+  await preview.getByRole('button', { name: 'Close', exact: true }).click();
+  const recovery = page.getByRole('button', { name: 'Relink 2 missing originals', exact: true });
+  await expect(recovery).toBeVisible();
+
+  await page.getByRole('button', { name: 'Photos', exact: true }).click();
+  const tray = page.getByRole('complementary', { name: 'Photo Library' });
+  await expect(tray.getByRole('button', { name: 'Place Photo 01.png' })).toBeVisible();
+  await expect(tray.getByRole('button', { name: /^Place Recovery/ })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Replace media', exact: true }).click();
+  const picker = page.getByRole('dialog', { name: 'Photo Library picker' });
+  await expect(picker.getByRole('button', { name: 'Use Photo 01.png' })).toBeVisible();
+  await expect(picker.getByRole('button', { name: /^Use Recovery/ })).toHaveCount(0);
+  await picker.getByRole('button', { name: 'Close', exact: true }).click();
+
+  await page.getByRole('button', { name: 'Projects', exact: true }).click();
+  await page.getByRole('navigation').getByRole('button', { name: 'Library', exact: true }).click();
+  await page.getByRole('button', { name: 'Recovery shoot', exact: true }).click();
+  const missingLabels = page.getByText('Missing original', { exact: true });
+  await expect(missingLabels).toHaveCount(2);
+  for (const label of await missingLabels.all()) await expect(label).toBeVisible();
+  const unavailablePhoto = page.getByRole('button', { name: 'Preview Recovery.jpg', exact: true });
+  await expect(unavailablePhoto).toHaveAccessibleDescription('Original unavailable');
+  await unavailablePhoto.click();
+  const inspection = page.getByRole('dialog', { name: 'Photo preview' });
+  await expect(inspection.getByText('Original unavailable')).toBeVisible();
+  await inspection.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Relink 2 missing', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Projects', exact: true }).click();
+  await page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Recovery study' }) })
+    .getByRole('button', { name: 'Open', exact: true }).click();
+  await page.evaluate(() => {
+    window.testDesktop.missing = [];
+    window.testDesktop.focus();
+  });
+  await expect(recovery).toBeHidden();
+  await page.evaluate(() => {
+    window.testDesktop.missing = ['jpeg', 'clip'];
+    window.testDesktop.focus();
+  });
+  await recovery.click();
+  await expect(page.locator('#status')).toHaveText('Relinked 2 photos.');
+  await expect(recovery).toBeHidden();
+
+  await openPreview.click();
+  await expect.poll(() => copy(1)).toBe(croppedPhotoSlide);
+  await preview.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect.poll(() => pixel(2)).toEqual(clipPixel);
+  await preview.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.getByRole('button', { name: 'Projects', exact: true }).click();
+  await page.getByRole('navigation').getByRole('button', { name: 'Library', exact: true }).click();
+  await page.getByRole('button', { name: 'Recovery shoot', exact: true }).click();
+  for (const name of ['Recovery.jpg', 'Recovery.mp4']) {
+    const item = page.getByRole('button', { name: `Preview ${name}`, exact: true });
+    await expect(item.locator('canvas')).toBeVisible();
+  }
 });

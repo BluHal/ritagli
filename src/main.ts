@@ -82,6 +82,7 @@ let saving: Promise<void> | undefined;
 let photoIndex = new Map<string, Photo>();
 const missing = new Set<string>();
 const images = new Map<string, Media>();
+const pendingImages = new Map<string, symbol>();
 let playback = 0;
 let playbackStarted = 0;
 
@@ -89,6 +90,7 @@ function removeMedia(id: string) {
   const source = images.get(id);
   if (source && isVideo(source)) disposeVideo(source);
   images.delete(id);
+  pendingImages.delete(id);
 }
 
 function updatePlayback(now: number) {
@@ -115,13 +117,12 @@ function updatePlayback(now: number) {
   swiping?.redraw();
   playback = requestAnimationFrame(updatePlayback);
 }
-const pendingImages = new Map<string, string>();
 let editor: ReturnType<typeof studio> | undefined;
 let swiping: ReturnType<typeof preview> | undefined;
 let disposeThumbnails: (() => void) | undefined;
 let disposePickerThumbnails: (() => void) | undefined;
 let resizeObserver: ResizeObserver | undefined;
-let missingRevision = 0;
+let missingCheck: Promise<void> | undefined;
 
 const project = () => library.projects.find((item) => item.id === library.active);
 const selectedLayer = () => project() && findLayer(project()!.composition, activeLayer);
@@ -232,26 +233,32 @@ function updateIndex() {
   photoIndex = new Map(library.photos.map((photo) => [photo.id, photo]));
 }
 
-async function refreshMissing() {
-  const revision = ++missingRevision;
-  const unavailable = await files.missing(library.photos);
-  if (revision !== missingRevision) return;
-  const reported = new Set(unavailable);
-  const changed = [...missing].some((id) => !reported.has(id)) || unavailable.some((id) => !missing.has(id));
-  for (const id of unavailable) removeMedia(id);
-  missing.clear();
-  unavailable.forEach((id) => missing.add(id));
-  if (changed) {
+function refreshMissing() {
+  const check: Promise<void> = files.missing(library.photos).then((unavailable) => {
+    if (check !== missingCheck) return missingCheck;
+    const reported = new Set(unavailable);
+    const changed = [...missing].some((id) => !reported.has(id)) || unavailable.some((id) => !missing.has(id));
+    if (!changed) return;
+    const inspectedId = previewIds[previewIndex];
+    const inspectedChanged = missing.has(inspectedId) !== reported.has(inspectedId);
+    for (const id of unavailable) removeMedia(id);
+    missing.clear();
+    unavailable.forEach((id) => missing.add(id));
     if (view === 'editor') {
       drawPlacementResults();
+      updateEditorRecovery();
       updateInspector();
       editor?.redraw();
       swiping?.redraw();
       loadEditorImages();
+    } else if (view === 'library') {
+      drawLibrary();
+      if (inspectedChanged && modal.open && modal.classList.contains('photo-dialog')) drawPhotoPreview();
     }
-    else if (view === 'library') drawLibrary();
     drawHeader();
-  }
+  });
+  missingCheck = check;
+  return check;
 }
 
 function report(error: unknown) {
@@ -264,20 +271,25 @@ function loadEditorImages() {
   const used = new Set(mediaFrames(current.composition).flatMap((layer) => layer.photoId ? [layer.photoId] : []));
   for (const id of images.keys()) if (!used.has(id)) removeMedia(id);
   for (const photo of photos(used)) {
-    if (missing.has(photo.id) || images.has(photo.id) || pendingImages.get(photo.id) === photo.path) continue;
-    pendingImages.set(photo.id, photo.path);
+    if (missing.has(photo.id) || images.has(photo.id) || pendingImages.has(photo.id)) continue;
+    const request = Symbol();
+    pendingImages.set(photo.id, request);
     void (isClip(photo) ? openVideo(photo) : photoImage(photo, 1250)).then((image) => {
       const stillUsed = project() && mediaFrames(project()!.composition).some(layer => layer.photoId === photo.id);
-      if (stillUsed && !missing.has(photo.id) && photoIndex.get(photo.id)?.path === photo.path) {
+      if (view === 'editor' && stillUsed && pendingImages.get(photo.id) === request && photoIndex.get(photo.id)?.path === photo.path) {
         images.set(photo.id, image);
         if (isVideo(image) && !playback) playback = requestAnimationFrame(updatePlayback);
         editor?.redraw();
         swiping?.redraw();
         paintLayerSamples();
       } else if (isVideo(image)) disposeVideo(image);
-    }).catch((error) => { report(error); void refreshMissing().catch(report); }).finally(() => {
-      if (pendingImages.get(photo.id) === photo.path) pendingImages.delete(photo.id);
-    });
+    }).catch(async (error) => {
+      if (pendingImages.get(photo.id) !== request) return;
+      await refreshMissing();
+      if (pendingImages.get(photo.id) === request) report(error);
+    }).finally(() => {
+      if (pendingImages.get(photo.id) === request) pendingImages.delete(photo.id);
+    }).catch(report);
   }
 }
 
@@ -451,7 +463,7 @@ function drawLibraryResults() {
   workspace.querySelector('#photo-count')!.textContent = `${shown.length.toLocaleString()} ${shown.length === 1 ? 'photo' : 'photos'}`;
   results.innerHTML = shown.length ? `<div class="photo-grid" style="--thumb-size:${library.zoom}px">${shown.map((photo, index) => `
         <article class="photo-tile">
-          <button type="button" class="photo-preview" data-action="photo:${index}" aria-label="Preview ${escape(photo.name)}">
+          <button type="button" class="photo-preview" data-action="photo:${index}" aria-label="Preview ${escape(photo.name)}"${missing.has(photo.id) ? ' aria-description="Original unavailable"' : ''}>
             ${thumb(photo)}
           </button>
           <div class="photo-meta">
@@ -655,6 +667,7 @@ function drawEditor() {
       </aside>
       <section class="editor-center" aria-label="Carousel">
         <div class="canvas-host ${showCuts ? 'show-cuts' : ''} ${fitEntire ? 'fit-entire' : ''}" id="canvas-host" tabindex="0" aria-label="Continuous canvas"></div>
+        <div class="editor-recovery" aria-live="polite"></div>
         <div class="slide-navigation" role="group" aria-label="Slides">
           <button data-action="fit" aria-pressed="${fitEntire}">Fit entire carousel</button>
           <button data-action="cuts" aria-pressed="${showCuts}">Show cuts</button>
@@ -740,6 +753,19 @@ function changePlacementScope(input: HTMLInputElement | HTMLSelectElement) {
   drawPlacementResults();
 }
 
+function updateEditorRecovery() {
+  const recovery = workspace.querySelector('.editor-recovery');
+  const composition = project()?.composition;
+  if (!recovery || !composition) return;
+  const unavailable = new Set(mediaFrames(composition).map(({ photoId }) => photoId).filter((id) => id && missing.has(id)));
+  const count = unavailable.size;
+  const label = count ? `Relink ${count} missing ${count === 1 ? 'original' : 'originals'}` : '';
+  if (recovery.textContent === label) return;
+  const restoreFocus = recovery.contains(document.activeElement);
+  recovery.innerHTML = count ? button('relink', label, 'warning') : '';
+  if (restoreFocus) (recovery.querySelector('button') ?? workspace.querySelector<HTMLElement>('#canvas-host'))?.focus();
+}
+
 function editorWidth(host: HTMLElement) {
   const composition = project()!.composition;
   const visible = fitEntire ? project()!.composition.count : Math.min(2, project()!.composition.count);
@@ -760,6 +786,7 @@ function buildEditor() {
   const current = project();
   const host = workspace.querySelector<HTMLElement>('#canvas-host');
   if (!current || !host) return;
+  updateEditorRecovery();
   editor?.dispose();
   editor = studio(host, {
     composition: current.composition, missing, images, active: activeLayer, slide: activeSlide, size: editorWidth(host), crop, reframe,
@@ -1209,9 +1236,9 @@ async function relink() {
   library.photos = library.photos.map((photo) => replacements.get(photo.id) ?? photo);
   for (const photo of result.photos) removeMedia(photo.id);
   updateIndex();
+  persist();
   await refreshMissing();
   if (view === 'editor') loadEditorImages();
-  persist();
   announce(`Relinked ${result.photos.length} ${result.photos.length === 1 ? 'photo' : 'photos'}.${result.ambiguous ? ` ${result.ambiguous} could not be matched uniquely.` : ''}`);
 }
 
@@ -1558,7 +1585,10 @@ async function act(action: string) {
       }
       pendingFormat = undefined;
       break;
-    case 'preview': showPreview(); break;
+    case 'preview':
+      await refreshMissing();
+      if (view === 'editor' && project() === current && !modal.open) showPreview();
+      break;
     case 'preview-prev': swiping?.step(-1); break;
     case 'preview-next': swiping?.step(1); break;
     case 'prev-slide': editor?.go(activeSlide - 1); break;
