@@ -1066,9 +1066,10 @@ test('unavailable JPEG and H.264 Originals leave the composition visible and rel
     await page.getByRole('button', { name: `Use ${name}`, exact: true }).click();
   };
   await placeInFrame(1, 'Recovery.jpg');
-  await layers.click();
-  await page.getByRole('slider', { name: 'Zoom', exact: true }).fill('2.2');
-  await layers.click();
+  await page.getByRole('button', { name: 'Adjust media', exact: true }).click();
+  const adjustment = page.getByRole('group', { name: 'Adjust media' });
+  await adjustment.getByRole('slider', { name: 'Zoom', exact: true }).fill('2.2');
+  await adjustment.getByRole('button', { name: 'Done', exact: true }).click();
   await next.click();
   await expect(navigation).toContainText('Slide 2 of 4');
   await placeInFrame(2, 'Recovery.mp4');
