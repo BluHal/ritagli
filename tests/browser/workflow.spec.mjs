@@ -273,16 +273,16 @@ test('import, place, crop, reopen, swipe and export Portrait', async ({ page }) 
   const adjustment = page.getByRole('group', { name: 'Adjust media' });
   await expect(adjustment.getByRole('button', { name: 'Done', exact: true })).toBeFocused();
   await page.getByRole('slider', { name: 'Zoom' }).fill('1.75');
+  await expect(first).toBeVisible();
   const point = await first.boundingBox();
   await page.mouse.move(point.x + 140, point.y + 100);
   await page.mouse.down();
   await page.mouse.move(point.x + 215, point.y + 125, { steps: 12 });
   await page.mouse.up();
   await adjustment.getByRole('button', { name: 'Done', exact: true }).click();
-  await expect(page.locator('#save-state')).toHaveText('Saved locally');
-  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('synthetic-library')).projects[0].composition.layers[0].crop);
-  expect(saved.zoom).toBe(1.75);
-  expect(saved.x).toBeLessThan(0.5);
+  const crop = () => page.evaluate(() => JSON.parse(localStorage.getItem('synthetic-library')).projects[0].composition.layers[0].crop);
+  await expect.poll(async () => (await crop()).zoom).toBe(1.75);
+  expect((await crop()).x).toBeLessThan(0.5);
 
   await page.reload();
   await page.getByRole('button', { name: 'Resume Synthetic shoot', exact: true }).click();
@@ -346,8 +346,7 @@ test('frame movement, draft crop and reframe, and Add preserve the active select
   await adjustment.getByRole('slider', { name: 'Zoom' }).fill('2.1');
   await dragMedia();
   await adjustment.getByRole('button', { name: 'Crop', exact: true }).click();
-  const aspect = adjustment.getByLabel('Aspect ratio', { exact: true });
-  await aspect.click();
+  const aspect = adjustment.locator('#crop-aspect');
   const presets = adjustment.getByRole('group', { name: 'Crop presets' });
   await expect(presets.getByRole('button')).toHaveCount(8);
   await presets.getByRole('button', { name: '1:1', exact: true }).click();
@@ -372,7 +371,6 @@ test('frame movement, draft crop and reframe, and Add preserve the active select
   await adjustment.getByRole('slider', { name: 'Zoom' }).fill('1.9');
   await dragMedia();
   await adjustment.getByRole('button', { name: 'Crop', exact: true }).click();
-  await aspect.click();
   await adjustment.getByRole('button', { name: '4:5', exact: true }).click();
   const done = adjustment.getByRole('button', { name: 'Done', exact: true });
   const doneBounds = await done.boundingBox();
@@ -389,7 +387,13 @@ test('frame movement, draft crop and reframe, and Add preserve the active select
   await page.getByRole('button', { name: 'Redo', exact: true }).click();
   await expect.poll(frame).toEqual(applied);
 
-  const add = page.getByText('Add', { exact: true, selector: 'summary' });
+  const add = page.getByRole('button', { name: 'Add', exact: true });
+  await add.click();
+  await expect(host).toHaveAccessibleDescription('Frame 1 · Photo 01.png');
+  await expect(page.getByRole('button', { name: 'Media', exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(add).toBeFocused();
+  await expect(adjust).toBeVisible();
   await add.click();
   for (const name of [/^Preview$/, /^Export/]) {
     const control = await page.getByRole('button', { name }).boundingBox();
@@ -428,6 +432,7 @@ test('Preview swipes across a cut and returns to the same edit', async ({ page }
   await page.getByRole('button', { name: 'Layers', exact: true }).click();
   const selected = page.getByRole('group', { name: 'Select layer' }).getByRole('button', { name: /^Frame 1/ });
   await expect(selected).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Layer properties' }).click();
   const editor = page.getByLabel('Continuous canvas');
   const offset = await editor.evaluate(async (element) => {
     const width = element.querySelector('canvas').getBoundingClientRect().width;
@@ -509,6 +514,7 @@ test('fill all 20 Monthly slots, preserve a seam, relink, restore and export squ
     await page.getByRole('button', { name: `Place Photo ${String(index + 1).padStart(2, '0')}.png` }).click();
   }
   await selectLayer(frameIds[1]);
+  await page.getByRole('button', { name: 'Layer properties' }).click();
   await page.getByLabel('X', { exact: true }).fill('298');
   await page.getByLabel('X', { exact: true }).press('Tab');
   const layer = page.locator(`button[data-action="${frameIds[1]}"]`);
@@ -518,9 +524,9 @@ test('fill all 20 Monthly slots, preserve a seam, relink, restore and export squ
   await page.getByRole('button', { name: 'Fill', exact: true }).click();
   await page.getByLabel('Texture').selectOption('steel');
   await page.getByRole('slider', { name: 'Intensity' }).fill('0.4');
-  await expect(page.locator('#save-state')).toHaveText('Saved locally');
-
-  const composition = await page.evaluate(() => JSON.parse(localStorage.getItem('synthetic-library')).projects[0].composition);
+  const savedComposition = () => page.evaluate(() => JSON.parse(localStorage.getItem('synthetic-library')).projects[0].composition);
+  await expect.poll(async () => (await savedComposition()).background.intensity).toBe(0.4);
+  const composition = await savedComposition();
   expect(composition.layers.filter((layer) => layer.kind === 'frame').every((frame) => frame.photoId)).toBe(true);
 
   await page.getByRole('button', { name: 'Preview', exact: true }).click();
@@ -620,7 +626,7 @@ test('favorites and album membership stay independent of placements', async ({ p
   await page.mouse.move(target.x + target.width * 0.4, target.y + target.height * 0.4, { steps: 12 });
   await page.mouse.up();
   await page.getByRole('button', { name: 'Layers', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Replace photo' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Replace media' })).toBeVisible();
 
   await page.evaluate(() => { window.testDesktop.missing = ['photo-2']; });
   await page.evaluate(() => window.testDesktop.focus());
@@ -799,17 +805,76 @@ for (const viewport of [{ width: 760, height: 600 }, { width: 1340, height: 850 
   });
 }
 
+test('slide format previews in place and commits one undoable change', async ({ page }) => {
+  await page.setViewportSize({ width: 760, height: 600 });
+  await mockDesktop(page, false);
+  await createCarousel(page, /^Portrait/);
+  await page.getByRole('button', { name: 'Layers', exact: true }).click();
+  await page.getByRole('group', { name: 'Select layer' }).getByRole('button', { name: /^Frame 1 / }).click();
+
+  const opener = page.getByRole('button', { name: 'Project format' });
+  const controls = page.getByRole('form', { name: 'Slide format' });
+  const choose = (name) => controls.getByText(name, { exact: true }).click();
+  const width = controls.getByRole('spinbutton', { name: 'Width' });
+  const height = controls.getByRole('spinbutton', { name: 'Height' });
+  const apply = controls.getByRole('button', { name: 'Apply format' });
+  const canvas = page.getByLabel('Continuous canvas').locator('canvas').first();
+  const canvasRatio = () => canvas.evaluate(element => element.clientWidth / element.clientHeight);
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('synthetic-library')).projects[0]);
+  const original = await saved();
+
+  await opener.click();
+  await expect(controls.getByRole('radio', { name: '4:5', exact: true })).toBeFocused();
+  await expect(width).toBeHidden();
+  await expect(apply).toBeDisabled();
+  await choose('9:16');
+  await expect.poll(canvasRatio).toBeCloseTo(9 / 16, 2);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(opener).toHaveAccessibleDescription('4:5');
+  expect((await saved()).composition).toEqual(original.composition);
+  await page.getByRole('button', { name: 'Next slide' }).click();
+  await controls.getByRole('radio', { name: '9:16', exact: true }).press('Escape');
+  await expect(controls).toBeHidden();
+  await expect(opener).toBeFocused();
+  await expect(page.getByLabel('Continuous canvas')).toHaveAccessibleDescription('Frame 1');
+  await expect(page.getByLabel('Jump to slide')).toHaveValue('0');
+  await expect.poll(canvasRatio).toBeCloseTo(4 / 5, 2);
+
+  await opener.click();
+  await choose('Custom');
+  await expect(width).toBeVisible();
+  await height.fill('50');
+  await expect(apply).toBeDisabled();
+  await expect(controls.getByRole('alert')).toContainText('10% to 400%');
+  await height.fill('2');
+  await width.fill('3');
+  await expect.poll(canvasRatio).toBeCloseTo(3 / 2, 2);
+  await choose('1:1');
+  await expect(width).toBeHidden();
+  await choose('Custom');
+  await expect(width).toHaveValue('3');
+  await expect(height).toHaveValue('2');
+  await apply.click();
+
+  await expect(opener).toHaveAccessibleDescription('Custom');
+  await expect.poll(async () => (await saved()).composition.customRatio).toEqual({ width: 3, height: 2 });
+  expect((await saved()).composition.layers).toEqual(original.composition.layers);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(opener).toHaveAccessibleDescription('4:5');
+  await expect.poll(canvasRatio).toBeCloseTo(4 / 5, 2);
+});
+
 test('slide count changes update navigation and preserve canvas editing', async ({ page }) => {
   await page.setViewportSize({ width: 760, height: 600 });
   await mockDesktop(page);
   await createCarousel(page, /^Portrait/);
-  await page.getByLabel('Project options').click();
   await page.getByRole('button', { name: 'Add slide' }).click();
   await expect(page.getByRole('combobox', { name: 'Jump to slide' }).locator('option:checked')).toHaveText('Slide 5 of 5');
   await expect(page.getByRole('button', { name: 'Next slide' })).toBeDisabled();
-  await page.getByText('Add', { exact: true, selector: 'summary' }).click();
   await page.getByRole('button', { name: 'Text', exact: true }).click();
   await expect(page.getByRole('textbox', { name: 'Edit text on canvas' })).toBeFocused();
+  await expect(page.getByRole('combobox', { name: 'Typeface' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Media', exact: true })).toBeHidden();
   await page.getByLabel('Project options').click();
   await page.getByRole('button', { name: 'Remove last slide' }).click();
   await expect(page.getByRole('combobox', { name: 'Jump to slide' }).locator('option:checked')).toHaveText('Slide 4 of 4');
@@ -921,7 +986,6 @@ test('place different subsets from the same album and reopen a beta carousel', a
   await page.getByRole('button', { name: 'Projects', exact: true }).click();
   await createCarousel(page, 'Blank 4:5', 'Second carousel');
   await expect(browser).toBeHidden();
-  await page.getByText('Add', { exact: true, selector: 'summary' }).click();
   await page.getByRole('button', { name: 'Grid', exact: true }).click();
   await page.getByRole('button', { name: 'Two columns', exact: true }).click();
   await canvas.click({ position: { x: 155, y: 180 } });
@@ -956,7 +1020,6 @@ test('import and both cancellations return to the same empty Grid cell', async (
   });
   await page.reload();
   await page.getByRole('button', { name: 'Resume Grid import' }).click();
-  await page.getByText('Add', { exact: true, selector: 'summary' }).click();
   await page.getByRole('button', { name: 'Grid', exact: true }).click();
   await page.getByRole('button', { name: 'Two columns', exact: true }).click();
   const canvas = page.getByLabel('Continuous canvas');
@@ -1077,7 +1140,6 @@ test('layer drag changes stacking order and Delete protects text inputs', async 
   await layers.first().click();
   await page.keyboard.press('Delete');
   await expect(layers).toHaveCount(3);
-  await page.getByText('Add', { exact: true, selector: 'summary' }).click();
   await page.getByRole('button', { name: 'Text', exact: true }).click();
   const caption = page.getByRole('textbox', { name: 'Edit text on canvas' });
   await caption.fill('AB');
@@ -1116,14 +1178,16 @@ test('Home previews finished examples and starts an empty editable Paper Album',
   await page.getByRole('button', { name: 'Create', exact: true }).click();
   await expect(page.getByRole('textbox', { name: 'Project name' })).toBeVisible();
   await expect(navigation).toBeHidden();
-  await expect(page.locator('#save-state')).toHaveText('Saved locally');
-  const { projects, photos } = await page.evaluate(() => JSON.parse(localStorage.getItem('synthetic-library')));
+  const savedLibrary = () => page.evaluate(() => JSON.parse(localStorage.getItem('synthetic-library')));
+  await expect.poll(async () => (await savedLibrary())?.projects[0]?.composition.template).toBe('paper');
+  const { projects, photos } = await savedLibrary();
   expect(photos).toEqual([]);
   const frames = projects[0].composition.layers.filter(layer => layer.kind === 'frame');
   expect(frames).toHaveLength(9);
   expect(frames.every(frame => !frame.photoId)).toBe(true);
   await page.getByRole('button', { name: 'Layers', exact: true }).click();
   await page.getByRole('button', { name: /Lunar field notes/ }).click();
+  await page.getByRole('button', { name: 'Layer properties' }).click();
   await page.getByRole('textbox', { name: 'Caption text' }).fill('My field notes');
   await page.getByLabel('Project options').click();
   await page.getByRole('button', { name: 'Save as template' }).click();
@@ -1154,7 +1218,7 @@ test('Home resumes a saved carousel with its placed artwork at minimum window si
   await createCarousel(page, /^Portrait/, 'Field study');
   await page.locator('#canvas-host canvas').first().click({ position: { x: 140, y: 125 } });
   await page.getByRole('button', { name: 'Use Photo 01.png' }).click();
-  await expect(page.locator('#save-state')).toHaveText('Saved locally');
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('synthetic-library')).projects[0].composition.layers[0].photoId)).toBe('photo-1');
 
   await page.reload();
   const resume = page.getByRole('region', { name: 'Recent projects' }).getByRole('button', { name: 'Resume Field study' });
@@ -1177,7 +1241,6 @@ test('new editor opens on a continuous canvas with the insertion dock', async ({
   await mockDesktop(page);
   await createCarousel(page, /^Portrait/);
   await expect(page.locator('#editor-tray')).toBeHidden();
-  await page.getByText('Add', { exact: true, selector: 'summary' }).click();
   for (const name of ['Media', 'Text', 'Sticker', 'Frame', 'Grid']) {
     await expect(page.getByRole('button', { name, exact: true })).toBeVisible();
   }
@@ -1197,7 +1260,8 @@ test('dragging a frame is one undoable edit and redo survives reopening', async 
   await page.mouse.down();
   await page.mouse.move(canvas.x + canvas.width * 0.45, canvas.y + canvas.height * 0.4, { steps: 12 });
   await page.mouse.up();
-  await page.getByRole('button', { name: 'Layers', exact: true }).click();
+  const properties = page.getByRole('button', { name: 'Layer properties' });
+  await properties.click();
   const x = page.getByLabel('X', { exact: true });
   const moved = await x.inputValue();
   expect(Number(moved)).toBeGreaterThan(25);
@@ -1207,7 +1271,7 @@ test('dragging a frame is one undoable edit and redo survives reopening', async 
   await expect(x).toHaveValue(moved);
   await page.reload();
   await page.getByRole('button', { name: 'Resume Untitled carousel', exact: true }).click();
-  await page.getByRole('button', { name: 'Layers', exact: true }).click();
+  await properties.click();
   await expect(x).toHaveValue(moved);
 });
 
@@ -1260,6 +1324,9 @@ test('a successful offline export opens the exact destination on request', async
   await expect(reveal).toBeFocused();
   await reveal.press('Enter');
   await expect.poll(() => page.evaluate(() => window.testDesktop.revealedFolder)).toBe(folder);
+  await page.getByRole('button', { name: 'Dismiss notification' }).press('Enter');
+  await expect(page.getByRole('status')).toBeEmpty();
+  await expect(reveal).toBeHidden();
 });
 
 test('a mixed carousel exports an MP4 and JPEG in slide order', async ({ page }) => {
@@ -1289,10 +1356,8 @@ test('a mixed carousel exports an MP4 and JPEG in slide order', async ({ page })
   await importAll(page);
   await expect(page.getByRole('button', { name: 'Preview Synthetic.mp4' })).toBeVisible();
   await createCarousel(page, 'Blank 4:5');
-  await page.getByText('Add', { exact: true, selector: 'summary' }).click();
   await page.getByRole('button', { name: 'Media', exact: true }).click();
   await page.getByRole('button', { name: 'Use Synthetic.mp4' }).click();
-  await page.getByLabel('Project options').click();
   await page.getByRole('button', { name: 'Add slide' }).click();
   await page.getByRole('button', { name: 'Export', exact: true }).click();
   await expect(page.getByRole('status')).toHaveText('Exported 2 slides to /chosen-folder');
@@ -1360,6 +1425,7 @@ test('unavailable JPEG and H.264 Originals leave the composition visible and rel
   const layers = page.getByRole('button', { name: 'Layers', exact: true });
   await layers.click();
   await page.getByRole('group', { name: 'Select layer' }).getByRole('button', { name: /^Frame 1 Slide 1$/ }).click();
+  await page.getByRole('button', { name: 'Layer properties' }).click();
   await page.getByRole('spinbutton', { name: 'X', exact: true }).fill('33');
   await page.getByRole('spinbutton', { name: 'X', exact: true }).press('Tab');
   await page.getByRole('slider', { name: 'Border width', exact: true }).fill('12');

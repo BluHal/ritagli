@@ -16,6 +16,7 @@ interface FilmOptions {
 
 interface StudioActions extends FilmOptions {
   overview: boolean;
+  readOnly: boolean;
   missing: Set<string>;
   active?: string;
   adjustment?: MediaAdjustment;
@@ -185,7 +186,7 @@ export function preview(host: HTMLElement, options: FilmOptions) {
 
 export function studio(host: HTMLElement, actions: StudioActions) {
   const { composition, images, missing, size: width } = actions;
-  const { track, scale, redraw, dispose } = mountFilm(host, actions, () => ({ missing, active: actions.active, adjustment: actions.adjustment }));
+  const { track, scale, redraw, dispose } = mountFilm(host, actions, actions.readOnly ? undefined : () => ({ missing, active: actions.active, adjustment: actions.adjustment }));
 
   function point(clientX: number, clientY: number) {
     const bounds = track.querySelector('canvas')?.getBoundingClientRect();
@@ -193,6 +194,7 @@ export function studio(host: HTMLElement, actions: StudioActions) {
   }
 
   function hit(clientX: number, clientY: number, cells = true): Layer | undefined {
+    if (actions.readOnly) return;
     const { x, y } = point(clientX, clientY);
     const layer = composition.layers.findLast(layer => {
       const local = rotatePoint(layer, x, y, -(layer.rotation ?? 0));
@@ -219,7 +221,7 @@ export function studio(host: HTMLElement, actions: StudioActions) {
   };
 
   host.onpointerdown = (down) => {
-    if (down.button !== 0 || !(down.target instanceof HTMLCanvasElement)) return;
+    if (actions.readOnly || down.button !== 0 || !(down.target instanceof HTMLCanvasElement)) return;
     down.preventDefault();
     const start = point(down.clientX, down.clientY);
     const selected = findLayer(composition, actions.active);

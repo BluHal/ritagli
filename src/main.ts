@@ -8,7 +8,7 @@ import {
   applyTemplate, assignPhoto, defaultCrop, editGeometry, emptyLibrary, findLayer, gridFrames, mediaFrames, importTransfer, layerIntersectsSlide, layerWidth, makeTransfer, newProject,
   palette, projectRatios, restoreComposition, saveTemplate, setSlideCount, slideHeight, compositionSlideWidth, validCustomRatio, stickerStyles, templates, textureNames,
 } from './project';
-import type { Composition, Fill, Photo, Project, Ratio, Template } from './project';
+import type { Composition, Fill, Photo, Project, Template } from './project';
 import { files, photoImage } from './desktop';
 import { drawFrameImage, drawFill, jpegSlide, renderSlide } from './render';
 import type { MediaAdjustment } from './render';
@@ -35,6 +35,17 @@ const icons = {
   layers: '<path d="m12 4 9 5-9 5-9-5 9-5ZM3 13l9 5 9-5M3 17l9 5 9-5"/>',
   grip: '<path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01" stroke-width="2.5"/>',
   slide: '<rect x="3" y="4" width="12" height="16" rx="2"/><path d="M16 12h6m-3-3v6"/>',
+  undo: '<path d="M9 5 4 10l5 5M4 10h10a5 5 0 0 1 0 10h-3"/>',
+  redo: '<path d="m15 5 5 5-5 5m5-5H10a5 5 0 0 0 0 10h3"/>',
+  sticker: '<path d="M14 21H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v8l-7 7Zm0 0v-4a3 3 0 0 1 3-3h4"/>',
+  grid: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M12 3v18m0-9h9"/>',
+  duplicate: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 4H6a2 2 0 0 0-2 2v10"/>',
+  trash: '<path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/>',
+  settings: '<path d="M4 7h16M4 17h16M8 4v6m8 4v6"/>',
+  fit: '<path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/><rect x="8" y="8" width="8" height="8" rx="1"/>',
+  format: '<rect x="6" y="3" width="12" height="18" rx="2"/>',
+  cuts: '<path d="M4 5h16v14H4zM12 5v3m0 3v2m0 3v3"/>',
+  more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
   play: '<path d="m9 5 11 7-11 7z"/>',
   export: '<path d="M12 3v12m-4-4 4 4 4-4M5 15v5h14v-5"/>',
 } as const;
@@ -44,11 +55,12 @@ function icon(name: keyof typeof icons) {
 }
 
 function editorButton(action: string, label: string, glyph: keyof typeof icons, options: {
-  compact?: boolean; primary?: boolean; controls?: string; expanded?: boolean;
+  compact?: boolean; collapseLabel?: boolean; primary?: boolean; controls?: string; expanded?: boolean; pressed?: boolean;
 } = {}) {
-  return `<button type="button" class="editor-button${options.primary ? ' primary' : ''}" data-action="${action}"
+  return `<button type="button" class="editor-button${options.primary ? ' primary' : ''}${options.collapseLabel ? ' collapse-label' : ''}" data-action="${action}"
     ${options.controls ? `aria-controls="${options.controls}" aria-expanded="${options.expanded ?? false}"` : ''}
-    ${options.compact ? `aria-label="${label}" title="${label}"` : ''}>${icon(glyph)}${options.compact ? '' : `<span>${label}</span>`}</button>`;
+    ${options.pressed === undefined ? '' : `aria-pressed="${options.pressed}"`}
+    ${options.compact ? `aria-label="${label}"` : ''} ${options.compact || options.collapseLabel ? `title="${label}"` : ''}>${icon(glyph)}${options.compact ? '' : `<span>${label}</span>`}</button>`;
 }
 
 let library = emptyLibrary();
@@ -62,8 +74,17 @@ let placementBrowser: PlacementBrowser;
 type PlacementPicker = { layerId?: string; importedIds: string[] };
 let placementPicker: PlacementPicker | undefined;
 let activeLayer: string | undefined;
+let dockLayer: string | undefined;
+let dockView: 'selection' | 'insert' | 'properties' = 'selection';
 let activeSlide = 0;
 let mediaAdjustment: MediaAdjustment | undefined;
+type ProjectFormat = Pick<Composition, 'ratio' | 'customRatio' | 'pageHeight'>;
+let formatDraft: {
+  slide: number;
+  offset: number | undefined;
+  cuts: boolean;
+  format?: ProjectFormat;
+} | undefined;
 const cropRatios = ['1:1', '2:3', '3:4', '4:3', '4:5', '9:16', '16:9'];
 let fitEntire = false;
 let showCuts = false;
@@ -145,12 +166,12 @@ root.innerHTML = `
     </nav>
     <div id="header-actions"></div>
   </header>
-  <main id="workspace" aria-busy="true"><p class="startup">Opening the library…</p></main>
-  <footer class="status-bar">
+  <main id="workspace" tabindex="-1" aria-busy="true"><p class="startup">Opening the library…</p></main>
+  <div class="app-notice">
     <span id="status" role="status"></span>
     <button type="button" id="export-reveal" data-action="reveal-export" hidden>Reveal folder</button>
-    <span id="save-state"></span>
-  </footer>
+    <button type="button" class="notice-dismiss" data-action="dismiss-notice" aria-label="Dismiss notification" hidden>${icon('close')}</button>
+  </div>
   <dialog id="modal"></dialog>
 `;
 
@@ -160,14 +181,10 @@ const modal = root.querySelector<HTMLDialogElement>('#modal')!;
 function announce(message: string, { warning = false, folder }: { warning?: boolean; folder?: string } = {}) {
   exportDestination = folder;
   root.querySelector<HTMLButtonElement>('#export-reveal')!.hidden = !folder;
+  root.querySelector<HTMLButtonElement>('.notice-dismiss')!.hidden = !message;
   const status = root.querySelector<HTMLElement>('#status')!;
   status.textContent = message;
-  status.title = message;
   status.classList.toggle('warning', warning);
-}
-
-function saveLabel(message: string) {
-  root.querySelector('#save-state')!.textContent = message;
 }
 
 function errorText(error: unknown) {
@@ -186,14 +203,14 @@ function updateHistoryButtons() {
   const history = histories.get(library.active ?? '');
   for (const [action, count] of [['undo', history?.past.length], ['redo', history?.future.length]] as const) {
     const control = workspace.querySelector<HTMLButtonElement>(`[data-action="${action}"]`);
-    if (control) control.disabled = Boolean(mediaAdjustment) || !count;
+    if (control) control.disabled = Boolean(mediaAdjustment || formatDraft) || !count;
   }
 }
 
 function travelHistory(action: 'undo' | 'redo') {
   const current = project();
   const history = current && histories.get(current.id);
-  if (!current || !history || mediaAdjustment) return;
+  if (!current || !history || mediaAdjustment || formatDraft) return;
   const [source, destination] = action === 'undo' ? [history.past, history.future] : [history.future, history.past];
   const next = source.pop();
   if (!next) return;
@@ -228,18 +245,15 @@ function persist(touch = false) {
   }
   dirty = true;
   if (saving) return;
-  saveLabel('Saving…');
   saving = (async () => {
     try {
       while (dirty) {
         dirty = false;
         await files.save(structuredClone(library));
       }
-      saveLabel('Saved locally');
     } catch (error) {
       dirty = true;
-      saveLabel('Unsaved changes');
-      announce(`Could not save. ${errorText(error)}`);
+      announce(`Could not save. ${errorText(error)}`, { warning: true });
     } finally {
       saving = undefined;
     }
@@ -281,7 +295,7 @@ function refreshMissing() {
 }
 
 function report(error: unknown) {
-  announce(errorText(error));
+  announce(errorText(error), { warning: true });
 }
 
 function loadEditorImages() {
@@ -327,11 +341,15 @@ function drawHeader() {
     exportButton.disabled = exporting;
     exportButton.querySelector('span')!.textContent = exporting ? 'Exporting…' : 'Export';
   }
+  const format = workspace.querySelector('.project-format span');
+  const ratio = project()?.composition.ratio;
+  if (format && ratio) format.textContent = ratio === 'custom' ? 'Custom' : ratio;
 }
 
 function show(viewName: View) {
   if ((viewName === 'editor' || viewName === 'change-template') && !project()) return;
   if (modal.open) modal.close();
+  formatDraft = undefined;
   rememberInspectorScroll();
   editor?.dispose();
   resizeObserver?.disconnect();
@@ -341,6 +359,7 @@ function show(viewName: View) {
   disposeProjectArtwork = undefined;
   view = viewName;
   if (view !== 'editor') {
+    dockView = 'selection';
     mediaAdjustment = undefined;
     for (const id of images.keys()) removeMedia(id);
   }
@@ -686,7 +705,7 @@ function setActiveSlide(slide: number) {
   activeSlide = slide;
   const current = project();
   if (!current) return;
-  if (current.editorSlide !== slide) { current.editorSlide = slide; persist(); }
+  if (!formatDraft && current.editorSlide !== slide) { current.editorSlide = slide; persist(); }
   const jump = workspace.querySelector<HTMLSelectElement>('#slide-jump');
   if (jump) {
     jump.value = String(slide);
@@ -729,7 +748,7 @@ function editCanvasText() {
   input.addEventListener('blur', () => {
     input.remove();
     persist(true);
-    updateInspector();
+    updateCaptionLabel(layer.text);
   }, { once: true });
   input.addEventListener('keydown', event => {
     if (event.key === 'Escape') {
@@ -750,27 +769,41 @@ function drawEditor() {
     <header class="editor-heading">
       <div class="editor-project">
         ${editorButton('view:projects', 'Projects', 'back')}
-        <label><span class="sr-only">Project name</span><input id="project-name" value="${escape(current.name)}"></label>
-        <details class="project-menu">
-          <summary aria-label="Project options" title="Project options">${icon('down')}</summary>
-          <div class="project-menu-items">
-            ${button('view:library', 'Library')}
-            ${button('view:change-template', 'Change template')}
-            ${button('restore', 'Restore layout', '', !current.previous)}
-            ${button('format', 'Project format')}
-            ${button('save-template', 'Save as template')}
-            ${button('add-slide', 'Add slide')}
-            ${button('remove-slide', 'Remove last slide', '', current.composition.count <= 1)}
+        <div class="project-identity">
+          <label class="project-name-field" data-name="${escape(current.name)}">
+            <span class="sr-only">Project name</span><input id="project-name" value="${escape(current.name)}">
+          </label>
+          <div class="project-controls" role="group" aria-label="Project settings">
+            <button type="button" class="editor-button project-format" data-action="format" aria-label="Project format" aria-describedby="project-format-value" aria-controls="format-panel" aria-expanded="false" title="Change slide format">
+              ${icon('format')}<span id="project-format-value">${current.composition.ratio === 'custom' ? 'Custom' : current.composition.ratio}</span>
+            </button>
+            <details class="project-menu">
+              <summary aria-label="Project options" title="Project options">${icon('more')}</summary>
+              <div class="project-menu-items">
+                ${button('view:library', 'Library')}
+                ${button('view:change-template', 'Change template')}
+                ${button('restore', 'Restore layout', '', !current.previous)}
+                ${button('save-template', 'Save as template')}
+                ${button('remove-slide', 'Remove last slide', '', current.composition.count <= 1)}
+              </div>
+            </details>
           </div>
-        </details>
+        </div>
       </div>
       <div class="editor-actions">
-        ${editorButton('undo', 'Undo', 'back', { compact: true })}
-        ${editorButton('redo', 'Redo', 'forward', { compact: true })}
-        ${editorButton('panel:photos', 'Photos', 'photos', { controls: 'editor-tray' })}
-        ${editorButton('panel:fill', 'Fill', 'fill', { controls: 'inspector' })}
-        ${editorButton('preview', 'Preview', 'play')}
-        ${editorButton('export', 'Export', 'export', { primary: true })}
+        <div class="editor-command-group" role="group" aria-label="Edit history">
+          ${editorButton('undo', 'Undo', 'undo', { compact: true })}
+          ${editorButton('redo', 'Redo', 'redo', { compact: true })}
+        </div>
+        <div class="editor-command-group" role="group" aria-label="Workspace panels">
+          ${editorButton('panel:photos', 'Photos', 'photos', { controls: 'editor-tray', collapseLabel: true })}
+          ${editorButton('panel:layers', 'Layers', 'layers', { controls: 'inspector', collapseLabel: true })}
+          ${editorButton('panel:fill', 'Fill', 'fill', { controls: 'inspector', collapseLabel: true })}
+        </div>
+        <div class="editor-command-group">
+          ${editorButton('preview', 'Preview', 'play')}
+          ${editorButton('export', 'Export', 'export', { primary: true })}
+        </div>
       </div>
     </header>
     <div class="editor-body">
@@ -784,34 +817,28 @@ function drawEditor() {
         <div class="canvas-host ${showCuts ? 'show-cuts' : ''} ${fitEntire ? 'fit-entire' : ''}" id="canvas-host" tabindex="0" aria-label="Continuous canvas"></div>
         <div class="editor-recovery" aria-live="polite"></div>
         <div class="slide-navigation" role="group" aria-label="Slides">
-          <button data-action="fit" aria-pressed="${fitEntire}">Fit entire carousel</button>
-          <button data-action="cuts" aria-pressed="${showCuts}">Show cuts</button>
-          ${editorButton('prev-slide', 'Previous slide', 'back', { compact: true })}
-          <label class="slide-picker">
+          <div class="editor-command-group">
+            ${editorButton('prev-slide', 'Previous slide', 'back', { compact: true })}
+            <label class="slide-picker">
             <span class="sr-only">Jump to slide</span>
             <select id="slide-jump">${Array.from({ length: current.composition.count }, (_, index) =>
               option(String(index), `Slide ${index + 1} of ${current.composition.count}`, String(activeSlide))).join('')}</select>
             ${icon('down')}
-          </label>
-          ${editorButton('next-slide', 'Next slide', 'forward', { compact: true })}
+            </label>
+            ${editorButton('next-slide', 'Next slide', 'forward', { compact: true })}
+            ${editorButton('add-slide', 'Add slide', 'slide', { compact: true })}
+          </div>
+          <div class="editor-command-group">
+            ${editorButton('cuts', 'Show cuts', 'cuts', { pressed: showCuts, collapseLabel: true })}
+            ${editorButton('fit', 'Fit entire carousel', 'fit', { pressed: fitEntire, collapseLabel: true })}
+          </div>
         </div>
       </section>
       <aside class="inspector" id="inspector" aria-label="Inspector" hidden></aside>
     </div>
     <div class="editor-dock">
-      <details class="add-menu">
-        <summary class="editor-button">${icon('add')}<span>Add</span></summary>
-        <div class="project-menu-items">
-          ${editorButton('media', 'Media', 'photos')}
-          ${editorButton('add-text', 'Text', 'caption')}
-          ${editorButton('sticker', 'Sticker', 'fill')}
-          ${editorButton('add-frame', 'Frame', 'frame')}
-          ${editorButton('grid', 'Grid', 'layers')}
-        </div>
-      </details>
-      <div class="editor-tools" role="group" aria-label="Editing tools">
-      </div>
-      ${editorButton('panel:layers', 'Layers', 'layers', { controls: 'inspector' })}
+      <div class="editor-tools" role="group" aria-label="Editing tools"></div>
+      <form id="format-panel" data-form="format" aria-label="Slide format" novalidate hidden></form>
     </div>
   `;
   syncEditorPanels();
@@ -907,10 +934,9 @@ function updateEditorRecovery() {
   if (restoreFocus) (recovery.querySelector('button') ?? workspace.querySelector<HTMLElement>('#canvas-host'))?.focus();
 }
 
-function editorWidth(host: HTMLElement) {
-  const composition = project()!.composition;
-  const visible = fitEntire ? project()!.composition.count : Math.min(2, project()!.composition.count);
-  return Math.max(1, Math.floor(Math.min(640, (host.clientWidth - 32) / visible, (host.clientHeight - 48) * compositionSlideWidth(composition) / slideHeight(composition))));
+function editorWidth(host: HTMLElement, composition = editorComposition()) {
+  const visible = fitEntire ? composition.count : Math.min(2, composition.count);
+  return Math.max(1, Math.floor(Math.min(640, (host.clientWidth - 48) / visible, (host.clientHeight - 32) * compositionSlideWidth(composition) / slideHeight(composition))));
 }
 
 function selectEditorLayer(id?: string) {
@@ -923,19 +949,31 @@ function selectEditorLayer(id?: string) {
   persist();
 }
 
+function editorComposition() {
+  const composition = project()!.composition;
+  return formatDraft?.format ? { ...composition, ...formatDraft.format } : composition;
+}
+
 function buildEditor() {
   const current = project();
   const host = workspace.querySelector<HTMLElement>('#canvas-host');
   if (!current || !host) return;
   updateEditorRecovery();
   editor?.dispose();
+  const composition = editorComposition();
+  const readOnly = Boolean(formatDraft);
+  host.classList.toggle('format-preview', readOnly);
+  host.classList.toggle('show-cuts', formatDraft?.cuts ?? showCuts);
   editor = studio(host, {
-    composition: current.composition, missing, images, active: activeLayer, slide: activeSlide, size: editorWidth(host),
+    composition: readOnly ? structuredClone(composition) : composition,
+    missing, images, active: activeLayer, slide: activeSlide, size: editorWidth(host, composition),
     overview: fitEntire,
-    adjustment: mediaAdjustment,
+    readOnly,
+    adjustment: readOnly ? undefined : mediaAdjustment,
     cropBoundsChanged: updateEditingTools,
     select: (layer) => {
       host.focus({ preventScroll: true });
+      if (dockView === 'insert') dockView = 'selection';
       selectEditorLayer(layer?.id);
       updateInspector();
       editor?.select(activeLayer);
@@ -1007,63 +1045,161 @@ function editingTarget(layer: NonNullable<ReturnType<typeof selectedLayer>>) {
 
 function updateEditingTools() {
   const tools = workspace.querySelector<HTMLElement>('.editor-tools');
-  if (!tools) return;
+  if (!tools || formatDraft) return;
   const selected = selectedLayer();
+  if (selected?.id !== dockLayer) {
+    dockLayer = selected?.id;
+    dockView = 'selection';
+  }
   const adjustment = mediaAdjustment;
   const focused = document.activeElement instanceof HTMLElement && tools.contains(document.activeElement)
     ? document.activeElement
     : undefined;
   const host = workspace.querySelector('#canvas-host');
-  tools.classList.toggle('adjusting', Boolean(adjustment));
-  tools.setAttribute('aria-label', adjustment ? 'Adjust media' : 'Editing tools');
+  const inserting = !selected || dockView === 'insert';
+  tools.setAttribute('aria-label', adjustment ? 'Adjust media' : inserting ? 'Insert elements' : 'Editing tools');
   host?.classList.toggle('adjusting', Boolean(adjustment));
-  if (!selected) {
-    tools.replaceChildren();
-    host?.removeAttribute('aria-describedby');
-    return;
-  }
-  const target = editingTarget(selected);
-  const photo = selected.kind === 'frame' && selected.photoId ? photoIndex.get(selected.photoId) : undefined;
+
+  const target = selected ? editingTarget(selected) : '';
+  const photo = selected?.kind === 'frame' && selected.photoId ? photoIndex.get(selected.photoId) : undefined;
   const targetLabel = photo ? `${target} · ${photo.name}` : target;
-  const targetText = `<span class="editing-target" id="editing-target" title="${escape(targetLabel)}">${escape(targetLabel)}</span>`;
-  host?.setAttribute('aria-describedby', 'editing-target');
-  tools.innerHTML = targetText + (adjustment ? `
-    <div class="adjustment-modes" role="group" aria-label="Media adjustment mode">
-      <button type="button" data-action="adjust-mode:reframe" aria-pressed="${adjustment.mode === 'reframe'}">Reframe</button>
-      <button type="button" data-action="adjust-mode:crop" aria-pressed="${adjustment.mode === 'crop'}">Crop</button>
+  if (selected) host?.setAttribute('aria-describedby', 'editing-target');
+  else host?.removeAttribute('aria-describedby');
+
+  const targetText = selected ? `<span id="editing-target" class="sr-only">${escape(targetLabel)}</span>` : '';
+  const heading = (label: string, detail?: string) => `<div class="dock-context">
+    <span>${escape(label)}</span>
+    ${detail ? `<small title="${escape(detail)}">${escape(detail)}</small>` : ''}
+  </div>`;
+  if (adjustment && selected?.kind === 'frame') {
+    tools.innerHTML = `${targetText}<div class="dock-row adjustment-row">
+      ${heading('Adjust media', photo?.name ?? target)}
+      <div class="dock-commands">
+        <div class="adjustment-modes" role="group" aria-label="Media adjustment mode">
+          <button type="button" data-action="adjust-mode:reframe" aria-pressed="${adjustment.mode === 'reframe'}">Reframe</button>
+          <button type="button" data-action="adjust-mode:crop" aria-pressed="${adjustment.mode === 'crop'}">Crop</button>
+        </div>
+        ${adjustment.mode === 'reframe' ? `<label class="dock-field adjustment-field">Zoom <input id="crop-zoom" type="range" min="1" max="4" step="0.01" value="${adjustment.crop.zoom}"></label>` : ''}
+      </div>
+      <div class="dock-actions">
+        ${button('reset-adjustment', 'Reset')}${button('cancel-adjustment', 'Cancel')}${button('apply-adjustment', 'Done', 'primary')}
+      </div>
     </div>
-    ${adjustment.mode === 'crop' ? cropPresetMenu(adjustment) : `<label class="adjustment-field">Zoom <input id="crop-zoom" type="range" min="1" max="4" step="0.01" value="${adjustment.crop.zoom}"></label>`}
-    <div class="adjustment-actions">
-      ${button('reset-adjustment', 'Reset')}${button('cancel-adjustment', 'Cancel')}${button('apply-adjustment', 'Done', 'primary')}
+    ${adjustment.mode === 'crop' ? cropPresetControls(adjustment) : ''}`;
+  } else if (inserting) {
+    tools.innerHTML = `${targetText}<div class="dock-row">
+      ${heading('Insert')}
+      <div class="dock-commands insertion-commands">
+        ${editorButton('media', 'Media', 'photos')}
+        ${editorButton('add-text', 'Text', 'caption')}
+        ${editorButton('sticker', 'Sticker', 'sticker')}
+        ${editorButton('add-frame', 'Frame', 'frame')}
+        ${editorButton('grid', 'Grid', 'grid')}
+      </div>
+      ${selected ? `<div class="dock-actions">${editorButton('dock:selection', 'Back to selection', 'back', { compact: true })}</div>` : ''}
+    </div>`;
+  } else if (selected) {
+    const properties = dockView === 'properties';
+    const text = selected.kind === 'text' ? selected.text.split('\n')[0] || 'Caption' : undefined;
+    tools.innerHTML = `${targetText}<div class="dock-row">
+      ${heading(photo ? 'Media' : target, photo?.name ?? text)}
+      <div class="dock-commands">${selectionCommands(selected)}</div>
+      <div class="dock-actions">
+        ${editorButton('dock:properties', 'Layer properties', 'settings', { collapseLabel: true, pressed: properties })}
+        ${editorButton('duplicate-layer', 'Duplicate layer', 'duplicate', { compact: true })}
+        ${editorButton('remove-layer', 'Delete layer', 'trash', { compact: true })}
+        ${editorButton('deselect', 'Deselect', 'close', { compact: true })}
+        ${editorButton('dock:insert', 'Add', 'add')}
+      </div>
     </div>
-  ` : [
-    ...(selected.kind === 'frame' ? [button('pick-active', selected.photoId ? 'Replace media' : 'Choose media'),
-      ...(selected.photoId ? [button('adjust-media', 'Adjust media', '', missing.has(selected.photoId))] : [])] : []),
-    ...(selected.kind === 'text' ? [button('edit-text', 'Edit text'), button('text-style:handwritten', 'Handwritten'), button('text-style:sans', 'Label'), button('text-style:serif', 'Title')] : []),
-    ...(selected.kind === 'grid' ? [button('edit-grid', 'Grid layout')] : []),
-    ...(selected.kind === 'paper-tape' || (selected.kind === 'frame' && project()?.composition.layers.includes(selected))
-      ? [button('rotate-layer', selected.kind === 'paper-tape' ? 'Rotate sticker' : 'Rotate frame')] : []),
-    button('duplicate-layer', 'Duplicate layer'), button('remove-layer', 'Delete layer'), button('deselect', 'Done'),
-  ].join(''));
-  if (focused?.dataset.action) focusEditingAction(focused.dataset.action);
-  else if (focused?.id) tools.querySelector<HTMLElement>(`#${CSS.escape(focused.id)}`)?.focus({ preventScroll: true });
+    ${properties ? layerProperties(selected) : ''}`;
+  }
+  if (focused) {
+    const replacement = focused.dataset.action ? `[data-action="${CSS.escape(focused.dataset.action)}"]`
+      : focused.id ? `#${CSS.escape(focused.id)}`
+        : focused.dataset.geometry ? `[data-geometry="${CSS.escape(focused.dataset.geometry)}"]` : '';
+    const control = (replacement && tools.querySelector<HTMLElement>(replacement))
+      || tools.querySelector<HTMLElement>('.dock-commands button:not(:disabled), .dock-commands select');
+    (control || workspace.querySelector<HTMLElement>('#canvas-host'))?.focus({ preventScroll: true });
+  }
 }
 
-function cropPresetMenu(adjustment: MediaAdjustment) {
+function updateCaptionLabel(text: string) {
+  const title = text.split('\n')[0] || 'Caption';
+  const item = workspace.querySelector<HTMLButtonElement>('.layer-item[aria-pressed=true]');
+  if (item) {
+    item.title = title;
+    item.querySelector('.layer-name')!.textContent = title;
+  }
+  const context = workspace.querySelector<HTMLElement>('.dock-context small');
+  if (context) {
+    context.title = title;
+    context.textContent = title;
+  }
+}
+
+function selectionCommands(layer: NonNullable<ReturnType<typeof selectedLayer>>) {
+  if (layer.kind === 'frame') {
+    return `${layer.photoId ? button('adjust-media', 'Adjust media', 'dock-main-action', missing.has(layer.photoId)) : ''}
+      ${editorButton('pick-active', layer.photoId ? 'Replace media' : 'Choose media', 'photos')}`;
+  }
+  if (layer.kind === 'text') {
+    const face = layer.font ?? (layer.serif ? 'serif' : 'sans');
+    return `${editorButton('edit-text', 'Edit text', 'caption')}
+      <label class="dock-field"><span class="sr-only">Typeface</span><select id="text-face">
+        ${option('serif', 'Serif', face)}${option('sans', 'Sans serif', face)}${option('handwritten', 'Handwritten', face)}
+      </select></label>
+      <label class="dock-field"><span class="sr-only">Alignment</span><select id="text-align">
+        ${option('left', 'Left', layer.align ?? 'left')}${option('center', 'Center', layer.align)}${option('right', 'Right', layer.align)}
+      </select></label>
+      <label class="dock-field"><span class="sr-only">Text color</span><input id="text-color" type="color" value="${escape(layer.color)}"></label>`;
+  }
+  if (layer.kind === 'grid') {
+    return `<label class="dock-field">Layout <select id="grid-layout">
+        ${gridPresets.map(([id, name]) => option(id, name, layer.layout)).join('')}
+      </select></label>
+      <label class="dock-field">Gap <input id="grid-gap" type="range" min="0" max="40" value="${layer.gap}"></label>`;
+  }
+  return button('rotate-layer', 'Rotate sticker');
+}
+
+function layerProperties(layer: NonNullable<ReturnType<typeof selectedLayer>>) {
+  const standalone = project()!.composition.layers.includes(layer);
+  const geometry = standalone ? `<div class="dock-fields" role="group" aria-label="Geometry">${(['x', 'y', 'w', 'h'] as const).map((field, index) =>
+    `<label class="dock-field">${['X', 'Y', 'Width', 'Height'][index]}<input type="number" data-geometry="${field}" value="${Math.round(layer[field])}"></label>`).join('')}</div>` : '';
+  return `<div class="dock-detail" role="group" aria-label="Layer properties">
+    ${geometry}
+    ${layer.kind === 'frame' ? `<div class="dock-fields">
+      <label class="dock-field">Border <input id="border-color" type="color" value="${escape(layer.border ?? '#f9f4e8')}"></label>
+      <label class="dock-field"><span class="sr-only">Border width</span><input id="border-width" type="range" min="0" max="25" value="${layer.borderWidth ?? 0}"></label>
+      ${standalone ? button('rotate-layer', 'Rotate frame') : ''}
+      ${layer.photoId ? button('remove-photo', 'Clear photo') : ''}
+    </div>` : layer.kind === 'text' ? `<div class="dock-fields">
+      <textarea id="caption" aria-label="Caption text" rows="1">${escape(layer.text)}</textarea>
+      <label class="dock-field">Text size <input id="text-size" type="range" min="8" max="90" value="${layer.size}"></label>
+      <label class="dock-field">Opacity <input id="text-opacity" type="range" min="0" max="1" step="0.01" value="${layer.opacity ?? 1}"></label>
+      <div class="dock-fields" role="group" aria-label="Text styles">
+        ${button('text-style:handwritten', 'Handwritten')}${button('text-style:sans', 'Label')}${button('text-style:serif', 'Title')}
+      </div>
+    </div>` : ''}
+  </div>`;
+}
+
+function cropPresetControls(adjustment: MediaAdjustment) {
   const ratios = cropRatios.map(label => {
     const [width, height] = label.split(':').map(Number);
     return { label, ratio: width / height };
   });
   const active = ratios.find(({ ratio }) => ratio === adjustment.crop.ratio)?.label ??
     (adjustment.crop.bounds || adjustment.crop.ratio ? 'Custom' : 'Original');
-  return `<details class="crop-presets">
-    <summary class="editor-button" aria-label="Aspect ratio" aria-description="${active}" id="crop-preset-trigger"><span>Aspect ${active}</span>${icon('down')}</summary>
-    <div class="project-menu-items" role="group" aria-label="Crop presets">
+  return `<div class="dock-detail crop-options">
+    <span class="dock-field" id="crop-aspect">Aspect ${active}</span>
+    <div class="dock-fields" role="group" aria-label="Crop presets">
       <button type="button" data-action="crop-ratio:original" aria-pressed="${active === 'Original'}">Original</button>
       ${ratios.map(({ label, ratio }) => `<button type="button" data-action="crop-ratio:${ratio}"
         aria-pressed="${active === label}"><span class="crop-preset-shape" aria-hidden="true" style="--crop-ratio:${ratio}"></span>${label}</button>`).join('')}
     </div>
-  </details>`;
+  </div>`;
 }
 
 function focusEditingAction(action: string) {
@@ -1094,7 +1230,6 @@ function updateInspector(rememberScroll = true) {
   if (rememberScroll) rememberInspectorScroll();
   const layer = selectedLayer();
   if (layer?.kind !== 'frame' && fillScope === 'slot') fillScope = 'carousel';
-  const fields = ['x', 'y', 'w', 'h'] as const;
   panel.setAttribute('aria-label', inspectorMode === 'layers' ? 'Layers' : 'Fill');
   const scroll = inspectorScroll.get(inspectorMode);
   panel.dataset.mode = inspectorMode;
@@ -1116,25 +1251,7 @@ function updateInspector(rememberScroll = true) {
           <span class="layer-slide"><span class="sr-only">Slide </span><span>${slide}</span></span>
           <span class="layer-grip" aria-hidden="true">${icon('grip')}</span></button>`;
       }).reverse().join('') || '<p class="hint">Add a frame or caption to start layering.</p>'}</div>
-      ${layer ? `<div class="button-row">${button('remove-layer', 'Delete', 'warning')}</div>
-        <div class="geometry">${(current.composition.layers.includes(layer) ? fields : []).map((field, index) => `<label>${['X', 'Y', 'Width', 'Height'][index]}<input type="number" data-geometry="${field}" value="${Math.round(layer[field])}"></label>`).join('')}</div>` : ''}
     </section>
-    ${layer?.kind === 'frame' ? `<section><h2>Photo</h2>
-      ${layer.photoId && missing.has(layer.photoId) ? '<p class="warning">Missing original</p>' : ''}
-      <div class="button-row">${button('pick-active', layer.photoId ? 'Replace photo' : 'Add photo')}${button('remove-photo', 'Clear photo', '', !layer.photoId)}</div>
-      <label class="field-row">Border <input id="border-color" type="color" value="${escape(layer.border ?? '#f9f4e8')}"></label>
-      <label class="field-row">Border width <input id="border-width" type="range" min="0" max="25" value="${layer.borderWidth ?? 0}"></label>
-    </section>` : layer?.kind === 'grid' ? `<section><h2>Grid</h2>
-      <label>Layout <select id="grid-layout">${gridPresets.map(([id, name]) => option(id, name, layer.layout)).join('')}</select></label>
-      <label>Gap <input id="grid-gap" type="range" min="0" max="40" value="${layer.gap}"></label>
-    </section>` : layer?.kind === 'text' ? `<section><h2>Caption</h2>
-      <textarea id="caption" aria-label="Caption text" rows="3">${escape(layer.text)}</textarea>
-      <label class="field-row">Text color <input id="text-color" type="color" value="${escape(layer.color)}"></label>
-      <label class="field-row">Text size <input id="text-size" type="range" min="8" max="90" value="${layer.size}"></label>
-      <label class="field-row">Typeface <select id="text-face">${option('serif', 'Serif', layer.font ?? (layer.serif ? 'serif' : 'sans'))}${option('sans', 'Sans serif', layer.font ?? (layer.serif ? 'serif' : 'sans'))}${option('handwritten', 'Handwritten', layer.font)}</select></label>
-      <label class="field-row">Alignment <select id="text-align">${['left', 'center', 'right'].map(align => option(align, align, layer.align ?? 'left')).join('')}</select></label>
-      <label class="field-row">Opacity <input id="text-opacity" type="range" min="0" max="1" step="0.01" value="${layer.opacity ?? 1}"></label>
-    </section>` : ''}
     ` : `<section>
       <label><span class="sr-only">Fill target</span><select id="fill-scope">${option('carousel', 'Whole carousel', fillScope)}
         ${option('slide', `Slide ${activeSlide + 1}`, fillScope)}${layer?.kind === 'frame' ? option('slot', 'Selected frame', fillScope) : ''}
@@ -1308,33 +1425,118 @@ function openPicker(layerId?: string, importedIds: string[] = []) {
   void refreshMissing().catch(report);
 }
 
-let pendingFormat: Pick<Composition, 'ratio' | 'customRatio' | 'pageHeight'> | undefined;
-
-function chooseFormat(composition: Composition) {
-  openModal(`${modalHeading('Project format')}
-    <form data-form="format">
-      <label>Ratio <select name="ratio">${projectRatios.map(ratio => option(ratio, ratio === 'custom' ? 'Custom' : ratio, composition.ratio)).join('')}</select></label>
-      <div class="geometry">
-        <label>Custom width <input type="number" name="width" min="1" value="${composition.customRatio?.width ?? 4}"></label>
-        <label>Custom height <input type="number" name="height" min="1" value="${composition.customRatio?.height ?? 5}"></label>
-      </div>
-      <p role="alert" id="format-error"></p>
-      <button type="submit" class="primary">Preview format</button>
-    </form>`, 'Project format');
+function openFormat(composition: Composition) {
+  const host = workspace.querySelector<HTMLElement>('#canvas-host')!;
+  const panel = workspace.querySelector<HTMLFormElement>('#format-panel')!;
+  host.querySelector<HTMLTextAreaElement>('.canvas-caption')?.blur();
+  formatDraft = {
+    slide: activeSlide,
+    offset: fitEntire ? undefined : host.scrollLeft / Number(host.dataset.slideWidth),
+    cuts: true,
+  };
+  panel.innerHTML = `<div class="dock-row format-row">
+    <div class="dock-context"><span>Slide format</span><small id="format-preview-label">Live preview</small></div>
+    <div class="dock-commands format-options" role="radiogroup" aria-label="Aspect ratio">
+      ${projectRatios.map(ratio => {
+        const [width, height] = ratio.split(':').map(Number);
+        const scale = 24 / Math.max(width, height);
+        return `<label class="format-option">
+          <input class="sr-only" type="radio" name="ratio" value="${ratio}" ${ratio === composition.ratio ? 'checked' : ''}>
+          <span class="format-sample" aria-hidden="true">${ratio === 'custom' ? icon('settings') :
+            `<span class="format-rectangle" style="width:${width * scale}px;height:${height * scale}px"></span>`}</span>
+          <span>${ratio === 'custom' ? 'Custom' : ratio}</span>
+        </label>`;
+      }).join('')}
+    </div>
+    <div class="dock-actions">
+      ${button('cancel-format', 'Cancel')}
+      <button type="submit" class="primary" disabled>Apply format</button>
+    </div>
+  </div>
+  <div id="custom-format" class="dock-detail" hidden>
+    <label class="dock-field">Width <input type="number" name="width" min="1" aria-describedby="format-error" value="${composition.customRatio?.width ?? 4}"></label>
+    <label class="dock-field">Height <input type="number" name="height" min="1" aria-describedby="format-error" value="${composition.customRatio?.height ?? 5}"></label>
+    <p class="warning" id="format-error" role="alert"></p>
+  </div>`;
+  syncFormatMode();
+  updateFormatPreview();
+  panel.querySelector<HTMLInputElement>('input:checked')?.focus({ preventScroll: true });
 }
 
-function showPreview(template?: Template, format?: typeof pendingFormat) {
-  const sample = template && example(template);
+function syncFormatMode() {
+  const open = Boolean(formatDraft);
+  workspace.querySelector<HTMLElement>('#format-panel')!.hidden = !open;
+  workspace.querySelector<HTMLElement>('.editor-tools')!.hidden = open;
+  workspace.querySelector('.project-format')!.setAttribute('aria-expanded', String(open));
+  for (const id of ['editor-tray', 'inspector']) {
+    workspace.querySelector(`#${id}`)!.toggleAttribute('inert', open);
+  }
+  workspace.querySelector('[data-action="cuts"]')!.setAttribute('aria-pressed', String(formatDraft?.cuts ?? showCuts));
+  if (open) workspace.querySelector('#canvas-host')!.setAttribute('aria-describedby', 'format-preview-label');
+  else updateEditingTools();
+  updateHistoryButtons();
+}
+
+function updateFormatPreview() {
   const current = project()?.composition;
-  const composition = sample?.composition ?? (format && current ? { ...current, ...format } : current);
+  const panel = workspace.querySelector<HTMLFormElement>('#format-panel');
+  if (!formatDraft || !current || !panel) return;
+  const values = new FormData(panel);
+  const ratio = projectRatios.find(candidate => candidate === values.get('ratio'));
+  if (!ratio) return;
+  const custom = ratio === 'custom';
+  const width = Number(values.get('width'));
+  const height = Number(values.get('height'));
+  const valid = !custom || validCustomRatio(width, height);
+  const changed = ratio !== current.ratio || (custom && (width !== current.customRatio?.width || height !== current.customRatio?.height));
+  const format = valid && changed
+    ? { ratio, pageHeight: slideHeight(current), customRatio: custom ? { width, height } : current.customRatio }
+    : undefined;
+  const previous = formatDraft.format;
+  formatDraft.format = format;
+  panel.querySelector<HTMLElement>('#custom-format')!.hidden = !custom;
+  const error = panel.querySelector('#format-error')!;
+  const message = valid ? '' : 'Use positive whole numbers. Height must be 10% to 400% of width.';
+  if (error.textContent !== message) error.textContent = message;
+  panel.querySelector<HTMLButtonElement>('button[type=submit]')!.disabled = !format;
+  if (JSON.stringify(previous) !== JSON.stringify(format) || !workspace.querySelector('.canvas-host.format-preview')) buildEditor();
+}
+
+function finishFormat(apply: boolean, restoreFocus = true) {
+  const draft = formatDraft;
+  const current = project();
+  if (!draft || !current || (apply && !draft.format)) return;
+  if (apply) {
+    Object.assign(current.composition, draft.format);
+    current.editorSlide = activeSlide;
+  } else {
+    activeSlide = draft.slide;
+  }
+  formatDraft = undefined;
+  syncFormatMode();
+  buildEditor();
+  const host = workspace.querySelector<HTMLElement>('#canvas-host')!;
+  if (!apply && !fitEntire && draft.offset !== undefined) {
+    host.scrollLeft = draft.offset * Number(host.dataset.slideWidth);
+  }
+  if (apply) {
+    persist(true);
+    drawHeader();
+  }
+  if (restoreFocus) workspace.querySelector<HTMLButtonElement>('.project-format')?.focus({ preventScroll: true });
+}
+
+function showPreview(template?: Template) {
+  const sample = template && example(template);
+  const composition = sample?.composition ?? project()?.composition;
   if (!composition) return;
   const opener = template ? `example:${template.id}` : 'preview';
-  previewReturnFocus = format ? undefined : workspace.querySelector<HTMLButtonElement>(`[data-action="${CSS.escape(opener)}"]`) ?? undefined;
-  const title = template?.name ?? (format ? 'Format preview' : 'Carousel preview');
+  previewReturnFocus = workspace.querySelector<HTMLButtonElement>(`[data-action="${CSS.escape(opener)}"]`) ?? undefined;
+  const title = template?.name ?? 'Carousel preview';
   openModal(`${modalHeading(title)}
     <div id="swipe" class="swipe" role="region" tabindex="0" aria-label="Swipe through slides" aria-keyshortcuts="ArrowLeft ArrowRight"></div>
     <div class="modal-actions preview-actions">${button('preview-prev', 'Previous')}<span id="preview-counter" aria-live="polite"></span>${button('preview-next', 'Next')}
-    ${template ? button(`create-from:${template.id}`, 'Use this template', 'primary') : format ? button('apply-format', 'Apply format', 'primary') : ''}</div>`,
+    ${template ? button(`create-from:${template.id}`, 'Use this template', 'primary') : ''}</div>`,
   title, 'swipe-dialog');
   const host = modal.querySelector<HTMLElement>('#swipe')!;
   const width = Math.max(1, Math.floor(Math.min(modal.clientWidth - 44, (window.innerHeight - 245) * compositionSlideWidth(composition) / slideHeight(composition), 480)));
@@ -1614,6 +1816,7 @@ const blank = (square: boolean): Template => ({
 const catalog = () => [...templates, ...library.customTemplates ?? [], blank(false), blank(true)];
 
 function activate(item: Project, destination: View, keepPanels = false) {
+  dockView = 'selection';
   if (!keepPanels) {
     fitEntire = false;
     showCuts = false;
@@ -1664,6 +1867,14 @@ async function act(action: string) {
   const current = project();
   const layer = selectedLayer();
   if (!ready) return;
+  if (command === 'dismiss-notice') {
+    if (document.activeElement?.matches('.notice-dismiss')) workspace.focus({ preventScroll: true });
+    announce('');
+    return;
+  }
+  if (formatDraft && !['format', 'cancel-format', 'prev-slide', 'next-slide', 'fit', 'cuts', 'panel'].includes(command)) {
+    finishFormat(false, false);
+  }
   if (['add-frame', 'add-text', 'insert-sticker', 'insert-grid', 'remove-layer'].includes(command)) {
     finishMediaAdjustment(false);
   }
@@ -1816,16 +2027,26 @@ async function act(action: string) {
       workspace.querySelector('[data-action="fit"]')?.setAttribute('aria-pressed', String(fitEntire));
       buildEditor();
       break;
-    case 'cuts':
-      showCuts = !showCuts;
-      workspace.querySelector('#canvas-host')?.classList.toggle('show-cuts', showCuts);
-      workspace.querySelector('[data-action="cuts"]')?.setAttribute('aria-pressed', String(showCuts));
+    case 'cuts': {
+      const visible = !(formatDraft?.cuts ?? showCuts);
+      if (formatDraft) formatDraft.cuts = visible;
+      else showCuts = visible;
+      workspace.querySelector('#canvas-host')?.classList.toggle('show-cuts', visible);
+      workspace.querySelector('[data-action="cuts"]')?.setAttribute('aria-pressed', String(visible));
       break;
+    }
     case 'deselect':
       selectEditorLayer();
       mediaAdjustment = undefined;
       updateInspector();
       buildEditor();
+      break;
+    case 'dock':
+      if (layer && !mediaAdjustment) {
+        dockView = arg === 'insert' ? 'insert' : arg === 'properties' && dockView !== 'properties' ? 'properties' : 'selection';
+        updateEditingTools();
+        focusEditingAction(dockView === 'insert' ? 'media' : arg === 'selection' ? 'dock:insert' : 'dock:properties');
+      }
       break;
     case 'media': openPicker(); break;
     case 'insert-photo':
@@ -1878,9 +2099,8 @@ async function act(action: string) {
       }
       break;
     case 'grid':
-    case 'edit-grid':
       openModal(`${modalHeading('Grid layouts')}<div class="picker-grid">${gridPresets
-        .map(([id, name]) => button(`${command === 'grid' ? 'insert-grid' : 'grid-layout'}:${id}`, name)).join('')}</div>`, 'Grid layouts');
+        .map(([id, name]) => button(`insert-grid:${id}`, name)).join('')}</div>`, 'Grid layouts');
       break;
     case 'insert-grid':
     case 'grid-layout':
@@ -1895,9 +2115,7 @@ async function act(action: string) {
         gridFrames(grid);
         activeLayer = grid.id;
         modal.close();
-        inspectorMode = 'layers';
-        lastEditorPanel = 'inspector';
-        syncEditorPanels();
+        updateInspector();
         buildEditor();
         loadEditorImages();
         persist(true);
@@ -1914,17 +2132,10 @@ async function act(action: string) {
       if (current) askName('Save template', 'save-template', current.name);
       break;
     case 'format':
-      if (current) chooseFormat(current.composition);
+      if (formatDraft) finishFormat(false);
+      else if (current) openFormat(current.composition);
       break;
-    case 'apply-format':
-      if (current && pendingFormat) {
-        Object.assign(current.composition, pendingFormat);
-        modal.close();
-        buildEditor();
-        persist(true);
-      }
-      pendingFormat = undefined;
-      break;
+    case 'cancel-format': finishFormat(false); break;
     case 'preview':
       await refreshMissing();
       if (view === 'editor' && project() === current && !modal.open) showPreview();
@@ -1960,9 +2171,7 @@ async function act(action: string) {
       if (current) {
         activeLayer = addLayer(current.composition, activeSlide, command === 'add-frame' ? 'frame' : 'text').id;
         mediaAdjustment = undefined;
-        inspectorMode = 'layers';
-        lastEditorPanel = 'inspector';
-        syncEditorPanels();
+        updateInspector();
         buildEditor();
         if (command === 'add-text') {
           editCanvasText();
@@ -1986,6 +2195,7 @@ async function act(action: string) {
     }
     case 'adjust-media':
       if (layer?.kind !== 'frame' || !layer.photoId || missing.has(layer.photoId)) break;
+      dockView = 'selection';
       mediaAdjustment = { id: layer.id, crop: structuredClone(layer.crop), mode: 'reframe' };
       editor?.adjust(mediaAdjustment);
       updateInspector();
@@ -2006,7 +2216,7 @@ async function act(action: string) {
         if (arg === 'original') delete mediaAdjustment.crop.ratio;
         else mediaAdjustment.crop.ratio = Number(arg);
         updateEditingTools();
-        workspace.querySelector<HTMLElement>('#crop-preset-trigger')?.focus();
+        focusEditingAction(action);
         editor?.redraw();
       }
       break;
@@ -2043,9 +2253,8 @@ async function act(action: string) {
 
 root.addEventListener('click', (event) => {
   const target = (event.target as Element).closest<HTMLButtonElement>('button[data-action]');
-  for (const menu of workspace.querySelectorAll<HTMLDetailsElement>('.project-menu[open], .add-menu[open], .crop-presets[open]')) {
+  for (const menu of workspace.querySelectorAll<HTMLDetailsElement>('.project-menu[open]')) {
     if (target || !menu.contains(event.target as Node)) {
-      if (target && menu.classList.contains('add-menu') && menu.contains(target)) menu.querySelector('summary')?.focus();
       menu.open = false;
     }
   }
@@ -2074,16 +2283,7 @@ root.addEventListener('submit', (event) => {
     modal.close();
     announce(`Saved ${name} to Templates.`);
   } else if (form.dataset.form === 'format') {
-    const ratio = projectRatios.find(ratio => ratio === values.get('ratio'));
-    const width = Number(values.get('width'));
-    const height = Number(values.get('height'));
-    if (!ratio) return;
-    if (ratio === 'custom' && !validCustomRatio(width, height)) {
-      form.querySelector('#format-error')!.textContent = 'Enter a custom height between 10% and 400% of its width.';
-      return;
-    }
-    pendingFormat = { ratio: ratio as Ratio, pageHeight: slideHeight(project()!.composition), customRatio: ratio === 'custom' ? { width, height } : project()?.composition.customRatio };
-    showPreview(undefined, pendingFormat);
+    finishFormat(true);
   } else if (form.dataset.form.startsWith('new:') && name && (view === 'templates' || view === 'home')) {
     const templateId = form.dataset.form.slice(4);
     const template = catalog().find((item) => item.id === templateId);
@@ -2110,7 +2310,13 @@ root.addEventListener('input', (event) => {
   const input = event.target as HTMLInputElement;
   const layer = selectedLayer();
   const value = input.value;
-  if (input.id === 'import-album-name') {
+  if (input.form?.id === 'format-panel') {
+    updateFormatPreview();
+    return;
+  }
+  if (input.id === 'project-name') {
+    input.closest<HTMLElement>('.project-name-field')!.dataset.name = value;
+  } else if (input.id === 'import-album-name') {
     updateImportActions();
   } else if (input.id === 'photo-query') {
     libraryPhotoOptions().query = value;
@@ -2135,11 +2341,7 @@ root.addEventListener('input', (event) => {
     if (input.id === 'caption') {
       layer.text = value;
       layer.h = Math.max(layer.h, value.split('\n').length * layer.size * 1.25);
-      const item = workspace.querySelector<HTMLButtonElement>('.layer-item[aria-pressed=true]');
-      if (item) {
-        item.title = value.split('\n')[0] || 'Caption';
-        item.querySelector('.layer-name')!.textContent = item.title;
-      }
+      updateCaptionLabel(value);
     }
     if (input.id === 'text-size') {
       layer.size = Number(value);
@@ -2187,6 +2389,7 @@ root.addEventListener('change', (event) => {
   if (input.id === 'project-name') {
     current.name = value.trim() || 'Untitled carousel';
     input.value = current.name;
+    input.closest<HTMLElement>('.project-name-field')!.dataset.name = current.name;
   } else if (input.id === 'fill-scope') {
     fillScope = value;
     paintFillControls();
@@ -2352,17 +2555,27 @@ root.addEventListener('click', (event) => {
 
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && view === 'editor' && !modal.open) {
-    const menu = workspace.querySelector<HTMLDetailsElement>('.project-menu[open], .add-menu[open], .crop-presets[open]');
+    const menu = workspace.querySelector<HTMLDetailsElement>('.project-menu[open]');
     if (menu) {
       menu.open = false;
       menu.querySelector('summary')?.focus();
+    } else if (formatDraft) {
+      event.preventDefault();
+      finishFormat(false);
     } else if (mediaAdjustment) {
       event.preventDefault();
       finishMediaAdjustment(false);
+    } else if (dockView !== 'selection') {
+      dockView = 'selection';
+      updateEditingTools();
+      focusEditingAction('dock:insert');
     } else if (workspace.querySelector('#inspector:not([hidden])')) {
       void act('close-inspector');
     } else if (workspace.querySelector('#editor-tray:not([hidden])')) {
       void act('close-photos');
+    } else if (selectedLayer()) {
+      void act('deselect');
+      workspace.querySelector<HTMLElement>('#canvas-host')?.focus({ preventScroll: true });
     }
     return;
   }
@@ -2375,7 +2588,7 @@ document.addEventListener('keydown', (event) => {
       travelHistory(event.shiftKey ? 'redo' : 'undo');
       return;
     }
-    if (!mediaAdjustment && selectedLayer() && (event.key === 'Delete' || event.key === 'Backspace') &&
+    if (!mediaAdjustment && !formatDraft && selectedLayer() && (event.key === 'Delete' || event.key === 'Backspace') &&
         !event.repeat && !event.metaKey && !event.ctrlKey && !event.altKey) {
       event.preventDefault();
       void act('remove-layer').catch(report);
@@ -2410,7 +2623,6 @@ modal.addEventListener('close', () => {
   if (libraryVideo) disposeVideo(libraryVideo);
   libraryVideo = undefined;
   placementPicker = undefined;
-  pendingFormat = undefined;
   disposePickerThumbnails?.();
   swiping?.dispose();
   swiping = undefined;
