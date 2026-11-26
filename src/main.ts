@@ -59,7 +59,8 @@ const libraryBrowsers = new Map<string, PhotoBrowseOptions>();
 type PlacementBrowser = PhotoBrowseOptions & { albumId: string; trayScroll: number; pickerScroll: number };
 const placementBrowsers = new Map<string, PlacementBrowser>();
 let placementBrowser: PlacementBrowser;
-let placementPicker: { layerId?: string } | undefined;
+type PlacementPicker = { layerId?: string; importedIds: string[] };
+let placementPicker: PlacementPicker | undefined;
 let activeLayer: string | undefined;
 let activeSlide = 0;
 let mediaAdjustment: MediaAdjustment | undefined;
@@ -73,7 +74,8 @@ let ready = false;
 type ImportReview = {
   candidates: Photo[];
   selected: Set<Photo>;
-  onClose?: () => void;
+  onClose?: (entries?: Photo[]) => void;
+  entries?: Photo[];
   opener?: HTMLElement;
 };
 let importReview: ImportReview | undefined;
@@ -811,11 +813,14 @@ function drawEditor() {
 function placementControls(surface: 'tray' | 'picker') {
   const prefix = `placement-${surface}`;
   return `<div class="library-tools placement-tools">
-    <label>Album <select id="${prefix}-album">${option('', 'All photos', placementBrowser.albumId)}
-      ${library.albums.length ? `<optgroup label="Albums">${library.albums.map(({ id, name }) => option(id, name, placementBrowser.albumId)).join('')}</optgroup>` : ''}
-    </select></label>
+    <label>Album <select id="${prefix}-album">${placementAlbumOptions()}</select></label>
     ${photoBrowseControls(prefix, placementBrowser, false)}
   </div>`;
+}
+
+function placementAlbumOptions() {
+  return option('', 'All photos', placementBrowser.albumId) + (library.albums.length
+    ? `<optgroup label="Albums">${library.albums.map(({ id, name }) => option(id, name, placementBrowser.albumId)).join('')}</optgroup>` : '');
 }
 
 function drawPlacementResults(surface?: 'tray' | 'picker') {
@@ -841,14 +846,22 @@ function drawPlacementResults(surface?: 'tray' | 'picker') {
   if (picker && placementPicker) {
     const layer = findLayer(project()!.composition, placementPicker.layerId);
     const command = placementPicker.layerId ? 'pick' : 'insert-photo';
-    picker.innerHTML = shown.map((photo) =>
+    const card = (photo: Photo) =>
       `<button type="button" class="picker-card" data-action="${command}:${escape(photo.id)}"
         aria-label="Use ${escape(photo.name)}" ${layer?.kind === 'frame' ? `aria-pressed="${layer.photoId === photo.id}"` : ''}>
-        ${thumb(photo)}<span class="picker-filename" title="${escape(photo.name)}">${escape(photo.name)}</span></button>`).join('') ||
+        ${thumb(photo)}<span class="picker-filename" title="${escape(photo.name)}">${escape(photo.name)}</span></button>`;
+    picker.innerHTML = shown.map(card).join('') ||
       `<p class="picker-empty">${empty}</p>`;
+    const imported = modal.querySelector<HTMLElement>('.picker-import-results')!;
+    const shownIds = new Set(shown.map(({ id }) => id));
+    const extra = photos(placementPicker.importedIds).filter(({ id }) => !missing.has(id) && !shownIds.has(id));
+    imported.hidden = !extra.length;
+    imported.querySelector('.picker-grid')!.innerHTML = extra.map(card).join('');
+    modal.querySelector('[data-action="import-photos"]')!.classList.toggle('primary',
+      !library.photos.some(({ id }) => !missing.has(id)));
     picker.scrollTop = state.pickerScroll;
-    picker.onscroll = () => { if (modal.open) state.pickerScroll = picker.scrollTop; };
-    mountThumbnails(picker, true);
+    picker.onscroll = () => { if (picker.isConnected && modal.open) state.pickerScroll = picker.scrollTop; };
+    mountThumbnails(modal, true);
   }
 }
 
@@ -1231,15 +1244,21 @@ function drawPhotoPreview() {
   });
 }
 
-function openPicker(layerId?: string) {
+function openPicker(layerId?: string, importedIds: string[] = []) {
   const current = project();
   const layer = current && findLayer(current.composition, layerId);
   if (!current || (layerId && layer?.kind !== 'frame')) return;
   const title = layer?.kind === 'frame' && layer.photoId ? 'Replace media' : 'Choose media';
   openModal(`${modalHeading(title, layer ? editingTarget(layer) : '')}
     ${placementControls('picker')}
-    <div class="picker-grid" id="placement-results"></div>`, 'Photo Library picker', 'picker-dialog');
-  placementPicker = { layerId };
+    <section class="picker-import-results" aria-labelledby="picker-import-heading" hidden>
+      <h3 id="picker-import-heading">From this import</h3>
+      <div class="picker-grid"></div>
+    </section>
+    <div class="picker-grid" id="placement-results" role="region" aria-label="Library results"></div>
+    <div class="modal-actions">${button('import-folder', 'Import folder')}${button('import-photos', 'Import')}</div>`,
+  'Photo Library picker', 'picker-dialog');
+  placementPicker = { layerId, importedIds };
   drawPlacementResults('picker');
 }
 
@@ -1394,9 +1413,19 @@ function updateImportActions() {
   all.classList.toggle('primary', !count);
 }
 
-async function importPaths(paths: string[], onClose?: () => void) {
+async function importPaths(paths: string[]) {
   if (!paths.length || importReview || !ready) return;
   const opener = document.activeElement;
+  const picker = modal.open ? placementPicker : undefined;
+  const current = project();
+  const action = opener instanceof HTMLButtonElement && modal.contains(opener) ? opener.dataset.action : undefined;
+  const onClose = picker && ((entries?: Photo[]) => {
+    if (view !== 'editor' || project() !== current) return;
+    openPicker(picker.layerId, entries?.map(({ id }) => id) ?? picker.importedIds);
+    const focus = entries && modal.querySelector<HTMLButtonElement>('.picker-import-results:not([hidden]) button');
+    const returnButton = action ? modal.querySelector<HTMLButtonElement>(`button[data-action="${CSS.escape(action)}"]`) : null;
+    (focus || returnButton)?.focus({ preventScroll: true });
+  });
   const review: ImportReview = { candidates: [], selected: new Set(), onClose, opener: opener instanceof HTMLElement ? opener : undefined };
   importReview = review;
   openModal(`${modalHeading('Review import', '', false)}<p role="status">Finding supported files…</p>
@@ -1446,17 +1475,19 @@ function finishImport(scope: string) {
     album.photos = [...ids];
   }
   if (added || memberships) persist();
+  review.entries = entries;
   modal.close();
-  if (!review.onClose) {
-    if (view === 'editor') drawPlacementResults();
-    else {
-      filter = album?.id ?? 'all';
-      const options = libraryPhotoOptions();
-      options.query = '';
-      options.filter = 'all';
-      if (view === 'library') drawLibrary();
-      else show('library');
-    }
+  if (view === 'editor') {
+    const trayAlbum = workspace.querySelector<HTMLSelectElement>('#placement-tray-album');
+    if (newName && trayAlbum) trayAlbum.innerHTML = placementAlbumOptions();
+    drawPlacementResults('tray');
+  } else {
+    filter = album?.id ?? 'all';
+    const options = libraryPhotoOptions();
+    options.query = '';
+    options.filter = 'all';
+    if (view === 'library') drawLibrary();
+    else show('library');
   }
   const reused = entries.length - added;
   const libraryResult = added
@@ -2315,7 +2346,7 @@ modal.addEventListener('close', () => {
   swiping = undefined;
   previewReturnFocus?.focus({ preventScroll: true });
   previewReturnFocus = undefined;
-  if (review?.onClose) review.onClose();
+  if (review?.onClose) review.onClose(review.entries);
   else if (review?.opener) {
     const action = review.opener.dataset.action;
     const opener = review.opener.isConnected

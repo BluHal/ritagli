@@ -35,7 +35,8 @@ async function mockDesktop(page, openLibrary = true) {
           case 'plugin:event|listen': listeners.set(payload.event, callbacks.get(payload.handler)); return 1;
           case 'load_library': return JSON.parse(localStorage.getItem('synthetic-library'));
           case 'save_library': localStorage.setItem('synthetic-library', JSON.stringify(payload.library)); return;
-          case 'plugin:dialog|open': return payload.options.directory ? '/chosen-folder' : ['/shoot/1.png', '/shoot/2.png'];
+          case 'plugin:dialog|open': return state.cancelFileDialog ? null
+            : payload.options.directory ? '/chosen-folder' : ['/shoot/1.png', '/shoot/2.png'];
           case 'plugin:dialog|message': state.confirmations++; return state.accept ? 'Export anyway' : 'Cancel';
           case 'scan_import_candidates': return state.imported;
           case 'video_bytes': return state.videoBytes;
@@ -740,6 +741,7 @@ test('place different subsets from the same album and reopen a beta carousel', a
   const browser = page.getByRole('complementary', { name: 'Photo Library' });
   const canvas = page.locator('#canvas-host canvas').first();
   const picker = page.getByRole('dialog', { name: 'Photo Library picker' });
+  const results = picker.getByRole('region', { name: 'Library results' });
   const savedLibrary = () => page.evaluate(() => JSON.parse(localStorage.getItem('synthetic-library')));
   await expect(browser).toBeHidden();
 
@@ -748,17 +750,21 @@ test('place different subsets from the same album and reopen a beta carousel', a
   await expect(picker.getByRole('button', { name: 'Use Photo 01.png', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await picker.getByRole('combobox', { name: 'Album' }).selectOption({ label: 'October shoot' });
   await expect(picker.getByRole('button', { name: /^Use Photo/ })).toHaveCount(50);
-  await picker.locator('.picker-grid').evaluate((grid) => { grid.scrollTop = 470; });
+  await results.evaluate((grid) => { grid.scrollTop = 470; });
   const replacement = picker.getByRole('button', { name: 'Use Photo 32.png', exact: true });
   await replacement.scrollIntoViewIfNeeded();
-  const firstScroll = await picker.locator('.picker-grid').evaluate((grid) => grid.scrollTop);
+  const firstScroll = await results.evaluate((grid) => grid.scrollTop);
   await replacement.click();
   expect(firstScroll).toBeGreaterThan(0);
   await expect.poll(async () => (await savedLibrary()).projects[0].composition.layers[0]).toEqual({ ...betaFrame, photoId: 'photo-32' });
 
   await page.getByRole('button', { name: 'Replace media', exact: true }).click();
   await expect(picker.getByRole('combobox', { name: 'Album' })).toHaveValue('shoot');
-  await expect.poll(() => picker.locator('.picker-grid').evaluate((grid) => grid.scrollTop)).toBe(firstScroll);
+  await expect.poll(() => results.evaluate((grid) => grid.scrollTop)).toBe(firstScroll);
+  await picker.getByRole('button', { name: 'Import', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Review import' }).getByRole('button', { name: 'Cancel' }).click();
+  await expect(picker.getByRole('combobox', { name: 'Album' })).toHaveValue('shoot');
+  await expect.poll(() => results.evaluate((grid) => grid.scrollTop)).toBe(firstScroll);
   await picker.getByRole('button', { name: 'Close', exact: true }).click();
 
   await page.getByRole('button', { name: 'Photos', exact: true }).click();
@@ -799,6 +805,81 @@ test('place different subsets from the same album and reopen a beta carousel', a
   await adjustment.getByRole('button', { name: 'Done', exact: true }).click();
   await expect.poll(async () => (await savedLibrary()).projects[1].composition.layers[0].cells[0])
     .toEqual({ ...cell, crop: { ...cell.crop, zoom: 2 } });
+});
+
+test('import and both cancellations return to the same empty Grid cell', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await mockDesktop(page, false);
+  await page.evaluate(() => {
+    localStorage.setItem('synthetic-library', JSON.stringify({
+      photos: [], favorites: [], zoom: 160, albums: [{ id: 'shoot', name: 'October shoot', photos: [] }],
+      projects: [{
+        id: 'grid-import', name: 'Grid import', editorSlide: 2, updated: 100,
+        composition: {
+          template: 'blank-portrait', ratio: '4:5', count: 5, background: { color: '#efebe1' }, slides: {}, layers: [],
+        },
+      }],
+    }));
+  });
+  await page.reload();
+  await page.getByRole('button', { name: 'Resume Grid import' }).click();
+  await page.getByText('Add', { exact: true, selector: 'summary' }).click();
+  await page.getByRole('button', { name: 'Grid', exact: true }).click();
+  await page.getByRole('button', { name: 'Two columns', exact: true }).click();
+  const canvas = page.getByLabel('Continuous canvas');
+  const slide = canvas.locator('canvas').nth(2);
+  const bounds = await slide.boundingBox();
+  await slide.click({ position: { x: bounds.width * 0.57, y: bounds.height * 0.3 } });
+  const offset = await canvas.evaluate((element) => element.scrollLeft);
+  expect(offset).toBeGreaterThan(0);
+
+  const picker = page.getByRole('dialog', { name: 'Photo Library picker' });
+  const album = picker.getByRole('combobox', { name: 'Album' });
+  const review = page.getByRole('dialog', { name: 'Review import' });
+  const importFiles = picker.getByRole('button', { name: 'Import', exact: true });
+  const importFolder = picker.getByRole('button', { name: 'Import folder', exact: true });
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('synthetic-library')));
+  const cells = async () => (await saved()).projects[0].composition.layers[0].cells;
+  const original = await cells();
+  await expect(picker.getByText('Grid cell 2', { exact: true })).toBeVisible();
+  await album.selectOption({ label: 'October shoot' });
+  await picker.getByRole('searchbox').fill('October');
+
+  await page.evaluate(() => { window.testDesktop.cancelFileDialog = true; });
+  await importFiles.click();
+  await expect(importFiles).toBeFocused();
+  await expect(review).toBeHidden();
+  await expect(picker.getByText('Grid cell 2', { exact: true })).toBeVisible();
+  expect(await canvas.evaluate((element) => element.scrollLeft)).toBe(offset);
+  expect(await cells()).toEqual(original);
+
+  await page.evaluate(() => { window.testDesktop.cancelFileDialog = false; });
+  await importFiles.click();
+  await review.getByRole('checkbox', { name: 'Photo 02.png' }).check();
+  await review.getByRole('button', { name: 'Cancel' }).click();
+  await expect(importFiles).toBeFocused();
+  await expect(picker.getByText('Grid cell 2', { exact: true })).toBeVisible();
+  await expect(album).toHaveValue('shoot');
+  await expect(picker.getByRole('searchbox')).toHaveValue('October');
+  expect((await saved()).photos).toEqual([]);
+  expect(await cells()).toEqual(original);
+  expect(await canvas.evaluate((element) => element.scrollLeft)).toBe(offset);
+
+  await importFolder.click();
+  await expect(review.getByRole('combobox', { name: 'Destination' })).toHaveValue('library');
+  await review.getByRole('checkbox', { name: 'Photo 02.png' }).check();
+  await review.getByRole('button', { name: 'Import selected' }).click();
+  await expect(picker.getByText('Grid cell 2', { exact: true })).toBeVisible();
+  await expect(album).toHaveValue('shoot');
+  await expect(picker.getByRole('searchbox')).toHaveValue('October');
+  expect(await canvas.evaluate((element) => element.scrollLeft)).toBe(offset);
+  expect(await cells()).toEqual(original);
+  await picker.getByRole('button', { name: 'Use Photo 02.png' }).click();
+  await expect(picker).toBeHidden();
+  await expect(canvas).toHaveAccessibleDescription('Grid cell 2 · Photo 02.png');
+  expect(await canvas.evaluate((element) => element.scrollLeft)).toBe(offset);
+  await expect.poll(cells).toEqual([original[0], { ...original[1], photoId: 'photo-2' }]);
+  expect((await saved()).albums[0].photos).toEqual([]);
 });
 
 test('catalog creation isolates projects and Library browse state', async ({ page }) => {
