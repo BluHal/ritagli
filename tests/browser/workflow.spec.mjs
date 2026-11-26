@@ -284,7 +284,7 @@ test('import, place, crop, reopen, swipe and export Portrait', async ({ page }) 
   expect(saved.x).toBeLessThan(0.5);
 
   await page.reload();
-  await page.getByRole('button', { name: 'Synthetic shoot', exact: true }).click();
+  await page.getByRole('button', { name: 'Resume Synthetic shoot', exact: true }).click();
   await expect(page.getByRole('textbox', { name: 'Project name' })).toHaveValue('Synthetic shoot');
   await page.getByRole('button', { name: 'Preview', exact: true }).click();
   await page.keyboard.press('ArrowRight');
@@ -345,8 +345,11 @@ test('frame movement, draft crop and reframe, and Add preserve the active select
   await adjustment.getByRole('slider', { name: 'Zoom' }).fill('2.1');
   await dragMedia();
   await adjustment.getByRole('button', { name: 'Crop', exact: true }).click();
-  const aspect = adjustment.getByRole('combobox', { name: 'Aspect' });
-  await aspect.selectOption({ label: '1:1' });
+  const aspect = adjustment.getByLabel('Aspect ratio', { exact: true });
+  await aspect.click();
+  const presets = adjustment.getByRole('group', { name: 'Crop presets' });
+  await expect(presets.getByRole('button')).toHaveCount(8);
+  await presets.getByRole('button', { name: '1:1', exact: true }).click();
   const bounds = await canvasBounds();
   const scale = bounds.width / 360;
   const cropTopY = bounds.y + (moved.y + (moved.h - moved.w * 0.6) / 2) * scale;
@@ -354,7 +357,7 @@ test('frame movement, draft crop and reframe, and Add preserve the active select
   await page.mouse.down();
   await page.mouse.move(bounds.x + (moved.x + moved.w * 0.48) * scale, cropTopY + 14, { steps: 4 });
   await page.mouse.up();
-  await expect(aspect).toHaveValue('custom');
+  await expect(aspect).toHaveText('Aspect Custom');
   expect(await frame()).toEqual(moved);
   await page.keyboard.press('Escape');
   await expect(adjustment).toBeHidden();
@@ -368,7 +371,8 @@ test('frame movement, draft crop and reframe, and Add preserve the active select
   await adjustment.getByRole('slider', { name: 'Zoom' }).fill('1.9');
   await dragMedia();
   await adjustment.getByRole('button', { name: 'Crop', exact: true }).click();
-  await adjustment.getByRole('combobox', { name: 'Aspect' }).selectOption({ label: '4:5' });
+  await aspect.click();
+  await adjustment.getByRole('button', { name: '4:5', exact: true }).click();
   const done = adjustment.getByRole('button', { name: 'Done', exact: true });
   const doneBounds = await done.boundingBox();
   expect(doneBounds.x).toBeGreaterThanOrEqual(0);
@@ -419,7 +423,7 @@ test('Preview swipes across a cut and returns to the same edit', async ({ page }
     }));
   });
   await page.reload();
-  await page.getByRole('button', { name: 'Seam study', exact: true }).click();
+  await page.getByRole('button', { name: 'Resume Seam study', exact: true }).click();
   await page.getByRole('button', { name: 'Layers', exact: true }).click();
   const selected = page.getByRole('group', { name: 'Select layer' }).getByRole('button', { name: /^Frame 1/ });
   await expect(selected).toHaveAttribute('aria-pressed', 'true');
@@ -728,7 +732,7 @@ test('place different subsets from the same album and reopen a beta carousel', a
     }));
   }, betaFrame);
   await page.reload();
-  await page.getByRole('button', { name: 'Beta carousel', exact: true }).click();
+  await page.getByRole('button', { name: 'Resume Beta carousel', exact: true }).click();
   const browser = page.getByRole('complementary', { name: 'Photo Library' });
   const canvas = page.locator('#canvas-host canvas').first();
   const picker = page.getByRole('dialog', { name: 'Photo Library picker' });
@@ -823,7 +827,7 @@ test('catalog creation isolates projects and Library browse state', async ({ pag
   await expect(browser.getByRole('button', { name: 'Place Photo 01.png' })).toBeVisible();
   await expect(browser.getByRole('button', { name: 'Place Photo 02.png' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Projects', exact: true }).click();
-  await page.getByRole('button', { name: 'Templates', exact: true }).click();
+  await page.getByRole('button', { name: 'New carousel', exact: true }).click();
   await page.getByRole('button', { name: 'Blank 1:1' }).click();
   await page.getByRole('textbox', { name: 'Name' }).fill('Second carousel');
   await page.getByRole('button', { name: 'Create', exact: true }).click();
@@ -867,17 +871,33 @@ test('layer drag changes stacking order and Delete protects text inputs', async 
 
 test('Home previews finished examples and starts an empty editable Paper Album', async ({ page }) => {
   await mockDesktop(page, false);
+  const navigation = page.getByRole('navigation', { name: 'Workspace' });
+  await expect(navigation.getByRole('button')).toHaveText(['Home', 'Library', 'Projects']);
+  await expect(navigation.getByRole('button', { name: 'Home' })).toHaveAttribute('aria-current', 'page');
+  await page.getByRole('button', { name: 'Import', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Review import' }).getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByRole('button', { name: 'Import', exact: true })).toBeFocused();
+  await navigation.getByRole('button', { name: 'Library' }).click();
+  await expect(page.getByRole('heading', { name: 'All Photos' })).toBeVisible();
+  await navigation.getByRole('button', { name: 'Home' }).click();
+  await page.getByRole('button', { name: 'Browse templates' }).click();
+  await expect(page.getByRole('button', { name: /Paper Album.*4:5.*5 slides.*9 photo slots/ })).toBeVisible();
+  await navigation.getByRole('button', { name: 'Home' }).click();
   for (const name of ['Portrait', 'Paper Album']) {
     await page.getByRole('button', { name: `Preview ${name}`, exact: true }).click();
     await page.keyboard.press('ArrowRight');
     await expect(page.locator('#preview-counter')).toContainText('2 /');
     await page.getByRole('button', { name: 'Previous' }).click();
     await expect(page.locator('#preview-counter')).toContainText('1 /');
-    if (name === 'Portrait') await page.keyboard.press('Escape');
+    if (name === 'Portrait') {
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('button', { name: 'Preview Portrait', exact: true })).toBeFocused();
+    }
   }
   await page.getByRole('button', { name: 'Use this template' }).click();
   await page.getByRole('button', { name: 'Create', exact: true }).click();
   await expect(page.getByRole('textbox', { name: 'Project name' })).toBeVisible();
+  await expect(navigation).toBeHidden();
   await expect(page.locator('#save-state')).toHaveText('Saved locally');
   const { projects, photos } = await page.evaluate(() => JSON.parse(localStorage.getItem('synthetic-library')));
   expect(photos).toEqual([]);
@@ -887,12 +907,52 @@ test('Home previews finished examples and starts an empty editable Paper Album',
   await page.getByRole('button', { name: 'Layers', exact: true }).click();
   await page.getByRole('button', { name: /Lunar field notes/ }).click();
   await page.getByRole('textbox', { name: 'Caption text' }).fill('My field notes');
+  await page.getByLabel('Project options').click();
+  await page.getByRole('button', { name: 'Save as template' }).click();
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Field notes template');
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
   await page.getByRole('button', { name: 'Projects', exact: true }).click();
   await page.getByRole('button', { name: 'Home', exact: true }).click();
-  await page.getByRole('button', { name: 'Start blank' }).click();
+  await page.getByRole('button', { name: 'New carousel' }).click();
+  const custom = page.getByRole('region', { name: 'Custom templates' });
+  await custom.getByRole('button', { name: /Field notes template.*4:5.*5 slides.*9 photo slots/ }).click();
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Second field notes');
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await page.getByRole('button', { name: 'Layers', exact: true }).click();
+  await expect(page.getByRole('button', { name: /My field notes/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Projects', exact: true }).click();
+  await page.getByRole('button', { name: 'Home', exact: true }).click();
+  await page.getByRole('button', { name: 'New carousel' }).click();
+  await page.getByRole('button', { name: 'Blank 4:5' }).click();
   await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Blank study');
   await page.getByRole('button', { name: 'Create', exact: true }).click();
   await expect(page.getByRole('textbox', { name: 'Project name' })).toHaveValue('Blank study');
+});
+
+test('Home resumes a saved carousel with its placed artwork at minimum window size', async ({ page }) => {
+  await page.setViewportSize({ width: 760, height: 600 });
+  await mockDesktop(page);
+  await importAll(page);
+  await createCarousel(page, /^Portrait/, 'Field study');
+  await page.locator('#canvas-host canvas').first().click({ position: { x: 140, y: 125 } });
+  await page.getByRole('button', { name: 'Use Photo 01.png' }).click();
+  await expect(page.locator('#save-state')).toHaveText('Saved locally');
+
+  await page.reload();
+  const resume = page.getByRole('region', { name: 'Recent projects' }).getByRole('button', { name: 'Resume Field study' });
+  const artwork = resume.locator('canvas');
+  await expect(artwork).toBeVisible();
+  await expect.poll(() => artwork.evaluate(canvas => Array.from(canvas.getContext('2d').getImageData(canvas.width / 2, canvas.height / 2, 1, 1).data)))
+    .toEqual([52, 141, 173, 255]);
+  const bounds = await resume.boundingBox();
+  expect(bounds.x + bounds.width).toBeLessThanOrEqual(760);
+  expect(bounds.y + bounds.height).toBeLessThanOrEqual(571);
+
+  await resume.press('Enter');
+  await expect(page.getByRole('textbox', { name: 'Project name' })).toHaveValue('Field study');
+  const composition = page.locator('#canvas-host canvas').first();
+  await expect.poll(() => composition.evaluate(canvas => Array.from(canvas.getContext('2d').getImageData(canvas.width / 2, canvas.height / 2, 1, 1).data)))
+    .toEqual([52, 141, 173, 255]);
 });
 
 test('new editor opens on a continuous canvas with the insertion dock', async ({ page }) => {
@@ -928,7 +988,7 @@ test('dragging a frame is one undoable edit and redo survives reopening', async 
   await page.getByRole('button', { name: 'Redo', exact: true }).click();
   await expect(x).toHaveValue(moved);
   await page.reload();
-  await page.getByRole('button', { name: 'Untitled carousel', exact: true }).click();
+  await page.getByRole('button', { name: 'Resume Untitled carousel', exact: true }).click();
   await page.getByRole('button', { name: 'Layers', exact: true }).click();
   await expect(x).toHaveValue(moved);
 });
