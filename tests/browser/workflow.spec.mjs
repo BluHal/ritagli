@@ -843,6 +843,12 @@ for (const viewport of [{ width: 760, height: 600 }, { width: 1340, height: 850 
     const propertiesPanel = page.getByRole('complementary', { name: 'Properties', exact: true });
     await propertiesToggle(page).click();
     await expect(propertiesPanel.getByRole('heading', { name: 'Frame 1 · Photo 01.png' })).toBeVisible();
+    const closeProperties = propertiesPanel.getByRole('button', { name: 'Close inspector' });
+    await boundsInWindow(closeProperties);
+    expect(await closeProperties.evaluate(button => {
+      const { x, y, width, height } = button.getBoundingClientRect();
+      return button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+    })).toBe(true);
     await expect(properties).toBeHidden();
     await expect(photos).toHaveAttribute('aria-expanded', String(!compact));
     await expectFixedControls();
