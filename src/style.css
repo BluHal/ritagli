@@ -331,8 +331,40 @@ p, .hint { color: var(--muted); line-height: 1.55; }
   min-width: 0;
 }
 .canvas-host, .swipe { overflow: auto hidden; position: relative; overscroll-behavior-inline: contain; }
+.canvas-stage { min-height: 0; position: relative; }
+.canvas-stage .canvas-host { height: 100%; }
 .canvas-host { scrollbar-width: thin; scrollbar-color: #747a75 transparent; }
 .canvas-host:focus-visible { outline-offset: -2px; }
+#selection-actions {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--panel);
+}
+#selection-actions[hidden], #selection-menu[hidden] { display: none; }
+#selection-actions button { white-space: nowrap; }
+#selection-actions > button { min-height: 32px; padding: 4px 8px; }
+#selection-menu {
+  position: absolute;
+  z-index: 1;
+  display: grid;
+  width: max-content;
+  overflow: auto;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--panel);
+}
+#selection-menu button { text-align: left; }
+.editing #selection-actions button { background: transparent; border-color: transparent; }
+.editing #selection-actions button:hover:not(:disabled) { background: var(--quiet); border-color: var(--line); }
+.editing #selection-actions button[aria-expanded=true] { background: var(--selected); border-color: var(--selected-line); }
 .film { box-sizing: content-box; width: max-content; min-height: 100%; display: flex; align-items: center; padding-inline: max(0px, calc((100% - var(--slide-width)) / 2)); }
 .slide-panel { flex: 0 0 var(--slide-width); position: relative; }
 .slide-panel canvas { display: block; width: var(--slide-width); touch-action: none; user-select: none; }
@@ -515,6 +547,21 @@ p, .hint { color: var(--muted); line-height: 1.55; }
 .inspector section { padding-bottom: 12px; margin-bottom: 12px; border-bottom: 1px solid var(--line); display: grid; gap: 9px; }
 .inspector button:not(.editor-button) { min-height: 30px; padding: 4px 7px; font-size: 12px; }
 .inspector .hint, .tray-photos .hint { font-size: 12px; }
+.properties-target { margin: 0 0 12px; font-size: 14px; overflow-wrap: anywhere; }
+.properties-actions, .media-adjustment { display: grid; gap: 10px; }
+.properties-actions { grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); margin-bottom: 12px; }
+.inspector .dock-detail { flex-wrap: wrap; padding-inline: 0; }
+.inspector .dock-detail .dock-fields { flex-wrap: wrap; }
+.adjustment-modes > button { flex: 1; }
+.editing .adjustment-modes button[aria-pressed=true] {
+  background: var(--selected);
+  border-color: var(--selected-line);
+  color: var(--accent);
+}
+.adjustment-field { display: grid; gap: 5px; font-size: 12px; color: var(--muted); }
+.adjustment-field input { width: 100%; }
+.adjustment-actions { display: flex; gap: 4px; justify-content: flex-end; }
+.adjustment-actions [data-action="reset-adjustment"] { margin-inline-end: auto; }
 .layer-list { display: grid; gap: 3px; overflow-y: auto; padding: 3px; margin: -3px; }
 .layer-item { position: relative; display: flex; align-items: center; gap: 8px; min-width: 0; text-align: left; cursor: grab; user-select: none; }
 .editing .layer-item:not([aria-pressed=true]) { background: transparent; border-color: transparent; }
