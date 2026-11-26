@@ -658,6 +658,7 @@ for (const viewport of [{ width: 760, height: 600 }, { width: 1340, height: 850 
     const preview = page.getByRole('button', { name: 'Preview', exact: true });
     const exportButton = page.getByRole('button', { name: /^Export/ });
     const next = page.getByRole('button', { name: 'Next slide' });
+    const jump = page.getByRole('combobox', { name: 'Jump to slide' });
     const compact = viewport.width === 760;
 
     const boundsInWindow = async (element) => {
@@ -695,7 +696,7 @@ for (const viewport of [{ width: 760, height: 600 }, { width: 1340, height: 850 
     const canvas = await boundsInWindow(host);
     const propertiesBounds = await boundsInWindow(properties);
     expect(canvas.right).toBeLessThanOrEqual(propertiesBounds.x);
-    for (const control of [preview, exportButton, next]) await boundsInWindow(control);
+    for (const control of [preview, exportButton, jump, next]) await boundsInWindow(control);
 
     await photos.click();
     if (!compact) await photos.click();
@@ -736,6 +737,13 @@ for (const viewport of [{ width: 760, height: 600 }, { width: 1340, height: 850 
     await expect(swipe.locator('#preview-counter')).toHaveText('2 / 4');
     await swipe.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(preview).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(fill).toBeFocused();
+    await expect(properties).toBeHidden();
+    await expect(library).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(photos).toBeFocused();
+    await expect(library).toBeHidden();
     await exportButton.click();
     await expect(page.getByRole('status')).toContainText('Exported');
   });

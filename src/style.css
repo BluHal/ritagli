@@ -223,7 +223,9 @@ p, .hint { color: var(--muted); line-height: 1.55; }
 .editor-recovery button { margin: 4px 0 6px; }
 .slide-navigation { display: flex; justify-content: center; align-items: center; gap: 11px; padding: 2px 8px 12px; }
 .slide-navigation .editor-button { border-radius: 50%; }
-#slide-jump { width: auto; font-size: 12px; font-variant-numeric: tabular-nums; }
+.slide-picker { position: relative; display: inline-flex; }
+#slide-jump { appearance: none; width: auto; padding: 5px 28px 5px 10px; font-variant-numeric: tabular-nums; cursor: pointer; }
+.slide-picker svg { position: absolute; inset-inline-end: 8px; top: 50%; translate: 0 -50%; width: 15px; pointer-events: none; }
 .editor-dock { padding-block: 9px; border-top: 1px solid #2c2c36; background: #1c1d25; }
 .editor-tools { display: flex; align-items: center; gap: 2px; min-width: 0; overflow-x: auto; padding: 3px; scrollbar-width: thin; }
 .editor-tools .editor-button { flex: none; background: transparent; border-color: transparent; }

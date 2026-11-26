@@ -782,8 +782,12 @@ function drawEditor() {
           <button data-action="fit" aria-pressed="${fitEntire}">Fit entire carousel</button>
           <button data-action="cuts" aria-pressed="${showCuts}">Show cuts</button>
           ${editorButton('prev-slide', 'Previous slide', 'back', { compact: true })}
-          <select id="slide-jump" aria-label="Jump to slide">${Array.from({ length: current.composition.count }, (_, index) =>
-            option(String(index), `Slide ${index + 1} of ${current.composition.count}`, String(activeSlide))).join('')}</select>
+          <label class="slide-picker">
+            <span class="sr-only">Jump to slide</span>
+            <select id="slide-jump">${Array.from({ length: current.composition.count }, (_, index) =>
+              option(String(index), `Slide ${index + 1} of ${current.composition.count}`, String(activeSlide))).join('')}</select>
+            ${icon('down')}
+          </label>
           ${editorButton('next-slide', 'Next slide', 'forward', { compact: true })}
         </div>
       </section>
