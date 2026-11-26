@@ -1,32 +1,59 @@
 # Product Brief
 
+This brief describes the approved product behavior. See the [design direction](../DESIGN.md) for shared interaction rules and acceptance criteria and the [desktop validation](DESKTOP_VALIDATION.md) for evidence from the beta.
+
 ## Goal
 
-Build an installable, offline carousel editor for macOS and Windows. The primary user develops camera photos before importing them. A desktop workspace gives them room to review a full shoot, choose what to publish, and compose a continuous Instagram carousel. Accounts, cloud sync, direct publishing, RAW development, and photo adjustments beyond cropping are outside the initial scope.
+Build an installable carousel editor for macOS and Windows with offline editing and local export. The primary user develops camera photos before importing them. A desktop workspace gives them room to review a full shoot, choose what to publish, and compose a continuous Instagram carousel. Offer direct Instagram publishing from a project when online. Ritagli accounts, cloud sync, RAW development, and photo adjustments beyond cropping are outside the initial scope.
+
+## Navigation and Home
+
+Home, Library, and Projects are global destinations. The editor is the workspace for one open project. New carousel starts a blank project or opens the built-in and custom template catalog. Provide direct access to the catalog from Home.
+
+Home gives returning users a direct way to resume a recent project with a recognizable thumbnail of their work. The Photo Library is also useful without an open project, for reviewing and organizing shoots stored across folders.
+
+Let users swipe through a finished example from the Home template showcase before creating a project. Use sample photos and captions to show how the slides work together. Create a project with empty photo slots when the user chooses Use this template.
+
+Feature Paper Album as the lead example on Home, alongside a photo-led layout with fewer decorative elements. Paper Album should show the range of a handmade album through a connected sequence of photos, captions, and stickers. Vary the density across slides and carry selected images across slide boundaries.
+
+## Visual direction
+
+Use a dark editorial workspace with a neutral editor. Apply common action, selection, focus, and feedback rules throughout the app. Let the photographs and compositions carry the visual character, especially in the examples on Home.
 
 ## Primary workflow
 
-1. Import a shoot into the photo library and review the images at a comfortable size.
-2. Browse the template catalog to create a project or start with a blank canvas. Show the aspect ratio, slide count, and number of photo slots on each template preview.
-3. Open Project Photos in the editor and choose photos for this project from the photo library. Save the selection with the project and allow edits to it later.
-4. Open a template with empty photo slots. Clicking a slot opens a picker limited to the project's selected photos. Clicking a filled slot can replace the photo. Support dragging photos from the project selection onto the canvas as well.
-5. Refine the composition, swipe through the preview, and export the slides to disk.
+1. Review an imported shoot in the Photo Library and organize it into albums as needed. Users with media already chosen can start in the editor and import when they need to place it.
+2. Start with a blank canvas or browse the template catalog. Show the aspect ratio, slide count, and number of photo slots on each template preview.
+3. Open the Photo Library beside the canvas when needed. Keep the library panel hidden by default. Browse the full collection or choose an album, and preserve that browse context between placements.
+4. Place media directly by dragging it into a slot or opening the picker from the slot. Both paths are available when the project opens. Click a filled frame to select it and show its editing actions.
+5. Refine the composition. Use Preview when needed to check how the carousel swipes, and export the slides directly to disk. Instagram publishing is a later milestone.
 
 ## Photo library
 
-- Register JPEG and PNG files from file pickers or Finder and File Explorer drag and drop. Import folders recursively. Reimporting a folder adds new paths without duplicating existing library entries.
-- Store file references and small generated thumbnails. Retain the original files at their current locations. Use original image data for export.
-- Provide an All Photos view with filename search, favorites and missing-original filters, sorting by file modification date or name, zoomable thumbnails, user-created albums, a Favorites view, and a large preview navigable with arrow keys. A photo may belong to multiple albums. Global favorites and project selections are independent.
-- Identify missing originals in the library and in projects. Let the user choose a replacement folder to relink its photos together while preserving album membership and project edits.
+- Accept JPEG and PNG files and [supported MP4 clips](VIDEO.md) from file pickers or Finder and File Explorer drag and drop. Find supported media in selected folders recursively. Show the candidates before import, and let the user select individual items or import all supported items shown from the chosen source.
+- Offer Library only, an existing album, or a new named album as the destination. Show which candidates are already in the Library or the destination album. Reuse existing entries when an original is already registered and add its album membership when requested.
+- Store file references and generated thumbnails. Originals stay at their existing paths, and Ritagli uses available originals for rendering.
+- Provide filename search, favorites, sorting by file modification date or name, zoomable thumbnails, albums, and a large preview with arrow-key navigation. An item can belong to more than one album. Removing it from an album leaves its Library entry and placements intact.
+- Show unavailable originals in a recovery context and exclude them from normal placement choices. Retain their Library entries, album memberships, and placements through an unavailable-file check. Offer folder relinking. If the original becomes available again, the existing placement can render with its saved geometry and crop.
 
 ## Projects and editing
 
-- Show saved carousels in a Projects view. Autosave the selection, template, and composition so the project can reopen where the user left off. Support project duplication for reusing edited layouts.
+- Provide Undo and Redo arrow buttons in the editor to step backward and forward through project edits. Treat a continuous edit gesture, such as dragging an element, as one change.
+- Offer 4:5, 3:4, 9:16, 1:1, and Custom aspect ratios in the project properties. The selected ratio applies to each slide in the project. Preview changes to an existing project’s ratio before applying them. Keep each element’s placement, scale, and crop while the canvas and slide cuts change. Applying the change is undoable.
+- Show saved carousels in a Projects view. Autosave the project and composition so users can reopen their work. Support project duplication for reusing edited layouts.
 - Offer a basic transferable project file as a lower priority. It stores edits and photo references. The receiving computer can relink the separately available originals.
-- Show a continuous horizontal canvas with slide boundaries visible during editing. A photo or texture can span a boundary. Support moving, resizing, and layering photo frames. Cropping adjusts the image inside the frame and remains editable.
-- Treat the applied template as an editable starting point. Allow adding, moving, resizing, and removing frames, editing titles and captions, and changing simple borders and fills.
-- Changing the template from within a project asks for confirmation, retains the selected photos, and opens the new layout with empty slots. In this flow, prioritize layouts with room for the selection and keep the full catalog available. The user can restore the prior composition. Allow adding blank slides at the end and removing slides from the end without reflowing earlier slides.
-- Removing a photo from the project selection preserves any placements and crops in the composition. Support dragging to reorder layers and pressing Delete to remove the selected layer.
+- Show the carousel as one continuous horizontal composition in the editor, with no gaps or visible dividers between slides in the default view. A photo or texture can span a slide boundary. On first opening a project, frame the first two slides together at a workable scale, or the single slide if there is only one. Provide compact slide-position navigation with direct jump targets, a Fit Entire Carousel action, and a Show Cuts toggle. Keep the cut guides hidden by default and omit them from previews and rendered output. Slice the composition into individual slides for export and publishing.
+- Keep Add reachable with or without a selected element. Its actions are Media, Text, Sticker, Frame, and Grid. Media accepts photos and video. Select each newly inserted element and show contextual commands that identify the target.
+- Let users move selected elements directly on the canvas. Show handles for resizing and rotation. Dragging a selected frame in the normal editor moves the frame. Use an explicit, keyboard-reachable command to reframe or crop media inside the fixed frame. A double-click on a filled frame or cell can provide a shortcut. Show eight handles for Crop and illustrated presets for 1:1, 2:3, 3:4, 4:3, 4:5, 9:16, and 16:9. Done applies the draft adjustment as one undoable change. Escape discards the draft adjustment and returns to the selection.
+- Media inserts the chosen photo or video directly on the canvas. Frame inserts an empty frame in a chosen style so the user can place it before filling it.
+- Text enters direct editing mode on the canvas immediately after insertion. Offer quick styles for handwritten notes, labels, and titles. Text editing commands include font, alignment, size, position, opacity, and color.
+- Include a small original sticker set for Paper Album: paper tape, photo corners, place and date labels, paper scraps, and pen marks. Let users move, rotate, and resize each sticker on the canvas. Expand the collection later with externally sourced stickers licensed for redistribution.
+- Offer grid presets with regular and asymmetric arrangements. Insert a grid as a group of frames with independently editable photo or video content in every cell. Let users move and resize the group, change its layout, adjust the gap width, and drag the dividers directly on the canvas to change cell sizes.
+- Let users move, resize, rotate, layer, duplicate, and delete a selected photo frame, and edit its border. Keep the source aspect ratio when scaling media. Crop overflow at canvas and frame boundaries. Cropping adjusts the visible area inside the frame. Replace Photo opens the photo picker and changes only the photo reference, preserving the frame geometry, layer position, border, and crop settings.
+- Treat the applied template as an editable starting point. Keep its frames, captions, labels, and stickers editable in the new project. Allow adding, moving, resizing, and removing frames and stickers, editing titles and captions, and changing simple borders and fills.
+- Let users save an edited composition as a custom template that can start a new project. Open new projects with empty photo slots while preserving frame geometry, including frames spanning slide boundaries. Preserve existing text and its placement as editable content. Duplicate a project to reuse its composition with the placed photos.
+- Changing the template from within a project asks for confirmation and opens the new layout with empty slots. Keep the full catalog available and allow the user to restore the prior composition. Allow adding blank slides at the end and removing slides from the end without reflowing earlier slides.
+- Provide a layer stack that selects items on the canvas and supports reordering, bringing layers forward, sending them backward, and pressing Delete to remove the selected layer.
 
 ## Built-in templates
 
@@ -48,7 +75,7 @@ Monthly shows an editable month title on the first slide and editable week label
 
 ## Colors and textures
 
-Offer a built-in color palette, a custom color picker, and eight textures with adjustable intensity. A user can fill the whole carousel, one slide, or an empty photo slot. A carousel-wide background should continue across slide boundaries. Applying a color or texture inside a slot marks it as filled for export.
+Offer a built-in color palette, a custom color picker, and eight textures with adjustable intensity. A user can fill the whole carousel, one slide, or an empty photo slot. A carousel-wide background should continue across slide boundaries. A color or texture applied inside a slot is part of the composition and appears in preview and export.
 
 | Texture | Visual direction |
 | --- | --- |
@@ -65,6 +92,14 @@ Use Pinterest for texture references and record any access limits. The public gu
 
 ## Preview and export
 
-- Simulate the horizontal swipe of an Instagram carousel with one slide resting in view at a time. Support pointer dragging, trackpad scrolling, and arrow keys. Show neighboring slides during the transition so the user can inspect continuity.
-- Export one JPEG per slide, left to right with zero-padded filenames such as `01.jpg`, to a user-selected folder. Use 1080 × 1350 px for 4:5 and 1080 × 1080 px for 1:1. Use the same composition geometry and fills in preview and export.
-- If photo slots are empty, warn before export and allow the user to proceed. Empty slots show the underlying composition without editor guides. If an original used by the carousel is unavailable, identify it and allow relinking before export.
+- Preview is a read-only simulation of the horizontal swipe of an Instagram carousel. One slide rests in view at a time, with neighboring slides visible during the transition. Support pointer dragging, trackpad scrolling, and arrow keys. Open at the current slide and return to the original editor position and selection on close.
+- Export opens the folder picker directly. Write one file per slide, left to right with zero-padded filenames. Write JPEG for a static slide and silent MP4 for a slide with playable video. Composite the slide’s photos, text, stickers, and other layers into its output. Use 1080 × 1350 px for 4:5, 1080 × 1440 px for 3:4, 1080 × 1920 px for 9:16, and 1080 × 1080 px for 1:1. Use the project’s custom aspect ratio when Custom is selected. Use the same composition geometry and fills in preview and export.
+- Empty frames and unavailable originals render as the underlying composition in preview and output. Export proceeds without a review or confirmation for either condition. Editor guides and recovery indicators stay out of rendered slides. Report the destination and result after writing, make the folder easy to reveal, and report actual write failures.
+
+## Instagram publishing
+
+Add direct publishing after the editor, carousel preview, and local JPEG and MP4 export are working. Use the same slide rendering for local export and publishing.
+
+- Publish the rendered slides in project order as one Instagram carousel through Meta's official Content Publishing API. Support photo-only, video-only, and mixed carousels.
+- Connect an eligible Instagram professional account and request its publishing permission. Keep local export available for manual publishing and offline use.
+- Meta must be able to fetch the rendered files during publishing. The integration needs a way to make those files temporarily reachable over the internet. Project files and original library media remain local. [Meta Content Publishing documentation](https://developers.facebook.com/documentation/instagram-platform/content-publishing)

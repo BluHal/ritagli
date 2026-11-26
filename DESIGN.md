@@ -1,0 +1,54 @@
+# Ritagli design direction
+
+**Status — approved product direction for the redesign.** The acceptance criteria below translate the agreed direction into observable behavior. The [product context](PRODUCT.md) defines the audience and product constraints. The [Product Brief](docs/PRODUCT_BRIEF.md) specifies behavior and catalogs. The [design review](DESIGN-REVIEW.md) records the beta evidence and the proposals considered during the discussion.
+
+## Identity
+
+Ritagli is an offline carousel editor and a standalone Library for local photos and video. A photographer can import and organize a whole shoot, then compose a story from it over several projects. Someone with a finished selection can begin composing immediately. The creative center is a continuous horizontal composition that can carry photographs, captions, and other layers across slide cuts.
+
+The visual direction is a dark editorial worktable. The interface is quiet and precise, with a neutral surround for judging photographs. Let large images, the rhythm of a sequence, and the treatment of the artwork provide character. Paper Album can show layered prints and handwriting. A photo-led carousel should feel equally at home with the same editor chrome.
+
+## Product structure
+
+| Area | Primary job |
+| --- | --- |
+| **Home** | Explain the product on a fresh install and help returning users resume. Show a finished Paper Album sequence and a quieter photo-led example. Make **Import** and **New carousel** easy to find. When projects exist, give recent work a direct resume action and a recognizable thumbnail of the actual composition. |
+| **Library** | Import by reference, inspect the collection, and manage albums without opening a project. An album can serve several carousels. Album membership does not determine which media is placed in any one composition. |
+| **Projects** | Find and reopen saved work. Keep project duplication and file transfer distinct from saving and applying custom templates. |
+| **New carousel** | Start blank or choose a built-in or custom template. Home also provides a direct route to browse the catalog. **Home**, **Library**, and **Projects** are the standing global destinations. |
+| **Editor** | Work on one project. Browse the full Library or an album beside the canvas and place media directly. The per-project shortlist is retired. |
+| **Preview and Export** | Preview shows how the carousel swipes once posted. Close it to return to the same editor position and selection. Export goes straight to the folder picker and reports the result after writing. |
+
+## Shared interaction and visual rules
+
+- **Keep the user's place.** Preserve the active frame or grid cell when choosing or importing media for it. Retain the source album and browse position between placements. On a compact window, keep one auxiliary work panel open at a time and preserve its state when the user switches panels.
+- **Keep command locations predictable.** Add stays reachable while an element is selected. Contextual commands identify the active target. A drag in normal frame selection moves the frame. A labeled mode makes it clear when a drag moves media inside its frame. Done applies the draft as one undoable edit. Escape discards it and restores selection focus.
+- **Give the composition room.** Keep the canvas continuous and show cuts on demand. Use a compact position indicator with the slide count and jump targets. Reserve the workspace for editing and keep the swipe preview read-only.
+- **Give actions and states a consistent meaning.** Use shared patterns for primary and secondary actions, selection, keyboard focus, warnings, and errors across Home, Library, Projects, and the editor. Distinguish states with label, shape, or icon as well as color. Buttons, menus, and pickers should offer the same cues when they do the same job.
+- **Keep movement tied to the task.** Dragging tracks input directly. Panel and mode changes should make the new context and focus apparent. Swipe movement should preserve the relationship between neighboring slides. Reduced motion should preserve the same navigation and feedback.
+- **Keep recovery in the Library and editor.** Unavailable originals disappear from normal placement choices. Their references, album memberships, and existing placements remain recoverable. When the medium cannot render, preview and export show the underlying composition. Recovery cues belong to the editor and Library.
+- **Make intentional blank space possible.** The folder picker is the first export step. Empty frames, intentionally empty slides, and unavailable originals do not trigger export review or confirmation. Report the actual save result and offer a way to reveal the destination.
+
+## Acceptance criteria
+
+| Scenario | Observable result |
+| --- | --- |
+| First launch and return | Home shows the finished Paper Album and photo-led example with direct import and creation actions. After a carousel is saved, Home offers a direct resume action with artwork from that project. The global Library can be opened and used with no project open. |
+| Import part of a shoot | From Import, choose photos or clips from a selected folder, then register selected items or all supported items shown. Library only, an existing album, and a newly named album are valid destinations. Originals remain on disk at their existing paths. |
+| Reimport into another album | Import 30 of 50 files, then import all 50 into an album. The first 30 references are reused, 20 new references are registered, and the album contains all 50. A previously registered item can join another album without another Library entry. |
+| Reuse an album across projects | Browse one 50-item album from two separate projects. Place different subsets in each by clicking or dragging, without a separate selection step. The album still contains all 50 items. Returning to the browser for another placement preserves the album and browse position. |
+| Import during placement | Open an empty frame or grid cell in a project with no usable media. Import available media and return to the same target to place it. Canceling the import returns to the original context. |
+| Temporary loss of originals | Disconnect a source folder or drive containing photo and video originals already placed in a project. They are unavailable for new placements, existing album memberships and edits remain, and relinking or restoring the source makes the original placements render again. |
+| Compose and crop | Select a frame and reach Add without clearing the selection first. Drag the selected frame in normal mode. Enter the media adjustment mode using a labeled control. Escape restores the prior crop and Done commits one undoable change, with the frame itself fixed during the adjustment. |
+| Work at minimum window size | At 760 × 600, swap between the Library and properties with the current edit still in context. Preview, Export, slide navigation, and the active mode's exit are visible and reachable. Focus remains visible and panels and editor controls do not overlap. |
+| Preview a seam and return | Open Preview while working on slide 3 and swipe past slide 4. The preview shows one slide at rest and the neighboring slide during movement. It offers no editing controls. Closing it restores the position and selection from before Preview opened. |
+| Export a deliberately sparse carousel | Export a project with a blank slide, an unfilled frame, and an unavailable original. The first step is the folder picker. One numbered file per slide is written in order. Output and preview show the same composition, including any frame styling, with no editor overlays or missing-media markers. An unavailable clip contributes no motion. |
+| Confirm delivery | A successful export identifies the destination and offers a way to reveal it in the file manager. A write failure reports the error instead of reporting success. Complete the same flow offline. |
+
+Use synthetic fixtures for the workflow checks and verify the redesign in the macOS and Windows desktop WebViews. Include a layered Paper Album and a photo-led composition when reviewing the common visual system. Historical beta results are recorded separately. [Desktop validation](docs/DESKTOP_VALIDATION.md)
+
+## Boundaries and decisions still open
+
+- Typography remains a major design decision. Evaluate editorial headings and working text at actual desktop sizes, including the minimum window. Typeface, scale, weights, and the exact palette remain open. The numerical proposals in the review are exploration inputs.
+- The placement of individual commands, responsive transitions, and the detailed visual design of the shared components remain open within the interaction rules above.
+- The [desktop stack decision](docs/adr/0001-desktop-stack.md) still governs the macOS and Windows implementation. The redesign introduces no new architecture choice. Direct Instagram publishing remains a later milestone, with local preview and export available offline.
