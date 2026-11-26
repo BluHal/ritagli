@@ -1417,8 +1417,13 @@ test('unavailable JPEG and H.264 Originals leave the composition visible and rel
   const clipPixel = await pixel(2);
   await preview.getByRole('button', { name: 'Close', exact: true }).click();
 
-  // Disconnect the originals while the editor still has both media sources cached.
+  // Disconnect the originals without a window focus event from the system.
   await page.evaluate(() => { window.testDesktop.missing = ['jpeg', 'clip']; });
+  await page.getByRole('button', { name: 'Photos', exact: true }).click();
+  const openLibrary = page.getByRole('complementary', { name: 'Photo Library', exact: true });
+  await expect(openLibrary.getByRole('button', { name: 'Place Photo 01.png' })).toBeVisible();
+  await expect(openLibrary.getByRole('button', { name: /^Place Recovery/ })).toHaveCount(0, { timeout: 1000 });
+  await openLibrary.getByRole('button', { name: 'Close Photo Library' }).click();
   expect(await exportDimensions(page)).toEqual([
     ['01.jpg', 1080, 1350], ['02.jpg', 1080, 1350], ['03.jpg', 1080, 1350], ['04.jpg', 1080, 1350],
   ]);

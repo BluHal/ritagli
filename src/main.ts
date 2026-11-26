@@ -346,7 +346,10 @@ function show(viewName: View) {
   }
   root.classList.toggle('editing', view === 'editor' || view === 'change-template');
   drawHeader();
-  if (view === 'library') drawLibrary();
+  if (view === 'library') {
+    drawLibrary();
+    void refreshMissing().catch(report);
+  }
   if (view === 'home') drawHome();
   if (view === 'projects') drawProjects();
   if (view === 'templates' || view === 'change-template') drawTemplates(view === 'change-template');
@@ -1302,6 +1305,7 @@ function openPicker(layerId?: string, importedIds: string[] = []) {
   'Photo Library picker', 'picker-dialog');
   placementPicker = { layerId, importedIds };
   drawPlacementResults('picker');
+  void refreshMissing().catch(report);
 }
 
 let pendingFormat: Pick<Composition, 'ratio' | 'customRatio' | 'pageHeight'> | undefined;
@@ -1774,7 +1778,10 @@ async function act(action: string) {
       const expanded = workspace.querySelector(`[data-action="panel:${arg}"]`)?.getAttribute('aria-expanded') === 'true';
       if (arg === 'photos') {
         showPhotos = !expanded;
-        if (showPhotos) lastEditorPanel = 'photos';
+        if (showPhotos) {
+          lastEditorPanel = 'photos';
+          void refreshMissing().catch(report);
+        }
       } else if (arg === 'layers' || arg === 'fill') {
         inspectorMode = expanded ? undefined : arg;
         if (inspectorMode) lastEditorPanel = 'inspector';
