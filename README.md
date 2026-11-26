@@ -1,10 +1,10 @@
 # Ritagli
 
-An offline photo carousel editor for macOS and Windows. Select photos from a local library, compose them across slides using editable templates, and export numbered JPEGs.
+An offline carousel editor and local photo library for macOS and Windows. Organize photos and video clips by reference, compose them across slides, and export numbered JPEGs and silent MP4s.
 
 ## Start a development session
 
-Open this folder as the agent's workspace and use [Development Prompt](docs/DEVELOPMENT_PROMPT.md) to start the session. The [Product Brief](docs/PRODUCT_BRIEF.md) defines the agreed behavior and the [Agent Instructions](AGENTS.md) define the repository's language rules.
+Open this folder as the agent's workspace and use [Development Prompt](docs/DEVELOPMENT_PROMPT.md) to start the session. The [Product Brief](docs/PRODUCT_BRIEF.md) defines the agreed behavior, the [design direction](DESIGN.md) records the redesign and its acceptance criteria, and the [Agent Instructions](AGENTS.md) define the repository's language rules.
 
 The [desktop stack decision](docs/adr/0001-desktop-stack.md) records the agreed starting stack and the checks required to confirm it on macOS and Windows.
 

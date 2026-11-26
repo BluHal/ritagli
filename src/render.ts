@@ -127,11 +127,17 @@ export function drawFill(ctx: CanvasRenderingContext2D, fill: Fill, box: Rect) {
   ctx.restore();
 }
 
+export interface MediaAdjustment {
+  id: string;
+  mode: 'crop' | 'reframe';
+  crop: Frame['crop'];
+}
+
 export interface Guides {
   active?: string;
   missing: ReadonlySet<string>;
   gallery?: boolean;
-  crop?: boolean;
+  adjustment?: MediaAdjustment;
 }
 
 export function renderSlide(
@@ -150,7 +156,11 @@ export function renderSlide(
   if (fill) drawFill(ctx, fill, slideBox);
 
   const galleryColors = ['#84939c', '#ac8776', '#7c8b80', '#b6a491', '#646f7b', '#a9afb2'];
-  for (const [index, layer] of visibleLayers(composition).entries()) {
+  for (const [index, original] of visibleLayers(composition).entries()) {
+    const adjustment = guides?.adjustment;
+    const layer = original.kind === 'frame' && adjustment?.id === original.id
+      ? { ...original, crop: adjustment.crop }
+      : original;
     const rotation = layer.rotation ?? 0;
     if (!layerIntersectsSlide(layer, slide, slideWidth)) continue;
     const { x, y, w, h } = layer;
@@ -285,7 +295,7 @@ export function renderSlide(
       ctx.strokeRect(x, y, layerWidth(layer), h);
       ctx.fillStyle = '#645299';
       const media = layer.kind === 'frame' && layer.photoId ? imageFor(layer.photoId) : undefined;
-      if (guides.crop && layer.kind === 'frame' && media) {
+      if (adjustment?.mode === 'crop' && layer.kind === 'frame' && media) {
         const { image, selection } = cropEditor(layer, media);
         ctx.fillStyle = '#24212b';
         ctx.fillRect(x, y, layerWidth(layer), h);
@@ -298,7 +308,7 @@ export function renderSlide(
           ctx.strokeStyle = '#645299';
           ctx.strokeRect(handle.x - 4, handle.y - 4, 8, 8);
         }
-      } else ctx.fillRect(x + layerWidth(layer) - 10, y + h - 10, 10, 10);
+      } else if (!adjustment) ctx.fillRect(x + layerWidth(layer) - 10, y + h - 10, 10, 10);
     }
     ctx.restore();
   }

@@ -11,6 +11,7 @@ import {
 import type { Composition, Fill, Photo, Project, Ratio, Template } from './project';
 import { files, photoImage } from './desktop';
 import { drawFrameImage, drawFill, jpegSlide, renderSlide } from './render';
+import type { MediaAdjustment } from './render';
 import { addLayer, fillStyle, gallery, preview, studio } from './studio';
 
 type View = 'home' | 'library' | 'projects' | 'templates' | 'change-template' | 'editor';
@@ -25,6 +26,7 @@ const icons = {
   back: '<path d="m14 5-7 7 7 7"/>',
   forward: '<path d="m10 5 7 7-7 7"/>',
   down: '<path d="m6 9 6 6 6-6"/>',
+  add: '<path d="M5 12h14M12 5v14"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
   photos: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="9" r="1.5"/><path d="m4 17 5-4 3 2 4-5 4 5"/>',
   frame: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8.5 12h7M12 8.5v7"/>',
@@ -60,8 +62,7 @@ let placementBrowser: PlacementBrowser;
 let placementPicker: { layerId?: string } | undefined;
 let activeLayer: string | undefined;
 let activeSlide = 0;
-let crop = false;
-let reframe = false;
+let mediaAdjustment: MediaAdjustment | undefined;
 const cropRatios = ['1:1', '2:3', '3:4', '4:3', '4:5', '9:16', '16:9'];
 let fitEntire = false;
 let showCuts = false;
@@ -82,6 +83,7 @@ let saving: Promise<void> | undefined;
 let photoIndex = new Map<string, Photo>();
 const missing = new Set<string>();
 const images = new Map<string, Media>();
+const pendingImages = new Map<string, symbol>();
 let playback = 0;
 let playbackStarted = 0;
 
@@ -89,6 +91,7 @@ function removeMedia(id: string) {
   const source = images.get(id);
   if (source && isVideo(source)) disposeVideo(source);
   images.delete(id);
+  pendingImages.delete(id);
 }
 
 function updatePlayback(now: number) {
@@ -115,14 +118,13 @@ function updatePlayback(now: number) {
   swiping?.redraw();
   playback = requestAnimationFrame(updatePlayback);
 }
-const pendingImages = new Map<string, string>();
 let editor: ReturnType<typeof studio> | undefined;
 let swiping: ReturnType<typeof preview> | undefined;
 let disposeThumbnails: (() => void) | undefined;
 let disposePickerThumbnails: (() => void) | undefined;
 let disposeProjectArtwork: (() => void) | undefined;
 let resizeObserver: ResizeObserver | undefined;
-let missingRevision = 0;
+let missingCheck: Promise<void> | undefined;
 
 const project = () => library.projects.find((item) => item.id === library.active);
 const selectedLayer = () => project() && findLayer(project()!.composition, activeLayer);
@@ -168,14 +170,14 @@ function updateHistoryButtons() {
   const history = histories.get(library.active ?? '');
   for (const [action, count] of [['undo', history?.past.length], ['redo', history?.future.length]] as const) {
     const control = workspace.querySelector<HTMLButtonElement>(`[data-action="${action}"]`);
-    if (control) control.disabled = !count;
+    if (control) control.disabled = Boolean(mediaAdjustment) || !count;
   }
 }
 
 function travelHistory(action: 'undo' | 'redo') {
   const current = project();
   const history = current && histories.get(current.id);
-  if (!current || !history) return;
+  if (!current || !history || mediaAdjustment) return;
   const [source, destination] = action === 'undo' ? [history.past, history.future] : [history.future, history.past];
   const next = source.pop();
   if (!next) return;
@@ -184,8 +186,7 @@ function travelHistory(action: 'undo' | 'redo') {
   history.present = snapshot(current);
   activeLayer = current.editorLayer;
   activeSlide = current.editorSlide ?? 0;
-  crop = false;
-  reframe = false;
+  mediaAdjustment = undefined;
   current.updated = Date.now();
   persist();
   show('editor');
@@ -233,27 +234,34 @@ function updateIndex() {
   photoIndex = new Map(library.photos.map((photo) => [photo.id, photo]));
 }
 
-async function refreshMissing() {
-  const revision = ++missingRevision;
-  const unavailable = await files.missing(library.photos);
-  if (revision !== missingRevision) return;
-  const reported = new Set(unavailable);
-  const changed = [...missing].some((id) => !reported.has(id)) || unavailable.some((id) => !missing.has(id));
-  for (const id of unavailable) removeMedia(id);
-  missing.clear();
-  unavailable.forEach((id) => missing.add(id));
-  if (changed) {
+function refreshMissing() {
+  const check: Promise<void> = files.missing(library.photos).then((unavailable) => {
+    if (check !== missingCheck) return missingCheck;
+    const reported = new Set(unavailable);
+    const changed = [...missing].some((id) => !reported.has(id)) || unavailable.some((id) => !missing.has(id));
+    if (!changed) return;
+    const inspectedId = previewIds[previewIndex];
+    const inspectedChanged = missing.has(inspectedId) !== reported.has(inspectedId);
+    for (const id of unavailable) removeMedia(id);
+    missing.clear();
+    unavailable.forEach((id) => missing.add(id));
     if (view === 'editor') {
       drawPlacementResults();
+      updateEditorRecovery();
       updateInspector();
       editor?.redraw();
       swiping?.redraw();
       loadEditorImages();
+    } else if (view === 'library') {
+      drawLibrary();
+      if (inspectedChanged && modal.open && modal.classList.contains('photo-dialog')) drawPhotoPreview();
+    } else if (view === 'home' || view === 'projects') {
+      mountProjectArtwork();
     }
-    else if (view === 'library') drawLibrary();
-    else if (view === 'home' || view === 'projects') mountProjectArtwork();
     drawHeader();
-  }
+  });
+  missingCheck = check;
+  return check;
 }
 
 function report(error: unknown) {
@@ -266,20 +274,25 @@ function loadEditorImages() {
   const used = new Set(mediaFrames(current.composition).flatMap((layer) => layer.photoId ? [layer.photoId] : []));
   for (const id of images.keys()) if (!used.has(id)) removeMedia(id);
   for (const photo of photos(used)) {
-    if (missing.has(photo.id) || images.has(photo.id) || pendingImages.get(photo.id) === photo.path) continue;
-    pendingImages.set(photo.id, photo.path);
+    if (missing.has(photo.id) || images.has(photo.id) || pendingImages.has(photo.id)) continue;
+    const request = Symbol();
+    pendingImages.set(photo.id, request);
     void (isClip(photo) ? openVideo(photo) : photoImage(photo, 1250)).then((image) => {
       const stillUsed = project() && mediaFrames(project()!.composition).some(layer => layer.photoId === photo.id);
-      if (stillUsed && !missing.has(photo.id) && photoIndex.get(photo.id)?.path === photo.path) {
+      if (view === 'editor' && stillUsed && pendingImages.get(photo.id) === request && photoIndex.get(photo.id)?.path === photo.path) {
         images.set(photo.id, image);
         if (isVideo(image) && !playback) playback = requestAnimationFrame(updatePlayback);
         editor?.redraw();
         swiping?.redraw();
         paintLayerSamples();
       } else if (isVideo(image)) disposeVideo(image);
-    }).catch((error) => { report(error); void refreshMissing().catch(report); }).finally(() => {
-      if (pendingImages.get(photo.id) === photo.path) pendingImages.delete(photo.id);
-    });
+    }).catch(async (error) => {
+      if (pendingImages.get(photo.id) !== request) return;
+      await refreshMissing();
+      if (pendingImages.get(photo.id) === request) report(error);
+    }).finally(() => {
+      if (pendingImages.get(photo.id) === request) pendingImages.delete(photo.id);
+    }).catch(report);
   }
 }
 
@@ -315,6 +328,7 @@ function show(viewName: View) {
   disposeProjectArtwork?.();
   view = viewName;
   if (view !== 'editor') {
+    mediaAdjustment = undefined;
     for (const id of images.keys()) removeMedia(id);
   }
   root.classList.toggle('editing', view === 'editor' || view === 'change-template');
@@ -465,7 +479,7 @@ function drawLibraryResults() {
   workspace.querySelector('#photo-count')!.textContent = `${shown.length.toLocaleString()} ${shown.length === 1 ? 'photo' : 'photos'}`;
   results.innerHTML = shown.length ? `<div class="photo-grid" style="--thumb-size:${library.zoom}px">${shown.map((photo, index) => `
         <article class="photo-tile">
-          <button type="button" class="photo-preview" data-action="photo:${index}" aria-label="Preview ${escape(photo.name)}">
+          <button type="button" class="photo-preview" data-action="photo:${index}" aria-label="Preview ${escape(photo.name)}"${missing.has(photo.id) ? ' aria-description="Original unavailable"' : ''}>
             ${thumb(photo)}
           </button>
           <div class="photo-meta">
@@ -750,6 +764,7 @@ function drawEditor() {
       </aside>
       <section class="editor-center" aria-label="Carousel">
         <div class="canvas-host ${showCuts ? 'show-cuts' : ''} ${fitEntire ? 'fit-entire' : ''}" id="canvas-host" tabindex="0" aria-label="Continuous canvas"></div>
+        <div class="editor-recovery" aria-live="polite"></div>
         <div class="slide-navigation" role="group" aria-label="Slides">
           <button data-action="fit" aria-pressed="${fitEntire}">Fit entire carousel</button>
           <button data-action="cuts" aria-pressed="${showCuts}">Show cuts</button>
@@ -761,6 +776,16 @@ function drawEditor() {
       <aside class="inspector" id="inspector" aria-label="Inspector" hidden></aside>
     </div>
     <div class="editor-dock">
+      <details class="add-menu">
+        <summary class="editor-button">${icon('add')}<span>Add</span></summary>
+        <div class="project-menu-items">
+          ${editorButton('media', 'Media', 'photos')}
+          ${editorButton('add-text', 'Text', 'caption')}
+          ${editorButton('sticker', 'Sticker', 'fill')}
+          ${editorButton('add-frame', 'Frame', 'frame')}
+          ${editorButton('grid', 'Grid', 'layers')}
+        </div>
+      </details>
       <div class="editor-tools" role="group" aria-label="Editing tools">
       </div>
       ${editorButton('panel:layers', 'Layers', 'layers', { controls: 'inspector' })}
@@ -835,6 +860,19 @@ function changePlacementScope(input: HTMLInputElement | HTMLSelectElement) {
   drawPlacementResults();
 }
 
+function updateEditorRecovery() {
+  const recovery = workspace.querySelector('.editor-recovery');
+  const composition = project()?.composition;
+  if (!recovery || !composition) return;
+  const unavailable = new Set(mediaFrames(composition).map(({ photoId }) => photoId).filter((id) => id && missing.has(id)));
+  const count = unavailable.size;
+  const label = count ? `Relink ${count} missing ${count === 1 ? 'original' : 'originals'}` : '';
+  if (recovery.textContent === label) return;
+  const restoreFocus = recovery.contains(document.activeElement);
+  recovery.innerHTML = count ? button('relink', label, 'warning') : '';
+  if (restoreFocus) (recovery.querySelector('button') ?? workspace.querySelector<HTMLElement>('#canvas-host'))?.focus();
+}
+
 function editorWidth(host: HTMLElement) {
   const composition = project()!.composition;
   const visible = fitEntire ? project()!.composition.count : Math.min(2, project()!.composition.count);
@@ -855,12 +893,14 @@ function buildEditor() {
   const current = project();
   const host = workspace.querySelector<HTMLElement>('#canvas-host');
   if (!current || !host) return;
+  updateEditorRecovery();
   editor?.dispose();
   editor = studio(host, {
-    composition: current.composition, missing, images, active: activeLayer, slide: activeSlide, size: editorWidth(host), crop, reframe,
-    toggleReframe: () => { reframe = !reframe; updateInspector(); buildEditor(); },
+    composition: current.composition, missing, images, active: activeLayer, slide: activeSlide, size: editorWidth(host),
+    adjustment: mediaAdjustment,
+    cropBoundsChanged: updateEditingTools,
     select: (layer) => {
-      if (activeLayer !== layer?.id && (crop || reframe)) { crop = false; reframe = false; queueMicrotask(buildEditor); }
+      host.focus({ preventScroll: true });
       selectEditorLayer(layer?.id);
       updateInspector();
       editor?.select(activeLayer);
@@ -894,24 +934,92 @@ function layerStartSlide(x: number, count: number) {
   return Math.min(count - 1, Math.max(0, Math.floor(x / compositionSlideWidth(project()!.composition))));
 }
 
-function updateInspector() {
-  const tools = workspace.querySelector('.editor-tools');
+function editingTarget(layer: NonNullable<ReturnType<typeof selectedLayer>>) {
+  const layers = project()?.composition.layers ?? [];
+  const index = layers.indexOf(layer);
+  if (layer.kind === 'frame') {
+    if (index >= 0) return `Frame ${index + 1}`;
+    const grid = layers.find(item => item.kind === 'grid' && item.cells.includes(layer));
+    return grid?.kind === 'grid' ? `Grid cell ${grid.cells.indexOf(layer) + 1}` : 'Grid cell';
+  }
+  if (layer.kind === 'text') return 'Text';
+  if (layer.kind === 'grid') return 'Grid';
+  return 'Sticker';
+}
+
+function updateEditingTools() {
+  const tools = workspace.querySelector<HTMLElement>('.editor-tools');
+  if (!tools) return;
   const selected = selectedLayer();
-  if (tools) tools.innerHTML = selected ? [
-    ...(selected.kind === 'frame' ? [button('pick-active', selected.photoId ? 'Replace media' : 'Choose media'), button('crop', crop ? 'Done cropping' : 'Crop media', '', !selected.photoId),
-      ...(crop ? cropRatios.map(label => {
+  const adjustment = mediaAdjustment;
+  const focused = document.activeElement instanceof HTMLElement && tools.contains(document.activeElement)
+    ? document.activeElement
+    : undefined;
+  const host = workspace.querySelector('#canvas-host');
+  tools.classList.toggle('adjusting', Boolean(adjustment));
+  tools.setAttribute('aria-label', adjustment ? 'Adjust media' : 'Editing tools');
+  host?.classList.toggle('adjusting', Boolean(adjustment));
+  if (!selected) {
+    tools.replaceChildren();
+    host?.removeAttribute('aria-describedby');
+    return;
+  }
+  const target = editingTarget(selected);
+  const photo = selected.kind === 'frame' && selected.photoId ? photoIndex.get(selected.photoId) : undefined;
+  const targetLabel = photo ? `${target} · ${photo.name}` : target;
+  const targetText = `<span class="editing-target" id="editing-target" title="${escape(targetLabel)}">${escape(targetLabel)}</span>`;
+  host?.setAttribute('aria-describedby', 'editing-target');
+  tools.innerHTML = targetText + (adjustment ? `
+    <div class="adjustment-modes" role="group" aria-label="Media adjustment mode">
+      <button type="button" data-action="adjust-mode:reframe" aria-pressed="${adjustment.mode === 'reframe'}">Reframe</button>
+      <button type="button" data-action="adjust-mode:crop" aria-pressed="${adjustment.mode === 'crop'}">Crop</button>
+    </div>
+    ${adjustment.mode === 'crop' ? `<label class="adjustment-field">Aspect <select id="crop-ratio">
+      ${option('', 'Original', adjustment.crop.ratio === undefined && !adjustment.crop.bounds ? '' : undefined)}
+      ${adjustment.crop.bounds ? option('custom', 'Custom', 'custom') : ''}
+      ${cropRatios.map(label => {
         const [width, height] = label.split(':').map(Number);
-        return `<button class="crop-preset" data-action="crop-ratio:${width / height}" aria-pressed="${selected.crop.ratio === width / height}"><span aria-hidden="true" style="aspect-ratio:${width}/${height}"></span>${label}</button>`;
-      }) : reframe ? [button('finish-reframe', 'Done reframing')] : [])] : []),
+        return option(String(width / height), label, String(adjustment.crop.ratio));
+      }).join('')}
+    </select></label>` : `<label class="adjustment-field">Zoom <input id="crop-zoom" type="range" min="1" max="4" step="0.01" value="${adjustment.crop.zoom}"></label>`}
+    <div class="adjustment-actions">
+      ${button('reset-adjustment', 'Reset')}${button('cancel-adjustment', 'Cancel')}${button('apply-adjustment', 'Done', 'primary')}
+    </div>
+  ` : [
+    ...(selected.kind === 'frame' ? [button('pick-active', selected.photoId ? 'Replace media' : 'Choose media'),
+      ...(selected.photoId ? [button('adjust-media', 'Adjust media', '', missing.has(selected.photoId))] : [])] : []),
     ...(selected.kind === 'text' ? [button('edit-text', 'Edit text'), button('text-style:handwritten', 'Handwritten'), button('text-style:sans', 'Label'), button('text-style:serif', 'Title')] : []),
-    ...(selected.kind === 'grid' ? [button('grid', 'Grid layout')] : []),
+    ...(selected.kind === 'grid' ? [button('edit-grid', 'Grid layout')] : []),
     ...(selected.kind === 'paper-tape' || (selected.kind === 'frame' && project()?.composition.layers.includes(selected))
       ? [button('rotate-layer', selected.kind === 'paper-tape' ? 'Rotate sticker' : 'Rotate frame')] : []),
     button('duplicate-layer', 'Duplicate layer'), button('remove-layer', 'Delete layer'), button('deselect', 'Done'),
-  ].join('') : [
-    editorButton('media', 'Media', 'photos'), editorButton('add-text', 'Text', 'caption'),
-    editorButton('sticker', 'Sticker', 'fill'), editorButton('add-frame', 'Frame', 'frame'), editorButton('grid', 'Grid', 'layers'),
-  ].join('');
+  ].join(''));
+  if (focused?.dataset.action) focusEditingAction(focused.dataset.action);
+  else if (focused?.id) tools.querySelector<HTMLElement>(`#${CSS.escape(focused.id)}`)?.focus({ preventScroll: true });
+}
+
+function focusEditingAction(action: string) {
+  workspace.querySelector<HTMLButtonElement>(`.editor-tools [data-action="${CSS.escape(action)}"]`)?.focus();
+}
+
+function finishMediaAdjustment(apply: boolean) {
+  const adjustment = mediaAdjustment;
+  if (!adjustment) return;
+  const frame = selectedLayer();
+  mediaAdjustment = undefined;
+  editor?.adjust();
+  if (apply && frame?.kind === 'frame' && frame.id === adjustment.id &&
+      JSON.stringify(frame.crop) !== JSON.stringify(adjustment.crop)) {
+    frame.crop = adjustment.crop;
+    persist(true);
+  }
+  updateInspector();
+  updateHistoryButtons();
+  workspace.querySelector<HTMLElement>('#canvas-host')?.focus({ preventScroll: true });
+}
+
+function updateInspector() {
+  updateEditingTools();
   const panel = workspace.querySelector<HTMLElement>('#inspector');
   const current = project();
   if (!panel || !current || !inspectorMode) return;
@@ -925,7 +1033,7 @@ function updateInspector() {
   panel.innerHTML = `
     <div class="panel-heading"><h2>${inspectorMode === 'layers' ? 'Layers' : 'Fill'}</h2>
       ${editorButton('close-inspector', 'Close inspector', 'close', { compact: true })}</div>
-    <div class="inspector-content">
+    <div class="inspector-content" ${mediaAdjustment ? 'inert' : ''}>
     ${inspectorMode === 'layers' ? `<section>
       <div class="layer-list" role="group" aria-label="Select layer">${current.composition.layers.map((item, index) => {
         const photo = item.kind === 'frame' && item.photoId ? photoIndex.get(item.photoId) : undefined;
@@ -945,9 +1053,6 @@ function updateInspector() {
     ${layer?.kind === 'frame' ? `<section><h2>Photo</h2>
       ${layer.photoId && missing.has(layer.photoId) ? '<p class="warning">Missing original</p>' : ''}
       <div class="button-row">${button('pick-active', layer.photoId ? 'Replace photo' : 'Add photo')}${button('remove-photo', 'Clear photo', '', !layer.photoId)}</div>
-      ${layer.photoId ? `<div class="button-row">${button('crop', crop ? 'Done cropping' : 'Crop photo', crop ? 'current' : '')}${button('reset-crop', 'Reset')}</div>
-        <label class="field-row">Zoom <input id="crop-zoom" type="range" min="1" max="4" step="0.01" value="${layer.crop.zoom}"></label>
-        ${crop ? '<p class="hint">Drag the photo inside its frame.</p>' : ''}` : ''}
       <label class="field-row">Border <input id="border-color" type="color" value="${escape(layer.border ?? '#f9f4e8')}"></label>
       <label class="field-row">Border width <input id="border-width" type="range" min="0" max="25" value="${layer.borderWidth ?? 0}"></label>
     </section>` : layer?.kind === 'grid' ? `<section><h2>Grid</h2>
@@ -1118,7 +1223,7 @@ function openPicker(layerId?: string) {
   const layer = current && findLayer(current.composition, layerId);
   if (!current || (layerId && layer?.kind !== 'frame')) return;
   const title = layer?.kind === 'frame' && layer.photoId ? 'Replace media' : 'Choose media';
-  openModal(`${modalHeading(title)}
+  openModal(`${modalHeading(title, layer ? editingTarget(layer) : '')}
     ${placementControls('picker')}
     <div class="picker-grid" id="placement-results"></div>`, 'Photo Library picker', 'picker-dialog');
   placementPicker = { layerId };
@@ -1186,8 +1291,7 @@ function placePhoto(id: string, layer = selectedLayer()) {
   const existingImage = layer.photoId === id;
   if (!existingImage) assignPhoto(layer, id);
   activeLayer = layer.id;
-  crop = false;
-  reframe = false;
+  mediaAdjustment = undefined;
   updateInspector();
   buildEditor();
   loadEditorImages();
@@ -1360,9 +1464,9 @@ async function relink() {
   library.photos = library.photos.map((photo) => replacements.get(photo.id) ?? photo);
   for (const photo of result.photos) removeMedia(photo.id);
   updateIndex();
+  persist();
   await refreshMissing();
   if (view === 'editor') loadEditorImages();
-  persist();
   announce(`Relinked ${result.photos.length} ${result.photos.length === 1 ? 'photo' : 'photos'}.${result.ambiguous ? ` ${result.ambiguous} could not be matched uniquely.` : ''}`);
 }
 
@@ -1442,8 +1546,7 @@ function activate(item: Project, destination: View, keepPanels = false) {
     persist(true);
   }
   if (!histories.has(item.id)) histories.set(item.id, { past: [], present: snapshot(item), future: [] });
-  crop = false;
-  reframe = false;
+  mediaAdjustment = undefined;
   fillScope = 'carousel';
   persist();
   show(destination);
@@ -1474,6 +1577,9 @@ async function act(action: string) {
   const current = project();
   const layer = selectedLayer();
   if (!ready) return;
+  if (['add-frame', 'add-text', 'insert-sticker', 'insert-grid', 'remove-layer'].includes(command)) {
+    finishMediaAdjustment(false);
+  }
   switch (command) {
     case 'example': {
       const template = featuredTemplates.find(item => item.id === arg);
@@ -1599,8 +1705,7 @@ async function act(action: string) {
       const selection = current && findLayer(current.composition, arg);
       if (!current || !selection) break;
       selectEditorLayer(selection.id);
-      crop = false;
-      reframe = false;
+      mediaAdjustment = undefined;
       activeSlide = layerStartSlide(selection.x, current.composition.count);
       updateInspector();
       buildEditor();
@@ -1621,8 +1726,7 @@ async function act(action: string) {
       break;
     case 'deselect':
       selectEditorLayer();
-      crop = false;
-      reframe = false;
+      mediaAdjustment = undefined;
       updateInspector();
       buildEditor();
       break;
@@ -1677,12 +1781,14 @@ async function act(action: string) {
       }
       break;
     case 'grid':
+    case 'edit-grid':
       openModal(`${modalHeading('Grid layouts')}<div class="picker-grid">${gridPresets
-        .map(([id, name]) => button(`grid-layout:${id}`, name)).join('')}</div>`, 'Grid layouts');
+        .map(([id, name]) => button(`${command === 'grid' ? 'insert-grid' : 'grid-layout'}:${id}`, name)).join('')}</div>`, 'Grid layouts');
       break;
+    case 'insert-grid':
     case 'grid-layout':
       if (current && gridPresets.some(([id]) => id === arg)) {
-        const grid = layer?.kind === 'grid' ? layer : {
+        const grid = command === 'grid-layout' && layer?.kind === 'grid' ? layer : {
           id: crypto.randomUUID(), kind: 'grid' as const, layout: arg, gap: 6, dividers: {}, cells: [],
           x: activeSlide * compositionSlideWidth(current.composition) + 48, y: 72, w: 264, h: 294,
         };
@@ -1721,7 +1827,10 @@ async function act(action: string) {
       }
       pendingFormat = undefined;
       break;
-    case 'preview': showPreview(); break;
+    case 'preview':
+      await refreshMissing();
+      if (view === 'editor' && project() === current && !modal.open) showPreview();
+      break;
     case 'preview-prev': swiping?.step(-1); break;
     case 'preview-next': swiping?.step(1); break;
     case 'prev-slide': editor?.go(activeSlide - 1); break;
@@ -1733,7 +1842,7 @@ async function act(action: string) {
       const count = current.composition.count + (command === 'add-slide' ? 1 : -1);
       setSlideCount(current.composition, count);
       activeSlide = command === 'add-slide' ? count - 1 : Math.min(activeSlide, current.composition.count - 1);
-      if (!selectedLayer()) { activeLayer = undefined; crop = false; }
+      if (!selectedLayer()) { activeLayer = undefined; mediaAdjustment = undefined; }
       persist(true);
       show('editor');
       break;
@@ -1742,8 +1851,7 @@ async function act(action: string) {
     case 'add-text':
       if (current) {
         activeLayer = addLayer(current.composition, activeSlide, command === 'add-frame' ? 'frame' : 'text').id;
-        crop = false;
-        reframe = false;
+        mediaAdjustment = undefined;
         inspectorMode = 'layers';
         syncEditorPanels();
         buildEditor();
@@ -1760,39 +1868,42 @@ async function act(action: string) {
       if (index >= 0) layers.splice(index, 1);
       else if (layer.kind === 'frame') delete layer.photoId;
       activeLayer = undefined;
-      crop = false;
-      reframe = false;
+      mediaAdjustment = undefined;
       updateInspector();
       buildEditor();
       loadEditorImages();
       persist(true);
       break;
     }
-    case 'finish-reframe':
-      reframe = false;
+    case 'adjust-media':
+      if (layer?.kind !== 'frame' || !layer.photoId || missing.has(layer.photoId)) break;
+      mediaAdjustment = { id: layer.id, crop: structuredClone(layer.crop), mode: 'reframe' };
+      editor?.adjust(mediaAdjustment);
       updateInspector();
-      buildEditor();
+      updateHistoryButtons();
+      focusEditingAction('apply-adjustment');
       break;
-    case 'crop-ratio':
-      if (crop && layer?.kind === 'frame') {
-        delete layer.crop.bounds;
-        layer.crop.ratio = Number(arg);
-        updateInspector();
+    case 'adjust-mode':
+      if (mediaAdjustment && (arg === 'crop' || arg === 'reframe')) {
+        mediaAdjustment.mode = arg;
+        updateEditingTools();
+        focusEditingAction(action);
         editor?.redraw();
-        persist(true);
       }
       break;
-    case 'crop':
-      if (layer?.kind !== 'frame' || !layer.photoId) break;
-      reframe = false;
-      crop = !crop;
-      updateInspector();
-      buildEditor();
+    case 'reset-adjustment':
+      if (mediaAdjustment) {
+        mediaAdjustment.crop = defaultCrop();
+        updateEditingTools();
+        focusEditingAction(action);
+        editor?.redraw();
+      }
       break;
+    case 'apply-adjustment': finishMediaAdjustment(true); break;
+    case 'cancel-adjustment': finishMediaAdjustment(false); break;
     case 'remove-photo':
-    case 'reset-crop':
       if (layer?.kind === 'frame') {
-        if (command === 'remove-photo') { delete layer.photoId; crop = false; }
+        delete layer.photoId;
         layer.crop = defaultCrop();
         updateInspector();
         buildEditor();
@@ -1812,9 +1923,13 @@ async function act(action: string) {
 }
 
 root.addEventListener('click', (event) => {
-  const menu = workspace.querySelector<HTMLDetailsElement>('.project-menu[open]');
   const target = (event.target as Element).closest<HTMLButtonElement>('button[data-action]');
-  if (menu && (target || !menu.contains(event.target as Node))) menu.open = false;
+  for (const menu of workspace.querySelectorAll<HTMLDetailsElement>('.project-menu[open], .add-menu[open]')) {
+    if (target || !menu.contains(event.target as Node)) {
+      if (target && menu.classList.contains('add-menu') && menu.contains(target)) menu.querySelector('summary')?.focus();
+      menu.open = false;
+    }
+  }
   if (target?.dataset.action) {
     const action = target.dataset.action;
     if (action === 'import-photos' || action === 'import-folder') target.focus();
@@ -1890,11 +2005,10 @@ root.addEventListener('input', (event) => {
   } else if (input.id === 'intensity') {
     const fill = currentFill();
     if (fill) { fill.intensity = Number(value); paintTextureSample(); editor?.redraw(); }
+  } else if (input.id === 'crop-zoom' && mediaAdjustment) {
+    mediaAdjustment.crop.zoom = Number(value);
+    editor?.redraw();
   } else if (layer?.kind === 'frame') {
-    if (input.id === 'crop-zoom') {
-      layer.crop.zoom = Number(value);
-      paintLayerSamples();
-    }
     if (input.id === 'border-width') layer.borderWidth = Number(value);
     if (input.id === 'border-color') layer.border = value;
     editor?.redraw();
@@ -1941,6 +2055,15 @@ root.addEventListener('change', (event) => {
   }
   if (input.id.startsWith('placement-')) {
     if (input.tagName === 'SELECT') changePlacementScope(input);
+    return;
+  }
+  if (input.id === 'crop-zoom') return;
+  if (input.id === 'crop-ratio' && mediaAdjustment && value !== 'custom') {
+    delete mediaAdjustment.crop.bounds;
+    if (value) mediaAdjustment.crop.ratio = Number(value);
+    else delete mediaAdjustment.crop.ratio;
+    updateEditingTools();
+    editor?.redraw();
     return;
   }
   if (input.closest('form') || input.id === 'photo-query') return;
@@ -2114,10 +2237,13 @@ root.addEventListener('click', (event) => {
 
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && view === 'editor' && !modal.open) {
-    const menu = workspace.querySelector<HTMLDetailsElement>('.project-menu[open]');
+    const menu = workspace.querySelector<HTMLDetailsElement>('.project-menu[open], .add-menu[open]');
     if (menu) {
       menu.open = false;
       menu.querySelector('summary')?.focus();
+    } else if (mediaAdjustment) {
+      event.preventDefault();
+      finishMediaAdjustment(false);
     } else if (inspectorMode || showPhotos) {
       void act(inspectorMode ? 'close-inspector' : 'close-photos');
     }
@@ -2132,7 +2258,7 @@ document.addEventListener('keydown', (event) => {
       travelHistory(event.shiftKey ? 'redo' : 'undo');
       return;
     }
-    if (selectedLayer() && (event.key === 'Delete' || event.key === 'Backspace') &&
+    if (!mediaAdjustment && selectedLayer() && (event.key === 'Delete' || event.key === 'Backspace') &&
         !event.repeat && !event.metaKey && !event.ctrlKey && !event.altKey) {
       event.preventDefault();
       void act('remove-layer').catch(report);
