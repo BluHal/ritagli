@@ -455,7 +455,7 @@ test('selection actions stay beside media or yield to Properties when space runs
           layers: [
             { id: 'top', kind: 'frame', x: -25, y: 8, w: 100, h: 88, photoId: photos[0].id, crop },
             { id: 'middle', kind: 'frame', x: 120, y: 145, w: 102, h: 100, photoId: photos[1].id, crop },
-            { id: 'full-height', kind: 'frame', x: 360, y: 0, w: 320, h: 450, photoId: photos[2].id, crop },
+            { id: 'full-height', kind: 'frame', x: 360, y: -160, w: 320, h: 770, photoId: photos[2].id, crop },
           ],
         },
       }],
