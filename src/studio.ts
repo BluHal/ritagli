@@ -15,6 +15,7 @@ interface FilmOptions {
 }
 
 interface StudioActions extends FilmOptions {
+  overview: boolean;
   missing: Set<string>;
   active?: string;
   adjustment?: MediaAdjustment;
@@ -203,12 +204,13 @@ export function studio(host: HTMLElement, actions: StudioActions) {
 
   function go(index: number, smooth = true) {
     const slide = Math.max(0, Math.min(composition.count - 1, index));
-    host.scrollTo({ left: width * slide, behavior: smooth && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'instant' });
+    const animate = !actions.overview && smooth && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    host.scrollTo({ left: actions.overview ? 0 : width * slide, behavior: animate ? 'smooth' : 'instant' });
     actions.slideChanged(slide);
   }
 
   let slide = actions.slide;
-  host.onscroll = () => {
+  host.onscroll = actions.overview ? null : () => {
     const index = Math.max(0, Math.min(composition.count - 1, Math.round(host.scrollLeft / width)));
     if (slide !== index) {
       slide = index;

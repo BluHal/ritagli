@@ -67,7 +67,11 @@ const cropRatios = ['1:1', '2:3', '3:4', '4:3', '4:5', '9:16', '16:9'];
 let fitEntire = false;
 let showCuts = false;
 let showPhotos = false;
-let inspectorMode: 'layers' | 'fill' | undefined;
+type InspectorMode = 'layers' | 'fill';
+let inspectorMode: InspectorMode | undefined;
+let lastEditorPanel: 'photos' | 'inspector' = 'photos';
+const compactEditor = matchMedia('(max-width: 960px)');
+const inspectorScroll = new Map<InspectorMode, { list: number; content: number }>();
 let previewReturnFocus: HTMLButtonElement | undefined;
 let ready = false;
 type ImportReview = {
@@ -315,6 +319,7 @@ function drawHeader() {
 function show(viewName: View) {
   if ((viewName === 'editor' || viewName === 'change-template') && !project()) return;
   if (modal.open) modal.close();
+  rememberInspectorScroll();
   editor?.dispose();
   resizeObserver?.disconnect();
   editor = undefined;
@@ -580,9 +585,9 @@ function setActiveSlide(slide: number) {
   const current = project();
   if (!current) return;
   if (current.editorSlide !== slide) { current.editorSlide = slide; persist(); }
-  const counter = workspace.querySelector<HTMLElement>('#slide-counter');
-  if (counter) {
-    counter.textContent = `Slide ${slide + 1} of ${current.composition.count}`;
+  const jump = workspace.querySelector<HTMLSelectElement>('#slide-jump');
+  if (jump) {
+    jump.value = String(slide);
     workspace.querySelector<HTMLButtonElement>('[data-action="prev-slide"]')!.disabled = slide === 0;
     workspace.querySelector<HTMLButtonElement>('[data-action="next-slide"]')!.disabled = slide === current.composition.count - 1;
   }
@@ -680,7 +685,8 @@ function drawEditor() {
           <button data-action="fit" aria-pressed="${fitEntire}">Fit entire carousel</button>
           <button data-action="cuts" aria-pressed="${showCuts}">Show cuts</button>
           ${editorButton('prev-slide', 'Previous slide', 'back', { compact: true })}
-          <span id="slide-counter"></span>
+          <select id="slide-jump" aria-label="Jump to slide">${Array.from({ length: current.composition.count }, (_, index) =>
+            option(String(index), `Slide ${index + 1} of ${current.composition.count}`, String(activeSlide))).join('')}</select>
           ${editorButton('next-slide', 'Next slide', 'forward', { compact: true })}
         </div>
       </section>
@@ -742,7 +748,7 @@ function drawPlacementResults(surface?: 'tray' | 'picker') {
         data-action="assign-active:${escape(photo.id)}" aria-label="Place ${escape(photo.name)}">${thumb(photo)}</button>`).join('') ||
       `<p class="hint">${empty}</p>`;
     tray.scrollTop = state.trayScroll;
-    tray.onscroll = () => { if (showPhotos) state.trayScroll = tray.scrollTop; };
+    tray.onscroll = () => { if (!tray.closest<HTMLElement>('#editor-tray')?.hidden) state.trayScroll = tray.scrollTop; };
     mountThumbnails(tray);
   }
   const picker = surface !== 'tray' && modal.open && placementPicker && modal.querySelector<HTMLElement>('#placement-results');
@@ -808,6 +814,7 @@ function buildEditor() {
   editor?.dispose();
   editor = studio(host, {
     composition: current.composition, missing, images, active: activeLayer, slide: activeSlide, size: editorWidth(host),
+    overview: fitEntire,
     adjustment: mediaAdjustment,
     cropBoundsChanged: updateEditingTools,
     select: (layer) => {
@@ -824,22 +831,45 @@ function buildEditor() {
 
 let fillScope = 'carousel';
 
+function rememberInspectorScroll() {
+  const panel = workspace.querySelector<HTMLElement>('#inspector:not([hidden])');
+  const mode = panel?.dataset.mode as InspectorMode | undefined;
+  if (!panel || !mode) return;
+  inspectorScroll.set(mode, {
+    list: panel.querySelector('.layer-list')?.scrollTop ?? 0,
+    content: panel.querySelector('.inspector-content')?.scrollTop ?? 0,
+  });
+}
+
 function syncEditorPanels() {
   const tray = workspace.querySelector<HTMLElement>('#editor-tray')!;
+  const inspector = workspace.querySelector<HTMLElement>('#inspector')!;
   const results = tray.querySelector<HTMLElement>('.tray-photos')!;
-  if (!tray.hidden && !showPhotos) placementBrowser.trayScroll = results.scrollTop;
-  if (tray.hidden && showPhotos) {
+  const sharedSpace = compactEditor.matches && showPhotos && Boolean(inspectorMode);
+  const trayVisible = showPhotos && (!sharedSpace || lastEditorPanel === 'photos');
+  const inspectorVisible = Boolean(inspectorMode) && (!sharedSpace || lastEditorPanel === 'inspector');
+  const focus = document.activeElement;
+  const hiddenPanel = !trayVisible && tray.contains(focus) ? 'photos'
+    : !inspectorVisible && inspector.contains(focus) ? inspector.dataset.mode : undefined;
+  if (!tray.hidden && !trayVisible) placementBrowser.trayScroll = results.scrollTop;
+  if (tray.hidden && trayVisible) {
     tray.hidden = false;
     results.scrollTop = placementBrowser.trayScroll;
   }
-  tray.hidden = !showPhotos;
-  workspace.querySelector<HTMLElement>('#inspector')!.hidden = !inspectorMode;
+  tray.hidden = !trayVisible;
+  rememberInspectorScroll();
+  inspector.hidden = !inspectorVisible;
   for (const name of ['photos', 'layers', 'fill']) {
-    const expanded = name === 'photos' ? showPhotos : inspectorMode === name;
+    const expanded = name === 'photos' ? trayVisible : inspectorVisible && inspectorMode === name;
     workspace.querySelector(`[data-action="panel:${name}"]`)!.setAttribute('aria-expanded', String(expanded));
   }
-  updateInspector();
+  updateInspector(false);
+  if (hiddenPanel) workspace.querySelector<HTMLButtonElement>(`[data-action="panel:${hiddenPanel}"]`)?.focus();
 }
+
+compactEditor.addEventListener('change', () => {
+  if (view === 'editor') syncEditorPanels();
+});
 
 function layerStartSlide(x: number, count: number) {
   return Math.min(count - 1, Math.max(0, Math.floor(x / compositionSlideWidth(project()!.composition))));
@@ -929,17 +959,18 @@ function finishMediaAdjustment(apply: boolean) {
   workspace.querySelector<HTMLElement>('#canvas-host')?.focus({ preventScroll: true });
 }
 
-function updateInspector() {
+function updateInspector(rememberScroll = true) {
   updateEditingTools();
   const panel = workspace.querySelector<HTMLElement>('#inspector');
   const current = project();
-  if (!panel || !current || !inspectorMode) return;
+  if (!panel || panel.hidden || !current || !inspectorMode) return;
+  if (rememberScroll) rememberInspectorScroll();
   const layer = selectedLayer();
   if (layer?.kind !== 'frame' && fillScope === 'slot') fillScope = 'carousel';
   const fields = ['x', 'y', 'w', 'h'] as const;
   panel.setAttribute('aria-label', inspectorMode === 'layers' ? 'Layers' : 'Fill');
-  const listScroll = panel.querySelector('.layer-list')?.scrollTop ?? 0;
-  const contentScroll = panel.querySelector('.inspector-content')?.scrollTop ?? 0;
+  const scroll = inspectorScroll.get(inspectorMode);
+  panel.dataset.mode = inspectorMode;
   const activeControl = document.activeElement;
   panel.innerHTML = `
     <div class="panel-heading"><h2>${inspectorMode === 'layers' ? 'Layers' : 'Fill'}</h2>
@@ -985,8 +1016,10 @@ function updateInspector() {
     ${missing.size ? button('relink', 'Relink missing photos', 'warning') : ''}
     </div>
   `;
-  panel.querySelector('.layer-list')?.scrollTo({ top: listScroll });
-  panel.querySelector('.inspector-content')?.scrollTo({ top: contentScroll });
+  if (scroll) {
+    panel.querySelector('.layer-list')?.scrollTo({ top: scroll.list });
+    panel.querySelector('.inspector-content')?.scrollTo({ top: scroll.content });
+  }
   if (activeControl instanceof HTMLButtonElement && activeControl.dataset.action && !activeControl.isConnected) {
     panel.querySelector<HTMLButtonElement>(`[data-action="${CSS.escape(activeControl.dataset.action)}"]`)?.focus({ preventScroll: true });
   }
@@ -1445,6 +1478,7 @@ function activate(item: Project, destination: View, keepPanels = false) {
     showCuts = false;
     showPhotos = false;
     inspectorMode = undefined;
+    lastEditorPanel = 'photos';
   }
   library.active = item.id;
   placementBrowser = placementBrowsers.get(item.id) ?? { ...defaultPhotoBrowseOptions, albumId: '', trayScroll: 0, pickerScroll: 0 };
@@ -1461,6 +1495,7 @@ function activate(item: Project, destination: View, keepPanels = false) {
   fillScope = 'carousel';
   persist();
   show(destination);
+  if (!keepPanels) inspectorScroll.clear();
 }
 
 function updateChoice(ids: string[], id: string) {
@@ -1594,11 +1629,18 @@ async function act(action: string) {
       drawLibrary();
       if (modal.classList.contains('photo-dialog') && modal.open) drawPhotoPreview();
       break;
-    case 'panel':
-      if (arg === 'photos') showPhotos = !showPhotos;
-      if (arg === 'layers' || arg === 'fill') inspectorMode = inspectorMode === arg ? undefined : arg;
+    case 'panel': {
+      const expanded = workspace.querySelector(`[data-action="panel:${arg}"]`)?.getAttribute('aria-expanded') === 'true';
+      if (arg === 'photos') {
+        showPhotos = !expanded;
+        if (showPhotos) lastEditorPanel = 'photos';
+      } else if (arg === 'layers' || arg === 'fill') {
+        inspectorMode = expanded ? undefined : arg;
+        if (inspectorMode) lastEditorPanel = 'inspector';
+      }
       syncEditorPanels();
       break;
+    }
     case 'close-photos':
     case 'close-inspector': {
       const panel = command === 'close-photos' ? 'photos' : inspectorMode;
@@ -1706,6 +1748,7 @@ async function act(action: string) {
         activeLayer = grid.id;
         modal.close();
         inspectorMode = 'layers';
+        lastEditorPanel = 'inspector';
         syncEditorPanels();
         buildEditor();
         loadEditorImages();
@@ -1760,6 +1803,7 @@ async function act(action: string) {
         activeLayer = addLayer(current.composition, activeSlide, command === 'add-frame' ? 'frame' : 'text').id;
         mediaAdjustment = undefined;
         inspectorMode = 'layers';
+        lastEditorPanel = 'inspector';
         syncEditorPanels();
         buildEditor();
         if (command === 'add-text') {
@@ -1964,6 +2008,10 @@ root.addEventListener('change', (event) => {
     if (input.tagName === 'SELECT') changePlacementScope(input);
     return;
   }
+  if (input.id === 'slide-jump') {
+    editor?.go(Number(value), false);
+    return;
+  }
   if (input.id === 'crop-zoom') return;
   if (input.id === 'crop-ratio' && mediaAdjustment && value !== 'custom') {
     delete mediaAdjustment.crop.bounds;
@@ -2151,8 +2199,10 @@ document.addEventListener('keydown', (event) => {
     } else if (mediaAdjustment) {
       event.preventDefault();
       finishMediaAdjustment(false);
-    } else if (inspectorMode || showPhotos) {
-      void act(inspectorMode ? 'close-inspector' : 'close-photos');
+    } else if (workspace.querySelector('#inspector:not([hidden])')) {
+      void act('close-inspector');
+    } else if (workspace.querySelector('#editor-tray:not([hidden])')) {
+      void act('close-photos');
     }
     return;
   }
