@@ -8,7 +8,7 @@ Ritagli's built-in stickers and textures are drawn in code. The editor has plain
 
 Build a curated, offline asset library with separate selectors for stickers, backgrounds, and Decorative Frames. Share Aesthetic Collections across the three selectors. Begin with an end-to-end pilot of about 25 assets and present the assets, contact sheets, and validation findings for review.
 
-**The pilot is awaiting explicit authorization from the project owner.** Specification approval and the tracker label do not authorize acquisition or implementation. After the pilot, explicit owner approval is required before full acquisition or publication of pilot assets into the production catalog.
+**The project owner authorized the pilot on November 26, 2026.** After the pilot, explicit owner approval is required before full acquisition or publication of pilot assets into the production catalog.
 
 ## User Stories
 
@@ -106,7 +106,6 @@ Start with Openclipart, SVG Repo, Public Domain Pictures, Openverse, Wikimedia C
 
 ## Out of Scope
 
-- Acquisition, asset creation, and application implementation until the project owner explicitly authorizes the pilot.
 - Full acquisition and production catalog acceptance until the project owner approves the completed pilot.
 - Application publishing or distribution, remote pack delivery, new cloud services, and unrelated editor changes.
 

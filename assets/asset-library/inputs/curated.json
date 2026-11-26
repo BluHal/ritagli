@@ -1,0 +1,774 @@
+[
+  {
+    "id": "cobalt-glass",
+    "name": "Cobalt Glass",
+    "type": "sticker",
+    "collections": [
+      "frutiger-aero"
+    ],
+    "tags": [
+      "glass",
+      "marble",
+      "orb",
+      "glossy",
+      "2008"
+    ],
+    "colors": [
+      "blue",
+      "black"
+    ],
+    "original": "originals/cobalt-glass.svg",
+    "originalSha256": "b98d0d0dfa3527cb05a9fcec7165e92b98ec3a10e5c688c82833813353a19705",
+    "origin": "acquired",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "termsUrl": "https://openclipart.org/may-clipart-be-used-comparison",
+    "author": "SABROG",
+    "source": "Openclipart",
+    "sourceUrl": "https://openclipart.org/12848/glass-blue-ball",
+    "originalDownloadUrl": "https://openclipart.org/download/12848/SABROG-Glass-Blue-Ball.svg",
+    "acquiredAt": "2026-11-26",
+    "evidence": [
+      "evidence/openclipart-12848-2026-11-26.html",
+      "evidence/openclipart-cc0-2026-11-26.html",
+      "evidence/openclipart-terms-2026-11-26.html",
+      "evidence/cc0-deed-2026-11-26.html"
+    ],
+    "modifications": []
+  },
+  {
+    "id": "soap-lens",
+    "name": "Soap Lens",
+    "type": "sticker",
+    "collections": [
+      "frutiger-aero"
+    ],
+    "tags": [
+      "soap",
+      "bubble",
+      "sphere",
+      "transparent",
+      "glass"
+    ],
+    "colors": [
+      "white",
+      "gray"
+    ],
+    "original": "originals/soap-lens.svg",
+    "originalSha256": "103a7918906ad1f816ea28bda014468ae86b3f78217a51035740f117c6ce2fc7",
+    "origin": "acquired",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "termsUrl": "https://openclipart.org/may-clipart-be-used-comparison",
+    "author": "Merlin2525",
+    "source": "Openclipart",
+    "sourceUrl": "https://openclipart.org/216343/shinybubble1",
+    "originalDownloadUrl": "https://openclipart.org/download/216343/ShinyBubble1-by-Merlin2525.svg",
+    "acquiredAt": "2026-11-26",
+    "evidence": [
+      "evidence/openclipart-216343-2026-11-26.html",
+      "evidence/openclipart-cc0-2026-11-26.html",
+      "evidence/openclipart-terms-2026-11-26.html",
+      "evidence/cc0-deed-2026-11-26.html"
+    ],
+    "modifications": []
+  },
+  {
+    "id": "aqua-drop",
+    "name": "Aqua Drop",
+    "type": "sticker",
+    "collections": [
+      "frutiger-aero"
+    ],
+    "tags": [
+      "water",
+      "drop",
+      "glossy",
+      "aqua",
+      "nature"
+    ],
+    "colors": [
+      "blue",
+      "cyan"
+    ],
+    "original": "originals/aqua-drop.svg",
+    "originalSha256": "209b4bfea63004a5d9804d23f4c183c5cee695049b03b1b8d475e64fb163ea93",
+    "origin": "acquired",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "termsUrl": "https://openclipart.org/may-clipart-be-used-comparison",
+    "author": "lukeb",
+    "source": "Openclipart",
+    "sourceUrl": "https://openclipart.org/203248/water-drop-shaded",
+    "originalDownloadUrl": "https://openclipart.org/download/203248/1413121417.svg",
+    "acquiredAt": "2026-11-26",
+    "evidence": [
+      "evidence/openclipart-203248-2026-11-26.html",
+      "evidence/openclipart-cc0-2026-11-26.html",
+      "evidence/openclipart-terms-2026-11-26.html",
+      "evidence/cc0-deed-2026-11-26.html"
+    ],
+    "modifications": []
+  },
+  {
+    "id": "glossy-globe",
+    "name": "Glossy Globe",
+    "type": "sticker",
+    "collections": [
+      "frutiger-aero",
+      "travel-journal"
+    ],
+    "tags": [
+      "planet",
+      "earth",
+      "map",
+      "glass",
+      "2007"
+    ],
+    "colors": [
+      "blue",
+      "green"
+    ],
+    "original": "originals/glossy-globe.svg",
+    "originalSha256": "52c240c681354e074508aa4457e06d42ab445158f2e50534146252735977c82b",
+    "origin": "acquired",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "termsUrl": "https://openclipart.org/may-clipart-be-used-comparison",
+    "author": "freedo",
+    "source": "Openclipart",
+    "sourceUrl": "https://openclipart.org/3391/glossy-globe",
+    "originalDownloadUrl": "https://openclipart.org/download/3391/freedo-Glossy-Globe.svg",
+    "acquiredAt": "2026-11-26",
+    "evidence": [
+      "evidence/openclipart-3391-2026-11-26.html",
+      "evidence/openclipart-cc0-2026-11-26.html",
+      "evidence/openclipart-terms-2026-11-26.html",
+      "evidence/cc0-deed-2026-11-26.html"
+    ],
+    "modifications": []
+  },
+  {
+    "id": "lime-jelly-flower",
+    "name": "Lime Jelly Flower",
+    "type": "sticker",
+    "collections": [
+      "frutiger-aero"
+    ],
+    "tags": [
+      "flower",
+      "jelly",
+      "botanical",
+      "glossy",
+      "2010"
+    ],
+    "colors": [
+      "green"
+    ],
+    "original": "originals/lime-jelly-flower.svg",
+    "originalSha256": "c6caa303b9a600d876b5518eed9a98dda738452514f82fdb4548c01949149755",
+    "origin": "acquired",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "termsUrl": "https://openclipart.org/may-clipart-be-used-comparison",
+    "author": "inky2010",
+    "source": "Openclipart",
+    "sourceUrl": "https://openclipart.org/77545/gloss-flowers1",
+    "originalDownloadUrl": "https://openclipart.org/download/77545/Flowers-1.svg",
+    "acquiredAt": "2026-11-26",
+    "evidence": [
+      "evidence/openclipart-77545-2026-11-26.html",
+      "evidence/openclipart-cc0-2026-11-26.html",
+      "evidence/openclipart-terms-2026-11-26.html",
+      "evidence/cc0-deed-2026-11-26.html"
+    ],
+    "modifications": [
+      "Select the lime flower in the upper-right quarter of the original four-flower drawing."
+    ],
+    "svgViewBox": [
+      370,
+      0,
+      364.11,
+      370
+    ]
+  },
+  {
+    "id": "gold-film-canister",
+    "name": "Gold Film Canister",
+    "type": "sticker",
+    "collections": [
+      "analog-photography"
+    ],
+    "tags": [
+      "35mm",
+      "film",
+      "roll",
+      "canister",
+      "negative"
+    ],
+    "colors": [
+      "yellow",
+      "black"
+    ],
+    "original": "originals/gold-film-canister.svg",
+    "originalSha256": "ddd4db3c1c1065d77880c94f4a524f3732144f713fb37faf8994e37503db8561",
+    "origin": "acquired",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "termsUrl": "https://openclipart.org/may-clipart-be-used-comparison",
+    "author": "donchico",
+    "source": "Openclipart",
+    "sourceUrl": "https://openclipart.org/248690/film-roller",
+    "originalDownloadUrl": "https://openclipart.org/download/248690/film1.svg",
+    "acquiredAt": "2026-11-26",
+    "evidence": [
+      "evidence/openclipart-248690-2026-11-26.html",
+      "evidence/openclipart-cc0-2026-11-26.html",
+      "evidence/openclipart-terms-2026-11-26.html",
+      "evidence/cc0-deed-2026-11-26.html"
+    ],
+    "modifications": []
+  },
+  {
+    "id": "tripod-cine-camera",
+    "name": "Tripod Cine Camera",
+    "type": "sticker",
+    "collections": [
+      "analog-photography",
+      "editorial"
+    ],
+    "tags": [
+      "tripod",
+      "camera",
+      "cinema",
+      "silhouette",
+      "engraving"
+    ],
+    "colors": [
+      "black"
+    ],
+    "original": "originals/tripod-cine-camera.svg",
+    "originalSha256": "2ea5952090c456ad64be322e34ccb37a236a2fa0e5cb24dc3dcc1f9383f48e45",
+    "origin": "acquired",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "termsUrl": "https://openclipart.org/may-clipart-be-used-comparison",
+    "author": "j4p4n",
+    "source": "Openclipart",
+    "sourceUrl": "https://openclipart.org/270762/old-film-camera",
+    "originalDownloadUrl": "https://openclipart.org/download/270762/oldfilmcamera.svg",
+    "acquiredAt": "2026-11-26",
+    "evidence": [
+      "evidence/openclipart-270762-2026-11-26.html",
+      "evidence/openclipart-cc0-2026-11-26.html",
+      "evidence/openclipart-terms-2026-11-26.html",
+      "evidence/cc0-deed-2026-11-26.html"
+    ],
+    "modifications": []
+  },
+  {
+    "id": "contact-print-strip",
+    "name": "Contact Print Strip",
+    "type": "sticker",
+    "collections": [
+      "analog-photography"
+    ],
+    "tags": [
+      "35mm",
+      "film",
+      "perforations",
+      "negative",
+      "strip"
+    ],
+    "colors": [
+      "black",
+      "white"
+    ],
+    "original": "originals/contact-print-strip.svg",
+    "originalSha256": "f9fe41431c09e00e8461ee7a01b88ccc46ad8d2e26f4cb82c98a35483f43781f",
+    "origin": "acquired",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "termsUrl": "https://openclipart.org/may-clipart-be-used-comparison",
+    "author": "zia_newversion",
+    "source": "Openclipart",
+    "sourceUrl": "https://openclipart.org/173023/picture-film",
+    "originalDownloadUrl": "https://openclipart.org/download/173023/VideoTape.svg",
+    "acquiredAt": "2026-11-26",
+    "evidence": [
+      "evidence/openclipart-173023-2026-11-26.html",
+      "evidence/openclipart-cc0-2026-11-26.html",
+      "evidence/openclipart-terms-2026-11-26.html",
+      "evidence/cc0-deed-2026-11-26.html"
+    ],
+    "modifications": []
+  },
+  {
+    "id": "flash-shot",
+    "name": "Flash Shot",
+    "type": "sticker",
+    "collections": [
+      "analog-photography",
+      "digicam"
+    ],
+    "tags": [
+      "flash",
+      "camera",
+      "flashbulb",
+      "spark"
+    ],
+    "colors": [
+      "gray",
+      "yellow"
+    ],
+    "original": "originals/flash-shot.svg",
+    "originalSha256": "49f92e47c1acf4735c84f3419258ab38c6d44fa67b77680dea9a8d618ccc38d2",
+    "origin": "acquired",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "termsUrl": "https://openclipart.org/may-clipart-be-used-comparison",
+    "author": "j4p4n",
+    "source": "Openclipart",
+    "sourceUrl": "https://openclipart.org/306101/camera-flash",
+    "originalDownloadUrl": "https://openclipart.org/download/306101/1536043181.svg",
+    "acquiredAt": "2026-11-26",
+    "evidence": [
+      "evidence/openclipart-306101-2026-11-26.html",
+      "evidence/openclipart-cc0-2026-11-26.html",
+      "evidence/openclipart-terms-2026-11-26.html",
+      "evidence/cc0-deed-2026-11-26.html"
+    ],
+    "modifications": []
+  },
+  {
+    "id": "vintage-lens",
+    "name": "Vintage Lens",
+    "type": "sticker",
+    "collections": [
+      "analog-photography"
+    ],
+    "tags": [
+      "lens",
+      "optics",
+      "glass",
+      "2006"
+    ],
+    "colors": [
+      "black",
+      "blue",
+      "silver"
+    ],
+    "original": "originals/vintage-lens.svg",
+    "originalSha256": "e8d6e9d82102520bc283dfde33460637238a2007389cea822e55180075e58b67",
+    "origin": "acquired",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "termsUrl": "https://openclipart.org/may-clipart-be-used-comparison",
+    "author": "tiothy",
+    "source": "Openclipart",
+    "sourceUrl": "https://openclipart.org/29479/camera-lens",
+    "originalDownloadUrl": "https://openclipart.org/download/29479/camera-lens-tk09.svg",
+    "acquiredAt": "2026-11-26",
+    "evidence": [
+      "evidence/openclipart-29479-2026-11-26.html",
+      "evidence/openclipart-cc0-2026-11-26.html",
+      "evidence/openclipart-terms-2026-11-26.html",
+      "evidence/cc0-deed-2026-11-26.html"
+    ],
+    "modifications": []
+  },
+  {
+    "id": "faceted-silver-star",
+    "name": "Faceted Silver Star",
+    "type": "sticker",
+    "collections": [
+      "y2k",
+      "mcbling"
+    ],
+    "tags": [
+      "star",
+      "faceted",
+      "chrome",
+      "metal"
+    ],
+    "colors": [
+      "silver"
+    ],
+    "original": "originals/faceted-silver-star.svg",
+    "originalSha256": "eed1efca178966374216983ebd115911e345687f904367313bc52a72f8d2d64a",
+    "origin": "acquired",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "termsUrl": "https://openclipart.org/may-clipart-be-used-comparison",
+    "author": "GDJ",
+    "source": "Openclipart",
+    "sourceUrl": "https://openclipart.org/227334/silver-star",
+    "originalDownloadUrl": "https://openclipart.org/download/227334/Silver-Star.svg",
+    "acquiredAt": "2026-11-26",
+    "evidence": [
+      "evidence/openclipart-227334-2026-11-26.html",
+      "evidence/openclipart-cc0-2026-11-26.html",
+      "evidence/openclipart-terms-2026-11-26.html",
+      "evidence/cc0-deed-2026-11-26.html"
+    ],
+    "modifications": [
+      "Remove the standalone black background rectangle while preserving the silver facets."
+    ],
+    "removeRootElements": [
+      "rect"
+    ]
+  },
+  {
+    "id": "chrome-filigree-butterfly",
+    "name": "Chrome Filigree Butterfly",
+    "type": "sticker",
+    "collections": [
+      "y2k"
+    ],
+    "tags": [
+      "butterfly",
+      "chrome",
+      "filigree",
+      "flourish",
+      "metal"
+    ],
+    "colors": [
+      "silver"
+    ],
+    "original": "originals/chrome-filigree-butterfly.svg",
+    "originalSha256": "3411b073a6173c39f12a2942285987870c514e7e61190c10fbe9ceb0e863cf84",
+    "origin": "acquired",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "termsUrl": "https://openclipart.org/may-clipart-be-used-comparison",
+    "author": "GDJ",
+    "source": "Openclipart",
+    "sourceUrl": "https://openclipart.org/261796/chrome-floral-flourish-butterfly-silhouette",
+    "originalDownloadUrl": "https://openclipart.org/download/261796/Chrome-Floral-Flourish-Butterfly-Silhouette.svg",
+    "acquiredAt": "2026-11-26",
+    "evidence": [
+      "evidence/openclipart-261796-2026-11-26.html",
+      "evidence/openclipart-cc0-2026-11-26.html",
+      "evidence/openclipart-terms-2026-11-26.html",
+      "evidence/cc0-deed-2026-11-26.html"
+    ],
+    "modifications": [
+      "Remove the standalone black background rectangle to reveal transparency."
+    ],
+    "removeRootElements": [
+      "rect"
+    ]
+  },
+  {
+    "id": "prism-optical-disc",
+    "name": "Prism Optical Disc",
+    "type": "sticker",
+    "collections": [
+      "y2k",
+      "vaporwave"
+    ],
+    "tags": [
+      "cd",
+      "dvd",
+      "compact disc",
+      "prism",
+      "iridescent",
+      "2010"
+    ],
+    "colors": [
+      "silver",
+      "rainbow"
+    ],
+    "original": "originals/prism-optical-disc.svg",
+    "originalSha256": "823e9d29e4916fc999a2fc45b6c3e9aaecd3c6cf36c0da12b0cb81e129bd26bf",
+    "origin": "acquired",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "termsUrl": "https://openclipart.org/may-clipart-be-used-comparison",
+    "author": "LGU_Jaws",
+    "source": "Openclipart",
+    "sourceUrl": "https://openclipart.org/91945/dvd004",
+    "originalDownloadUrl": "https://openclipart.org/download/91945/dvd-004.svg",
+    "acquiredAt": "2026-11-26",
+    "evidence": [
+      "evidence/openclipart-91945-2026-11-26.html",
+      "evidence/openclipart-cc0-2026-11-26.html",
+      "evidence/openclipart-terms-2026-11-26.html",
+      "evidence/cc0-deed-2026-11-26.html"
+    ],
+    "modifications": []
+  },
+  {
+    "id": "plasma-heart",
+    "name": "Plasma Heart",
+    "type": "sticker",
+    "collections": [
+      "y2k",
+      "mcbling"
+    ],
+    "tags": [
+      "heart",
+      "metallic",
+      "glitter",
+      "gradient",
+      "gloss"
+    ],
+    "colors": [
+      "pink",
+      "purple"
+    ],
+    "original": "originals/plasma-heart.svg",
+    "originalSha256": "6155ddb07dad7be55c2d4d9cf9eb1031851110438d569100ebf5ddcea0c8a843",
+    "origin": "original",
+    "license": "Ritagli-original",
+    "author": "Ritagli project",
+    "source": "Ritagli project",
+    "evidence": [
+      "evidence/plasma-heart-authorship-2026-11-26.md"
+    ],
+    "modifications": []
+  },
+  {
+    "id": "ion-spark",
+    "name": "Ion Spark",
+    "type": "sticker",
+    "collections": [
+      "y2k"
+    ],
+    "tags": [
+      "four-point spark",
+      "chrome",
+      "shine",
+      "star",
+      "metal"
+    ],
+    "colors": [
+      "purple",
+      "silver"
+    ],
+    "original": "originals/ion-spark.svg",
+    "originalSha256": "2af9e6c20a58a3c640979a24116e4955caef7c975f06c1672a0539bdb59d2ef2",
+    "origin": "original",
+    "license": "Ritagli-original",
+    "author": "Ritagli project",
+    "source": "Ritagli project",
+    "evidence": [
+      "evidence/ion-spark-authorship-2026-11-26.md"
+    ],
+    "modifications": []
+  },
+  {
+    "id": "brushed-steel",
+    "name": "Brushed Steel",
+    "type": "background",
+    "collections": [
+      "y2k",
+      "minimal"
+    ],
+    "tags": [
+      "metal",
+      "steel",
+      "brushed",
+      "texture"
+    ],
+    "colors": [
+      "silver",
+      "gray"
+    ],
+    "original": "originals/brushed-steel.jpg",
+    "originalSha256": "209d3bb050be9f58c5af179d9712fa7799567a4cd50afd338d37674bdcff765b",
+    "origin": "acquired",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "termsUrl": "https://docs.ambientcg.com/license/",
+    "author": null,
+    "source": "ambientCG",
+    "sourceUrl": "https://ambientcg.com/view?id=Metal009",
+    "originalDownloadUrl": "https://ambientcg.com/get?file=Metal009_2K-JPG.zip",
+    "archivePackage": "packages/Metal009_2K-JPG.zip",
+    "archivePackageMember": "Metal009_2K-JPG_Color.jpg",
+    "archivePackageSha256": "6f79f53d5073e65707c5765316fa9257f4604e1790093be5a51ed8226761a7f0",
+    "acquiredAt": "2026-11-26",
+    "evidence": [
+      "evidence/ambientcg-Metal009-2026-11-26.html",
+      "evidence/ambientcg-Metal009-2026-11-26.json",
+      "evidence/ambientcg-license-2026-11-26.html",
+      "evidence/cc0-deed-2026-11-26.html"
+    ],
+    "modifications": [
+      "Use the unchanged color JPG member of the official 2K material bundle."
+    ],
+    "seamless": false
+  },
+  {
+    "id": "ivory-stock",
+    "name": "Ivory Stock",
+    "type": "background",
+    "collections": [
+      "minimal",
+      "analog-photography"
+    ],
+    "tags": [
+      "paper",
+      "white",
+      "matte",
+      "print",
+      "texture"
+    ],
+    "colors": [
+      "white",
+      "cream"
+    ],
+    "original": "originals/ivory-stock.jpg",
+    "originalSha256": "1ec1da7815c3e53e02f7f6f4c68b091dddd5d089ba9aa40ccebb7685e3032804",
+    "origin": "acquired",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "termsUrl": "https://docs.ambientcg.com/license/",
+    "author": null,
+    "source": "ambientCG",
+    "sourceUrl": "https://ambientcg.com/view?id=Paper001",
+    "originalDownloadUrl": "https://ambientcg.com/get?file=Paper001_2K-JPG.zip",
+    "archivePackage": "packages/Paper001_2K-JPG.zip",
+    "archivePackageMember": "Paper001_2K-JPG_Color.jpg",
+    "archivePackageSha256": "21b3b955d9cd8bd6c83ebac6a71f7dcbaea819d28b6a0f82a1a3805f67793dcb",
+    "acquiredAt": "2026-11-26",
+    "evidence": [
+      "evidence/ambientcg-Paper001-2026-11-26.html",
+      "evidence/ambientcg-Paper001-2026-11-26.json",
+      "evidence/ambientcg-license-2026-11-26.html",
+      "evidence/cc0-deed-2026-11-26.html"
+    ],
+    "modifications": [
+      "Use the unchanged color JPG member of the official 2K material bundle."
+    ],
+    "seamless": true
+  },
+  {
+    "id": "warm-carton",
+    "name": "Warm Carton",
+    "type": "background",
+    "collections": [
+      "travel-journal",
+      "editorial"
+    ],
+    "tags": [
+      "paper",
+      "cardboard",
+      "warm",
+      "texture"
+    ],
+    "colors": [
+      "beige",
+      "brown"
+    ],
+    "original": "originals/warm-carton.jpg",
+    "originalSha256": "f284a39cb8f189b8d3c8df5d0fb18f78f71521dee9dbe607d91494a062d78392",
+    "origin": "acquired",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "termsUrl": "https://docs.ambientcg.com/license/",
+    "author": null,
+    "source": "ambientCG",
+    "sourceUrl": "https://ambientcg.com/view?id=Paper002",
+    "originalDownloadUrl": "https://ambientcg.com/get?file=Paper002_2K-JPG.zip",
+    "archivePackage": "packages/Paper002_2K-JPG.zip",
+    "archivePackageMember": "Paper002_2K-JPG_Color.jpg",
+    "archivePackageSha256": "74b88bf99a8d6ce67874d88d8b3f2435eed3032b3492dee4ecdd1c1278e2f830",
+    "acquiredAt": "2026-11-26",
+    "evidence": [
+      "evidence/ambientcg-Paper002-2026-11-26.html",
+      "evidence/ambientcg-Paper002-2026-11-26.json",
+      "evidence/ambientcg-license-2026-11-26.html",
+      "evidence/cc0-deed-2026-11-26.html"
+    ],
+    "modifications": [
+      "Use the unchanged color JPG member of the official 2K material bundle."
+    ],
+    "seamless": false
+  },
+  {
+    "id": "cloudfield",
+    "name": "Cloudfield",
+    "type": "background",
+    "collections": [
+      "frutiger-aero",
+      "minimal"
+    ],
+    "tags": [
+      "blue sky",
+      "clouds",
+      "photo",
+      "soft"
+    ],
+    "colors": [
+      "blue",
+      "white"
+    ],
+    "original": "originals/cloudfield.jpg",
+    "originalSha256": "e8315b0a457f92d438f64eb44c2641d0358d0aa2bcd53912e2adc2bc07c75ebb",
+    "origin": "acquired",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "termsUrl": "https://foundation.wikimedia.org/wiki/Policy:Terms_of_Use",
+    "author": "Real Ammar",
+    "source": "Wikimedia Commons",
+    "sourceUrl": "https://commons.wikimedia.org/wiki/File:Blue_Sky_and_beautiful_white_clouds.jpg",
+    "originalDownloadUrl": "https://upload.wikimedia.org/wikipedia/commons/2/27/Blue_Sky_and_beautiful_white_clouds.jpg",
+    "acquiredAt": "2026-11-26",
+    "evidence": [
+      "evidence/wikimedia-cloudfield-2026-11-26.html",
+      "evidence/wikimedia-terms-2026-11-26.html",
+      "evidence/cc0-deed-2026-11-26.html"
+    ],
+    "modifications": [],
+    "seamless": false
+  },
+  {
+    "id": "japanese-woven-textile",
+    "name": "Japanese Woven Textile",
+    "type": "background",
+    "collections": [
+      "japanese-stationery",
+      "travel-journal"
+    ],
+    "tags": [
+      "Japan",
+      "textile",
+      "weave",
+      "19th century",
+      "ornament"
+    ],
+    "colors": [
+      "orange",
+      "brown",
+      "gray"
+    ],
+    "original": "originals/japanese-woven-textile.jpg",
+    "originalSha256": "f39e96aa1f5ccdab361c1ca910de81367f59bd870ca51d5f526e0e2dbc88c8cd",
+    "origin": "acquired",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "termsUrl": "https://www.metmuseum.org/policies/terms-and-conditions",
+    "author": null,
+    "source": "The Metropolitan Museum of Art",
+    "sourceUrl": "https://www.metmuseum.org/art/collection/search/68046",
+    "originalDownloadUrl": "https://images.metmuseum.org/CRDImages/as/original/LC-09_50_3412_001.jpg",
+    "acquiredAt": "2026-11-26",
+    "evidence": [
+      "evidence/met-68046-2026-11-26.json",
+      "evidence/met-open-access-terms-2026-11-26.md",
+      "evidence/cc0-deed-2026-11-26.html"
+    ],
+    "seamless": false,
+    "modifications": [
+      "Crop inside the historic textile to exclude the museum mounting board and inventory label."
+    ],
+    "rasterCrop": [
+      0.115,
+      0.07,
+      0.78,
+      0.65
+    ]
+  }
+]
