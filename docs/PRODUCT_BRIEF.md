@@ -12,7 +12,7 @@ Home, Library, and Projects are global destinations. The editor is the workspace
 
 Home gives returning users a direct way to resume a recent project with a recognizable thumbnail of their work. The Photo Library is also useful without an open project, for reviewing and organizing shoots stored across folders.
 
-Let users swipe through a finished example from the Home template showcase before creating a project. Use sample photos and captions to show how the slides work together. Create a project with empty photo slots when the user chooses Use this template.
+Let users swipe through a finished example from the Home template showcase or any built-in template in the catalog. Show the aspect ratio, slide count, and number of photo slots, counting a slot that crosses a cut once. Use sample photos and captions to show how the slides work together. When the user chooses Use this template, create a project with matching geometry, editable text and decorations, and empty photo slots. Use the same preview when browsing built-in templates from Change template. Ask for confirmation before replacing the existing composition.
 
 Feature Paper Album as the lead example on Home, alongside a photo-led layout with fewer decorative elements. Paper Album should show the range of a handmade album through a connected sequence of photos, captions, and stickers. Vary the density across slides and carry selected images across slide boundaries.
 
@@ -49,6 +49,7 @@ Use a dark editorial workspace with a neutral editor. Apply common action, selec
 - Text enters direct editing mode on the canvas immediately after insertion. Offer quick styles for handwritten notes, labels, and titles. Text editing commands include font, alignment, size, position, opacity, and color.
 - Include a small original sticker set for Paper Album: paper tape, photo corners, place and date labels, paper scraps, and pen marks. Let users move, rotate, and resize each sticker on the canvas. Expand the collection later with externally sourced stickers licensed for redistribution.
 - Offer grid presets with regular and asymmetric arrangements. Insert a grid as a group of frames with independently editable photo or video content in every cell. Let users move and resize the group, change its layout, adjust the gap width, and drag the dividers directly on the canvas to change cell sizes.
+- Offer Batch Fill from an empty grid cell alongside single-cell placement. Assign items from the Photo Library in selection order, starting at the active cell and continuing from top to bottom and left to right at the same height. Skip occupied cells and stop at the end of the grid. Show the target cells and the number of available places before confirming. Allow up to that many photos and supported clips in one selection, including partial fills. Apply the batch as one undoable edit and preserve the album and browse position.
 - Let users move, resize, rotate, layer, duplicate, and delete a selected photo frame, and edit its border. Keep the source aspect ratio when scaling media. Crop overflow at canvas and frame boundaries. Cropping adjusts the visible area inside the frame. Replace Photo opens the photo picker and changes only the photo reference, preserving the frame geometry, layer position, border, and crop settings.
 - Treat the applied template as an editable starting point. Keep its frames, captions, labels, and stickers editable in the new project. Allow adding, moving, resizing, and removing frames and stickers, editing titles and captions, and changing simple borders and fills.
 - Let users save an edited composition as a custom template that can start a new project. Open new projects with empty photo slots while preserving frame geometry, including frames spanning slide boundaries. Preserve existing text and its placement as editable content. Duplicate a project to reuse its composition with the placed photos.
@@ -57,7 +58,7 @@ Use a dark editorial workspace with a neutral editor. Apply common action, selec
 
 ## Built-in templates
 
-Build nine original layouts. The initial art direction, including Monthly, can be refined after trying it with real photos.
+Build nine original layouts. Start the art direction review with Paper Album and Wide to Detail. The initial art direction, including Monthly, can be refined after trying it with real photos.
 
 | Template | Aspect ratio | Slides | Photo slots | Composition |
 | --- | --- | ---: | ---: | --- |

@@ -35,3 +35,7 @@ An instance of an **Original** in a frame or grid cell within a **Composition**,
 **Grid**
 
 A group of frames with a shared arrangement. Each cell can hold and crop its own photo or video.
+
+**Batch Fill**
+
+A single edit that creates multiple **Placements** in empty cells of a **Grid** from an ordered selection in the **Photo Library**.
