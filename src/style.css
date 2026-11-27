@@ -615,6 +615,49 @@ dialog form button { justify-self: end; }
 .picker-import-results h3 { margin: 0 0 4px; font-size: 13px; }
 .picker-import-results .picker-grid { max-height: min(28vh, 220px); }
 .picker-dialog:has(.picker-import-results:not([hidden])) #placement-results { max-height: min(32vh, 300px); }
+
+.batch-picker[open] { display: flex; flex-direction: column; overflow: hidden; }
+.batch-picker .modal-heading, .batch-picker .placement-tools, .batch-picker .modal-actions { flex: none; }
+.batch-body { display: grid; grid-template-columns: minmax(0, 1fr) 172px; gap: 14px; min-height: 0; }
+.batch-body .picker-media { grid-area: 1 / 1; display: flex; flex-direction: column; min-height: 0; }
+.batch-body .picker-import-results:not([hidden]) { display: flex; flex-direction: column; min-height: 0; }
+.batch-destinations { grid-area: 1 / 2; padding: 3px 3px 3px 14px; border-inline-start: 1px solid var(--line); overflow: auto; }
+.batch-destinations h3 { font-size: 13px; }
+.batch-diagram { position: relative; height: 92px; margin-block: 8px; border-radius: 5px; background: var(--work); }
+.batch-cell {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  overflow: hidden;
+  background: var(--quiet);
+  border: 1px solid var(--work);
+  border-radius: 3px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.batch-cell.batch-target { background: var(--selected); color: var(--accent); }
+.batch-destinations ol { margin: 0; padding-inline-start: 22px; font-size: 12px; line-height: 1.5; }
+.batch-destinations li::marker { color: var(--accent); font-variant-numeric: tabular-nums; }
+.batch-count { margin-inline-end: auto; font-variant-numeric: tabular-nums; }
+.batch-assignment { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--accent); }
+.batch-destinations li + li { margin-top: 4px; }
+.batch-order {
+  position: absolute;
+  inset: 8px auto auto 8px;
+  min-width: 23px;
+  padding: 3px 5px;
+  border: 1px solid var(--selected-line);
+  border-radius: 4px;
+  background: var(--accent);
+  color: var(--dark-accent);
+  text-align: center;
+  font-size: 12px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.batch-picker .picker-card:disabled { opacity: 0.6; cursor: default; }
+
 .album-checklist { display: grid; gap: 6px; max-height: 55vh; overflow: auto; }
 .photo-dialog, .swipe-dialog { width: min(920px, calc(100% - 32px)); }
 .photo-large { display: grid; place-items: center; background: var(--work); min-height: 200px; }

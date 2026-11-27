@@ -1,7 +1,7 @@
 import { mp4Slide } from './motion-export';
 import { disposeVideo, isClip, isVideo, openVideo } from './video';
 import type { Media } from './video';
-import { presets as gridPresets } from './grid';
+import { gridGeometry, presets as gridPresets } from './grid';
 import './style.css';
 import { example, featuredTemplates, loadShowcase } from './showcase';
 import {
@@ -66,10 +66,11 @@ let view: View = 'home';
 let filter = 'all';
 const defaultPhotoBrowseOptions = { query: '', filter: 'all', sort: 'modified-desc' };
 const libraryBrowsers = new Map<string, PhotoBrowseOptions>();
-type PlacementBrowser = PhotoBrowseOptions & { albumId: string; trayScroll: number; pickerScroll: number };
+type PlacementBrowser = PhotoBrowseOptions & { albumId: string; trayScroll: number; pickerScroll: number; batchScroll?: number };
 const placementBrowsers = new Map<string, PlacementBrowser>();
 let placementBrowser: PlacementBrowser;
-type PlacementPicker = { layerId?: string; importedIds: string[]; opener?: string };
+type BatchFill = { plan: NonNullable<ReturnType<typeof batchFillPlan>>; selected: string[] };
+type PlacementPicker = { layerId?: string; importedIds: string[]; opener?: string; batch?: BatchFill };
 let placementPicker: PlacementPicker | undefined;
 let activeLayer: string | undefined;
 let activeSlide = 0;
@@ -923,12 +924,15 @@ function drawPlacementResults(surface?: 'tray' | 'picker') {
   }
   const picker = surface !== 'tray' && modal.open && placementPicker && modal.querySelector<HTMLElement>('#placement-results');
   if (picker && placementPicker) {
-    const layer = findLayer(project()!.composition, placementPicker.layerId);
-    const command = placementPicker.layerId ? 'pick' : 'insert-photo';
+    const { batch, layerId } = placementPicker;
+    const layer = findLayer(project()!.composition, layerId);
+    const command = batch ? 'toggle-batch-photo' : layerId ? 'pick' : 'insert-photo';
     const card = (photo: Photo) =>
       `<button type="button" class="picker-card" data-action="${command}:${escape(photo.id)}"
-        aria-label="Use ${escape(photo.name)}" ${layer?.kind === 'frame' ? `aria-pressed="${layer.photoId === photo.id}"` : ''}>
-        ${thumb(photo)}<span class="picker-filename" title="${escape(photo.name)}">${escape(photo.name)}</span></button>`;
+        ${batch ? `data-batch-photo="${escape(photo.id)}" aria-label="Select ${escape(photo.name)}"`
+          : `aria-label="Use ${escape(photo.name)}" ${layer?.kind === 'frame' ? `aria-pressed="${layer.photoId === photo.id}"` : ''}`}>
+        ${thumb(photo)}<span class="picker-filename" title="${escape(photo.name)}">${escape(photo.name)}</span>
+        ${batch ? '<span class="batch-order" aria-hidden="true" hidden></span>' : ''}</button>`;
     picker.innerHTML = shown.map(card).join('') ||
       `<p class="picker-empty">${empty}</p>`;
     const imported = modal.querySelector<HTMLElement>('.picker-import-results')!;
@@ -938,8 +942,14 @@ function drawPlacementResults(surface?: 'tray' | 'picker') {
     imported.querySelector('.picker-grid')!.innerHTML = extra.map(card).join('');
     modal.querySelector('[data-action="import-photos"]')!.classList.toggle('primary',
       !library.photos.some(({ id }) => !missing.has(id)));
-    picker.scrollTop = state.pickerScroll;
-    picker.onscroll = () => { if (picker.isConnected && modal.open) state.pickerScroll = picker.scrollTop; };
+    if (batch) {
+      const availableSelection = batch.selected.filter(id => photoIndex.has(id) && !missing.has(id));
+      if (availableSelection.length !== batch.selected.length) batch.selected = availableSelection;
+      drawBatchSelection(batch);
+    }
+    const scrollKey = batch ? 'batchScroll' : 'pickerScroll';
+    picker.scrollTop = state[scrollKey] ?? state.pickerScroll;
+    picker.onscroll = () => { if (picker.isConnected && modal.open) state[scrollKey] = picker.scrollTop; };
     mountThumbnails(modal, true);
   }
 }
@@ -947,7 +957,7 @@ function drawPlacementResults(surface?: 'tray' | 'picker') {
 function rememberPickerScroll() {
   if (!placementPicker || !modal.open) return;
   const results = modal.querySelector('#placement-results');
-  if (results) placementBrowser.pickerScroll = results.scrollTop;
+  if (results) placementBrowser[placementPicker.batch ? 'batchScroll' : 'pickerScroll'] = results.scrollTop;
 }
 
 function changePlacementScope(input: HTMLInputElement | HTMLSelectElement) {
@@ -956,6 +966,7 @@ function changePlacementScope(input: HTMLInputElement | HTMLSelectElement) {
   else if (field === 'query' || field === 'filter' || field === 'sort') placementBrowser[field] = input.value;
   placementBrowser.trayScroll = 0;
   placementBrowser.pickerScroll = 0;
+  placementBrowser.batchScroll = undefined;
   const other = root.querySelector<HTMLInputElement | HTMLSelectElement>(`#placement-${surface === 'tray' ? 'picker' : 'tray'}-${field}`);
   if (other) other.value = input.value;
   drawPlacementResults();
@@ -1079,12 +1090,32 @@ function layerStartSlide(x: number, count: number) {
   return Math.min(count - 1, Math.max(0, Math.floor(x / compositionSlideWidth(project()!.composition))));
 }
 
+function containingGrid(composition: Composition, cell: Frame) {
+  return composition.layers.find(layer => layer.kind === 'grid' && layer.cells.includes(cell));
+}
+
+function batchFillPlan(composition: Composition, active: Frame) {
+  if (active.photoId) return;
+  const grid = containingGrid(composition, active);
+  if (!grid || grid.kind !== 'grid') return;
+  const visible = new Set(gridFrames(grid));
+  const cells = gridGeometry(grid.layout, grid.dividers).cells.flatMap((rect, index) => {
+    const frame = grid.cells[index];
+    return visible.has(frame) ? [{ ...rect, frame, number: index + 1 }] : [];
+  });
+  const readingOrder = [...cells].sort((a, b) => a.y - b.y || a.x - b.x);
+  const start = readingOrder.findIndex(({ frame }) => frame === active);
+  if (start < 0) return;
+  const targets = readingOrder.slice(start).filter(({ frame }) => !frame.photoId);
+  return { cells, targets };
+}
+
 function editingTarget(layer: Layer) {
   const layers = project()?.composition.layers ?? [];
   const index = layers.indexOf(layer);
   if (layer.kind === 'frame') {
     if (index >= 0) return `Frame ${index + 1}`;
-    const grid = layers.find(item => item.kind === 'grid' && item.cells.includes(layer));
+    const grid = containingGrid(project()!.composition, layer);
     return grid?.kind === 'grid' ? `Grid cell ${grid.cells.indexOf(layer) + 1}` : 'Grid cell';
   }
   if (layer.kind === 'text') return 'Text';
@@ -1115,6 +1146,7 @@ function secondarySelectionCommands(layer: Layer, floating: boolean) {
   const standalone = project()!.composition.layers.includes(layer);
   return `
     ${layer.kind === 'frame' && layer.photoId ? button('pick-active', 'Replace media') : ''}
+    ${layer.kind === 'frame' && !layer.photoId && !standalone ? button('batch-active', 'Batch Fill') : ''}
     ${floating && layer.kind !== 'grid' ? button('open-properties', 'Properties') : ''}
     ${standalone ? button('duplicate-layer', 'Duplicate layer') + button('remove-layer', 'Delete layer') : ''}
     ${layer.kind === 'frame' && layer.photoId ? button('remove-photo', 'Remove media') : ''}
@@ -1590,27 +1622,92 @@ function pickerOpener() {
   const opener = document.activeElement;
   if (opener?.matches('#selection-actions [data-action="selection-more"]')) return '#selection-actions:not([hidden]) [data-action="selection-more"]';
   if (opener?.matches('#selection-actions [data-action="pick-active"]')) return '#selection-actions:not([hidden]) > button:first-child:not(:disabled)';
+  if (opener?.matches('#inspector [data-action="batch-active"]')) return '#inspector:not([hidden]) .properties-actions [data-action="batch-active"]';
   if (opener?.matches('#inspector [data-action="pick-active"]')) return '#inspector:not([hidden]) .properties-actions [data-action="pick-active"]';
   if (opener?.matches('[data-action="add"]')) return '[data-action="add"]';
 }
 
-function openPicker(layerId?: string, importedIds: string[] = [], opener = pickerOpener()) {
+function batchDestinations({ cells, targets }: BatchFill['plan']) {
+  const diagram = cells.map((cell) => {
+    const order = targets.indexOf(cell) + 1;
+    return `<span class="batch-cell${order ? ' batch-target' : ''}" style="left:${cell.x}%;top:${cell.y}%;width:${cell.width}%;height:${cell.height}%">${order || ''}</span>`;
+  }).join('');
+  return `<aside class="batch-destinations" aria-labelledby="batch-destinations-heading" tabindex="0">
+    <h3 id="batch-destinations-heading">Destinations</h3>
+    <div class="batch-diagram" aria-hidden="true">${diagram}</div>
+    <ol aria-label="Batch destinations">${targets.map(({ number }) =>
+      `<li>Grid cell ${number}<span class="batch-assignment"></span></li>`).join('')}</ol>
+  </aside>`;
+}
+
+function openPicker(layerId?: string, importedIds: string[] = [], opener = pickerOpener(), batch?: BatchFill) {
   const current = project();
   const layer = current && findLayer(current.composition, layerId);
   if (!current || (layerId && layer?.kind !== 'frame')) return;
-  const title = layer?.kind === 'frame' && layer.photoId ? 'Replace media' : 'Choose media';
-  openModal(`${modalHeading(title, layer ? editingTarget(layer) : '')}
-    ${placementControls('picker')}
+  const title = batch ? 'Batch Fill' : layer?.kind === 'frame' && layer.photoId ? 'Replace media' : 'Choose media';
+  const results = `<div class="picker-media">
     <section class="picker-import-results" aria-labelledby="picker-import-heading" hidden>
       <h3 id="picker-import-heading">From this import</h3>
       <div class="picker-grid"></div>
     </section>
     <div class="picker-grid" id="placement-results" role="region" aria-label="Library results"></div>
-    <div class="modal-actions">${button('import-folder', 'Import folder')}${button('import-photos', 'Import')}</div>`,
-  'Photo Library picker', 'picker-dialog');
-  placementPicker = { layerId, importedIds, opener };
+  </div>`;
+  openModal(`${modalHeading(title, batch ? 'Choose photos and clips in the order you want to place them.' : layer ? editingTarget(layer) : '', !batch)}
+    ${placementControls('picker')}
+    ${batch ? `<div class="batch-body">${batchDestinations(batch.plan)}${results}</div>` : results}
+    <div class="modal-actions">
+      ${batch ? `<p class="batch-count" role="status">0 of ${batch.plan.targets.length} selected</p>` : ''}
+      ${button('import-folder', 'Import folder')}${button('import-photos', 'Import')}
+      ${batch ? button('close', 'Cancel') + button('confirm-batch', 'Fill cells', 'primary', true)
+        : layer?.kind === 'frame' && !layer.photoId && containingGrid(current.composition, layer)
+          ? button('batch-active', 'Batch Fill') : ''}
+    </div>`,
+  'Photo Library picker', batch ? 'picker-dialog batch-picker' : 'picker-dialog');
+  placementPicker = { layerId, importedIds, opener, batch };
   drawPlacementResults('picker');
+  if (batch) modal.querySelector<HTMLSelectElement>('#placement-picker-album')?.focus();
   void refreshMissing().catch(report);
+}
+
+function drawBatchSelection(batch: BatchFill) {
+  const capacity = batch.plan.targets.length;
+  modal.querySelector('.batch-count')!.textContent = `${batch.selected.length} of ${capacity} selected`;
+  modal.querySelector<HTMLButtonElement>('[data-action="confirm-batch"]')!.disabled = !batch.selected.length;
+  for (const card of modal.querySelectorAll<HTMLButtonElement>('[data-batch-photo]')) {
+    const order = batch.selected.indexOf(card.dataset.batchPhoto!) + 1;
+    card.setAttribute('aria-pressed', String(order > 0));
+    card.disabled = !order && batch.selected.length === capacity;
+    const badge = card.querySelector<HTMLElement>('.batch-order')!;
+    badge.hidden = !order;
+    badge.textContent = order ? String(order) : '';
+  }
+  modal.querySelectorAll<HTMLElement>('.batch-assignment').forEach((assignment, index) => {
+    const name = photoIndex.get(batch.selected[index])?.name ?? '';
+    assignment.textContent = name;
+    assignment.title = name;
+  });
+}
+
+async function confirmBatch() {
+  const current = project();
+  const picker = placementPicker;
+  const batch = picker?.batch;
+  if (!current || !picker || !batch?.selected.length) return;
+  const selected = batch.selected;
+  await refreshMissing();
+  if (!modal.open || placementPicker !== picker || project() !== current || batch.selected !== selected) return;
+  const active = findLayer(current.composition, picker.layerId);
+  const targets = active?.kind === 'frame' ? batchFillPlan(current.composition, active)?.targets : undefined;
+  if (!targets || targets.length !== batch.plan.targets.length ||
+      targets.some(({ frame }, index) => frame.id !== batch.plan.targets[index].frame.id)) return;
+  selected.forEach((id, index) => assignPhoto(targets[index].frame, id));
+  updateInspector();
+  editor?.select(activeLayer);
+  loadEditorImages();
+  drawHeader();
+  persist(true);
+  rememberPickerScroll();
+  modal.close();
 }
 
 function openFormat(composition: Composition) {
@@ -1863,7 +1960,7 @@ async function importPaths(paths: string[]) {
   const action = opener instanceof HTMLButtonElement && modal.contains(opener) ? opener.dataset.action : undefined;
   const onClose = picker && ((entries?: Photo[]) => {
     if (view !== 'editor' || project() !== current) return;
-    openPicker(picker.layerId, entries?.map(({ id }) => id) ?? picker.importedIds, picker.opener);
+    openPicker(picker.layerId, entries?.map(({ id }) => id) ?? picker.importedIds, picker.opener, picker.batch);
     const focus = entries && modal.querySelector<HTMLButtonElement>('.picker-import-results:not([hidden]) button');
     const returnButton = action ? modal.querySelector<HTMLButtonElement>(`button[data-action="${CSS.escape(action)}"]`) : null;
     (focus || returnButton)?.focus({ preventScroll: true });
@@ -2330,6 +2427,23 @@ async function act(action: string) {
       }
       break;
     case 'pick-active': if (layer) openPicker(layer.id); break;
+    case 'batch-active': {
+      if (current && layer?.kind === 'frame') {
+        const plan = batchFillPlan(current.composition, layer);
+        if (plan) openPicker(layer.id, placementPicker?.importedIds, placementPicker?.opener ?? pickerOpener(), { plan, selected: [] });
+      }
+      break;
+    }
+    case 'toggle-batch-photo': {
+      const batch = placementPicker?.batch;
+      if (batch && photoIndex.has(arg) && !missing.has(arg) &&
+          (batch.selected.includes(arg) || batch.selected.length < batch.plan.targets.length)) {
+        batch.selected = updateChoice(batch.selected, arg);
+        drawBatchSelection(batch);
+      }
+      break;
+    }
+    case 'confirm-batch': await confirmBatch(); break;
     case 'assign-active': placePhoto(arg); break;
     case 'pick': {
       const target = current && placementPicker?.layerId && findLayer(current.composition, placementPicker.layerId);
@@ -2487,7 +2601,7 @@ root.addEventListener('click', (event) => {
   if (target?.dataset.action) {
     const action = target.dataset.action;
     if (['import-photos', 'import-folder', 'adjust-media', 'selection-more', 'edit-text'].includes(action) ||
-        (['pick-active', 'remove-photo'].includes(action) && !fromSelectionMenu)) {
+        (['pick-active', 'batch-active', 'remove-photo'].includes(action) && !fromSelectionMenu)) {
       target.focus({ preventScroll: true });
     }
     void act(action).then(() => {
