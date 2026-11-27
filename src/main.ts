@@ -700,12 +700,11 @@ function drawTemplates(changing: boolean) {
     const choice = document.createElement('button');
     choice.className = 'template-card';
     choice.type = 'button';
-    const opensPreview = builtIn && !changing;
-    choice.dataset.action = `${opensPreview ? 'preview-template' : action}:${item.id}`;
+    choice.dataset.action = `${builtIn ? 'preview-template' : action}:${item.id}`;
     choice.append(gallery({ template: item.id, ratio: item.ratio, count: Math.min(item.count, 4), background: item.background, slides: item.slides ?? {}, customRatio: item.customRatio, pageHeight: item.pageHeight, layers: item.layers }));
     const details = document.createElement('div');
-    details.className = opensPreview ? 'card-details template-preview-details' : 'card-details';
-    details.innerHTML = `<h3>${escape(item.name)}</h3><p>${templateMetadata(item)}</p>${opensPreview ? previewCue() : ''}`;
+    details.className = builtIn ? 'card-details template-preview-details' : 'card-details';
+    details.innerHTML = `<h3>${escape(item.name)}</h3><p>${templateMetadata(item)}</p>${builtIn ? previewCue() : ''}`;
     choice.append(details);
     grid.append(choice);
   }
@@ -1829,10 +1828,11 @@ function showPreview(template?: Template, opener = 'preview') {
   if (!composition) return;
   previewReturnFocus = workspace.querySelector<HTMLButtonElement>(`[data-action="${CSS.escape(opener)}"]`) ?? undefined;
   const title = template?.name ?? 'Carousel preview';
+  const templateAction = view === 'change-template' ? 'confirm-template' : 'create-from';
   openModal(`${modalHeading(title, template ? templateMetadata(template) : '')}
     <div id="swipe" class="swipe" role="region" tabindex="0" aria-label="Swipe through slides" aria-keyshortcuts="ArrowLeft ArrowRight"></div>
     <div class="modal-actions preview-actions">${button('preview-prev', 'Previous')}<span id="preview-counter" aria-live="polite"></span>${button('preview-next', 'Next')}
-    ${template ? button(`create-from:${template.id}`, 'Use this template', 'primary') : ''}</div>`,
+    ${template ? button(`${templateAction}:${template.id}`, 'Use this template', 'primary') : ''}</div>`,
   title, 'swipe-dialog');
   const host = modal.querySelector<HTMLElement>('#swipe')!;
   const width = Math.max(1, Math.floor(Math.min(modal.clientWidth - 44, (window.innerHeight - 245) * compositionSlideWidth(composition) / slideHeight(composition), 480)));
@@ -2182,7 +2182,7 @@ async function act(action: string) {
     }
     case 'preview-template': {
       const template = templates.find(item => item.id === arg);
-      if (view === 'templates' && template) showPreview(template, action);
+      if ((view === 'templates' || view === 'change-template') && template) showPreview(template, action);
       break;
     }
     case 'view': show(arg as View); break;
@@ -2249,6 +2249,8 @@ async function act(action: string) {
     case 'confirm-template': {
       const template = catalog().find((item) => item.id === arg);
       if (view !== 'change-template' || !current || !template) break;
+      swiping?.dispose();
+      swiping = undefined;
       openModal(`${modalHeading(`Apply ${template.name}?`, 'The new layout starts with empty frames. You can restore the current layout from Project options.')}
         <div class="modal-actions">${button(`replace-template:${arg}`, 'Apply template', 'primary')}</div>`, 'Confirm template change');
       break;
@@ -2260,6 +2262,7 @@ async function act(action: string) {
       current.editorSlide = 0;
       current.updated = Date.now();
       activate(current, 'editor', true);
+      workspace.querySelector<HTMLElement>('#canvas-host')?.focus({ preventScroll: true });
       break;
     }
     case 'restore':
