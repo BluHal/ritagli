@@ -2324,3 +2324,168 @@ test('unavailable JPEG and H.264 Originals leave the composition visible and rel
     await expect(item.locator('canvas')).toBeVisible();
   }
 });
+
+test('Batch Fill maps photos and clips from an empty asymmetric Grid cell in one edit', async ({ page, context }) => {
+  await page.setViewportSize({ width: 760, height: 600 });
+  await mockDesktop(page, false);
+  await page.evaluate(() => {
+    const crop = { x: 0.5, y: 0.5, zoom: 1 };
+    const cells = Array.from({ length: 4 }, (_, i) => ({
+      id: `offset:${i}`, kind: 'frame', x: 0, y: 0, w: 1, h: 1, crop,
+      ...(i === 3 ? { photoId: 'photo-2', crop: { ...crop, zoom: 1.75 } } : {}),
+    }));
+    const photos = [...window.testDesktop.photos, {
+      id: 'clip', name: 'Synthetic.mp4', path: '/shoot/Synthetic.mp4', modified: 950,
+    }];
+    localStorage.setItem('synthetic-library', JSON.stringify({
+      photos, favorites: [], zoom: 160,
+      albums: [{ id: 'shoot', name: 'October shoot', photos: photos.slice(1).map(({ id }) => id) }],
+      projects: [{
+        id: 'batch', name: 'Batch carousel', updated: 100,
+        composition: {
+          template: 'blank-portrait', ratio: '4:5', count: 1, background: { color: '#efebe1' }, slides: {},
+          layers: [{ id: 'offset', kind: 'grid', layout: 'offset-vertical', x: 36, y: 60, w: 288, h: 330, gap: 6, dividers: {}, cells }],
+        },
+      }],
+    }));
+  });
+  await page.reload();
+  await page.evaluate(async () => {
+    window.testDesktop.missing = ['photo-3'];
+    const canvas = document.createElement('canvas');
+    canvas.width = 320;
+    canvas.height = 240;
+    const ctx = canvas.getContext('2d');
+    const stream = canvas.captureStream(24);
+    const recorder = new MediaRecorder(stream, { mimeType: 'video/mp4' });
+    const chunks = [];
+    recorder.ondataavailable = ({ data }) => chunks.push(data);
+    const stopped = new Promise(resolve => { recorder.onstop = resolve; });
+    recorder.start();
+    for (let i = 0; i < 12; i++) {
+      ctx.fillStyle = i < 6 ? '#ac4d56' : '#4895b2';
+      ctx.fillRect(0, 0, 320, 240);
+      await new Promise(resolve => setTimeout(resolve, 45));
+    }
+    recorder.stop();
+    await stopped;
+    stream.getTracks().forEach(track => track.stop());
+    window.testDesktop.videoBytes = await new Blob(chunks, { type: 'video/mp4' }).arrayBuffer();
+  });
+  const resume = () => page.getByRole('button', { name: 'Resume Batch carousel' }).click();
+  await resume();
+  await context.setOffline(true);
+  const canvas = page.getByLabel('Continuous canvas');
+  const slide = canvas.locator('canvas').first();
+  const selectCellAt = async (x, y) => {
+    const bounds = await slide.boundingBox();
+    await slide.click({ position: { x: bounds.width * x, y: bounds.height * y } });
+  };
+  const activeCell = () => selectCellAt(0.7, 0.24);
+  await activeCell();
+  const picker = page.getByRole('dialog', { name: 'Photo Library picker' });
+  await expect(picker.getByRole('heading', { name: 'Choose media' })).toBeVisible();
+  await expect(picker.getByText('Grid cell 3', { exact: true })).toBeVisible();
+  await picker.getByRole('button', { name: 'Batch Fill', exact: true }).click();
+  await expect(picker.getByRole('heading', { name: 'Batch Fill' })).toBeVisible();
+  const targets = picker.getByRole('list', { name: 'Batch destinations' }).getByRole('listitem');
+  await expect(targets).toHaveText([/Grid cell 3/, /Grid cell 2/]);
+  await expect(picker.getByRole('status')).toHaveText('0 of 2 selected');
+  const fill = picker.getByRole('button', { name: 'Fill cells' });
+  const count = picker.getByRole('status');
+  const album = picker.getByRole('combobox', { name: 'Album' });
+  const search = picker.getByRole('searchbox');
+  const clip = picker.getByRole('button', { name: 'Select Synthetic.mp4', exact: true });
+  const photo = picker.getByRole('button', { name: 'Select Photo 01.png', exact: true });
+  const results = picker.getByRole('region', { name: 'Library results' });
+  const position = () => results.evaluate((element) => element.scrollTop);
+  const undo = page.getByRole('button', { name: 'Undo', exact: true });
+  const redo = page.getByRole('button', { name: 'Redo', exact: true });
+  await expect(count).toBeInViewport();
+  await expect(targets.last()).toBeInViewport();
+  await expect(fill).toBeInViewport();
+  await expect(fill).toBeDisabled();
+  await expect(picker.getByRole('button', { name: 'Select Photo 03.png' })).toHaveCount(0);
+
+  await album.selectOption({ label: 'October shoot' });
+  await clip.scrollIntoViewIfNeeded();
+  await clip.press('Space');
+  const batchPosition = await position();
+  expect(batchPosition).toBeGreaterThan(0);
+  await expect(count).toHaveText('1 of 2 selected');
+  await expect(targets).toHaveText([/Grid cell 3.*Synthetic.mp4/, /Grid cell 2/]);
+  await page.keyboard.press('Escape');
+  await expect(picker).toBeHidden();
+  await expect(canvas).toHaveAccessibleDescription('Grid cell 3');
+  await expect(undo).toBeDisabled();
+
+  const more = selectionActions(page).getByRole('button', { name: 'More', exact: true });
+  await more.press('Enter');
+  await selectionActions(page).getByRole('button', { name: 'Batch Fill' }).press('Enter');
+  await expect(album).toHaveValue('shoot');
+  await expect.poll(position).toBe(batchPosition);
+  await expect(count).toHaveText('0 of 2 selected');
+  await clip.press('Space');
+  await fill.press('Enter');
+  await expect(picker).toBeHidden();
+  await expect(canvas).toHaveAccessibleDescription('Grid cell 3 · Synthetic.mp4');
+  await undo.click();
+  await expect(canvas).toHaveAccessibleDescription('Grid cell 3');
+  await expect(undo).toBeDisabled();
+
+  await activeCell();
+  await picker.getByRole('button', { name: 'Batch Fill' }).click();
+  await expect(album).toHaveValue('shoot');
+  await expect.poll(position).toBe(batchPosition);
+  await clip.press('Space');
+  await album.selectOption('');
+  await search.fill('Photo 01');
+  await photo.click();
+  await search.clear();
+  await expect(clip).toHaveAttribute('aria-pressed', 'true');
+  await expect(photo).toHaveAttribute('aria-pressed', 'true');
+  await expect(picker.getByRole('button', { name: 'Select Photo 04.png' })).toBeDisabled();
+  await expect(count).toHaveText('2 of 2 selected');
+  await expect(targets).toHaveText([/Grid cell 3.*Synthetic.mp4/, /Grid cell 2.*Photo 01.png/]);
+  await fill.click();
+  await expect(canvas).toHaveAccessibleDescription('Grid cell 3 · Synthetic.mp4');
+  await undo.click();
+  await expect(canvas).toHaveAccessibleDescription('Grid cell 3');
+  await expect(undo).toBeDisabled();
+  await redo.click();
+  await expect(canvas).toHaveAccessibleDescription('Grid cell 3 · Synthetic.mp4');
+
+  await selectCellAt(0.29, 0.76);
+  await expect(canvas).toHaveAccessibleDescription('Grid cell 2 · Photo 01.png');
+  await selectionActions(page).getByRole('button', { name: 'Adjust', exact: true }).click();
+  const adjustment = page.getByRole('group', { name: 'Adjust media' });
+  await adjustment.getByRole('slider', { name: 'Zoom' }).fill('2');
+  await adjustment.getByRole('button', { name: 'Done', exact: true }).click();
+  await selectCellAt(0.7, 0.64);
+  await expect(canvas).toHaveAccessibleDescription('Grid cell 4 · Photo 02.png');
+  await selectionActions(page).getByRole('button', { name: 'Adjust', exact: true }).click();
+  await expect(adjustment.getByRole('slider', { name: 'Zoom' })).toHaveValue('1.75');
+  await adjustment.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await selectCellAt(0.29, 0.3);
+  await expect(picker.getByText('Grid cell 1', { exact: true })).toBeVisible();
+  await picker.getByRole('button', { name: 'Close', exact: true }).click();
+
+  await context.setOffline(false);
+  await page.reload();
+  await resume();
+  await activeCell();
+  await expect(canvas).toHaveAccessibleDescription('Grid cell 3 · Synthetic.mp4');
+  await selectCellAt(0.29, 0.76);
+  await expect(canvas).toHaveAccessibleDescription('Grid cell 2 · Photo 01.png');
+  await selectionActions(page).getByRole('button', { name: 'Adjust', exact: true }).click();
+  await expect(adjustment.getByRole('slider', { name: 'Zoom' })).toHaveValue('2');
+  await adjustment.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await openReplacement(page);
+  await picker.getByRole('button', { name: 'Use Photo 05.png', exact: true }).click();
+  await expect(canvas).toHaveAccessibleDescription('Grid cell 2 · Photo 05.png');
+  await selectionActions(page).getByRole('button', { name: 'Adjust', exact: true }).click();
+  await expect(adjustment.getByRole('slider', { name: 'Zoom' })).toHaveValue('2');
+  await adjustment.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await activeCell();
+  await expect(canvas).toHaveAccessibleDescription('Grid cell 3 · Synthetic.mp4');
+});
