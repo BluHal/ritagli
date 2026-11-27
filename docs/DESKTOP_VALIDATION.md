@@ -108,3 +108,26 @@ the folder response to the installed app and verified that WebView2 and the real
 Rust export wrote and decoded `01.jpg` through `05.jpg` at 1080 × 1350.
 Confirmation through the Windows folder dialog remains pending in spec #13.
 [Installed export run](https://github.com/BluHal/ritagli/actions/runs/45928466554)
+
+## Batch Fill and built-in Template previews
+
+The implementation of [spec #17](https://github.com/BluHal/ritagli/issues/17)
+starts from the editor-stability branch. The production build, 40 browser WebKit
+workflows, nine project tests, and six Rust tests passed at `f303b72`. The
+browser scenarios use synthetic Originals and cover offline use at 760 × 600,
+including keyboard access to Grid cells, mixed photo and clip batches, missing
+Originals, all nine Template previews, and replacement and restoration.
+
+An isolated macOS release bundle ran the compact editor with the real WKWebView,
+local files, and Tauri bridge. Paper Album reached its final slide and restored
+catalog focus. A partial Batch Fill preserved the occupied placement and crop,
+undid and redid as one edit, and saved the assigned Originals. The Grid cell
+controls in Properties and picker cancellation focus were also checked. Change
+template previewed Wide to Detail, canceled and confirmed replacement, then
+restored the original saved Grid and crop.
+
+The Windows x64 NSIS package installed on Windows Server 2025. Using the system
+WebView2 at 760 × 600, native UI Automation exercised Paper Album through its
+final slide, a partial Batch Fill with ordered assignments and undo/redo, and
+Wide to Detail with canceled and confirmed replacement. The saved project
+restored the earlier Grid and its occupied crop. [Installed Windows run](https://github.com/BluHal/ritagli/actions/runs/45971408503)
