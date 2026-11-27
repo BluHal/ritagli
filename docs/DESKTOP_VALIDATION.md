@@ -75,3 +75,36 @@ installed redesign are pending interactive verification. The installed Windows W
 workflow is pending a Windows test environment. These checks are tracked in
 [BluHal/ritagli #10](https://github.com/BluHal/ritagli/issues/10) and
 [the redesign spec](https://github.com/BluHal/ritagli/issues/1).
+
+## Desktop editor stability
+
+[Spec #13](https://github.com/BluHal/ritagli/issues/13) is implemented on
+`codex/ritagli-editor-stability`. The editor changes through `7acc533` passed
+the production build, 31 Playwright WebKit workflows, nine project tests, and six
+Rust tests. The simulated Tauri bridge used synthetic Originals. The five-slide
+workflow auditions three Originals from a 50-item Album, adjusts the selected
+frame across a cut, and compares Preview with decoded offline JPEGs after
+reopening the project. Paper Album and the photo-led editor were inspected at
+1340 × 850 and 760 × 600.
+
+Isolated macOS release bundles used the real WKWebView and local Tauri bridge.
+The interactive checks covered contextual adjustment and replacement, Preview
+navigation and focus restoration, reopening the saved project, and export
+through the system folder picker. The export wrote `01.jpg` through `05.jpg` at
+1080 × 1350. Compact checks covered Add, slide-format cancellation, and switching
+between Photos and Properties with a filter and selection in place. The final
+bundle reopened the test Composition and replaced the Original in its crossing
+frame while preserving the saved crop.
+
+An intermediate Windows x64 release NSIS installer built and installed on Windows
+Server 2025. The final installed validation build used the system WebView2 at 760 × 600 and
+passed checks for Add, format cancellation and focus, panel switching, media
+adjustment, three replacements, pointer and horizontal-wheel Preview navigation,
+and reopening. [Installed editor run](https://github.com/BluHal/ritagli/actions/runs/45926995678)
+
+The native Select Folder dialog opens on Windows. The runner could not confirm
+the destination reliably through Windows UI Automation. A separate pass supplied
+the folder response to the installed app and verified that WebView2 and the real
+Rust export wrote and decoded `01.jpg` through `05.jpg` at 1080 × 1350.
+Confirmation through the Windows folder dialog remains pending in spec #13.
+[Installed export run](https://github.com/BluHal/ritagli/actions/runs/45928466554)
