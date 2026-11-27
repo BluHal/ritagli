@@ -622,7 +622,7 @@ dialog form button { justify-self: end; }
 .swipe { margin-inline: auto; overflow: hidden; background: var(--work); cursor: grab; }
 .swipe.dragging { cursor: grabbing; }
 .preview-actions { justify-content: center; gap: 16px; }
-.preview-actions span { min-width: 54px; text-align: center; }
+.preview-actions span { min-width: 54px; text-align: center; font-variant-numeric: tabular-nums; }
 
 @media (max-width: 950px) {
   .app-header { padding-inline: 12px; }
@@ -704,6 +704,8 @@ button.subtle { background: transparent; border-color: transparent; }
 .template-meta { grid-row: 2; grid-column: 1 / -1; color: var(--muted); font-size: 12px; }
 .example-play { grid-row: 1; grid-column: 2; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; }
 .example-play svg { width: 17px; height: 17px; }
+.template-preview-details { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 8px; }
+.template-preview-details p { grid-column: 1 / -1; }
 @media (max-width: 640px) { .showcase { grid-template-columns: 1fr; } }
 
 .canvas-host .film {

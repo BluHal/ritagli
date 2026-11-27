@@ -98,6 +98,8 @@ async function exportDimensions(page) {
 async function createCarousel(page, layout, name = 'Untitled carousel') {
   await page.getByRole('button', { name: 'New carousel' }).click();
   await page.getByRole('button', { name: layout }).click();
+  const useTemplate = page.getByRole('dialog').getByRole('button', { name: 'Use this template' });
+  if (await useTemplate.isVisible()) await useTemplate.click();
   await page.getByRole('textbox', { name: 'Name' }).fill(name);
   await page.getByRole('button', { name: 'Create', exact: true }).click();
 }
@@ -1538,6 +1540,142 @@ test('layer drag changes stacking order and Delete protects text inputs', async 
   await caption.press('Delete');
   await expect(caption).toHaveValue('B');
   await expect(layers).toHaveCount(4);
+});
+
+test('the compact catalog opens a full template preview and restores its place', async ({ page }) => {
+  await page.setViewportSize({ width: 760, height: 600 });
+  await mockDesktop(page, false);
+  await page.getByRole('button', { name: 'Browse templates' }).click();
+
+  const catalog = page.getByRole('region', { name: 'Built-in templates' });
+  const monthly = catalog.getByRole('button', { name: /Monthly.*4:5.*8 slides.*20 photo slots/ });
+  const preview = page.getByRole('dialog', { name: 'Monthly' });
+  await expect(monthly.getByText('Preview', { exact: true })).toBeVisible();
+  await monthly.focus();
+  const originalPosition = (await monthly.boundingBox()).y;
+  await monthly.press('Enter');
+  await expect(preview.getByText('4:5 · 8 slides · 20 photo slots')).toBeVisible();
+  await expect(preview.getByText('1 / 8', { exact: true })).toBeVisible();
+  for (let slide = 2; slide <= 8; slide++) {
+    await page.keyboard.press('ArrowRight');
+    await expect(preview.getByText(`${slide} / 8`, { exact: true })).toBeVisible();
+  }
+
+  const next = preview.getByRole('button', { name: 'Next', exact: true });
+  await expect(next).toBeDisabled();
+  for (const control of [preview.getByRole('button', { name: 'Close' }), next,
+    preview.getByRole('button', { name: 'Previous' }), preview.getByRole('button', { name: 'Use this template' })]) {
+    await expect(control).toBeInViewport({ ratio: 1 });
+  }
+  await page.keyboard.press('Escape');
+  await expect(preview).toBeHidden();
+  await expect(monthly).toBeFocused();
+  expect((await monthly.boundingBox()).y).toBe(originalPosition);
+
+  await monthly.click();
+  const swipe = preview.getByLabel('Swipe through slides');
+  const bounds = await swipe.boundingBox();
+  await page.mouse.move(bounds.x + bounds.width * 0.7, bounds.y + bounds.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + bounds.width * 0.3, bounds.y + bounds.height / 2, { steps: 6 });
+  await page.mouse.up();
+  await expect(preview.getByText('2 / 8', { exact: true })).toBeVisible();
+  await preview.getByRole('button', { name: 'Close' }).click();
+  await expect(preview).toBeHidden();
+  await expect(monthly).toBeFocused();
+});
+
+test('all nine built-in templates have artwork on every slide while offline', async ({ page, context }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await mockDesktop(page, false);
+  await expect(page.getByRole('button', { name: 'Preview Paper Album' }).locator('canvas')).toHaveCount(2);
+  await context.setOffline(true);
+  await page.getByRole('button', { name: 'Browse templates' }).click();
+
+  const layouts = [
+    ['Paper Album', '4:5', 5, 9], ['Wide to Detail', '4:5', 5, 7],
+    ['Portrait', '4:5', 4, 4], ['Magazine', '4:5', 5, 6], ['Diptychs', '1:1', 4, 8],
+    ['Travel Journal', '4:5', 6, 8], ['Contact Sheet', '4:5', 5, 10],
+    ['Photo Dump', '4:5', 7, 14], ['Monthly', '4:5', 8, 20],
+  ];
+  const catalog = page.getByRole('region', { name: 'Built-in templates' });
+  await expect(catalog.getByRole('button')).toHaveCount(layouts.length);
+  for (const [name, ratio, slides, slots] of layouts) {
+    const metadata = `${ratio} · ${slides} slides · ${slots} photo slots`;
+    const card = catalog.getByRole('button', { name: new RegExp(`^${name} `) });
+    await expect(card.getByText(metadata, { exact: true })).toBeVisible();
+    await card.click();
+    const example = page.getByRole('dialog', { name });
+    await expect(example.getByText(metadata, { exact: true })).toBeVisible();
+
+    for (let slide = 1; slide <= slides; slide++) {
+      await expect(example.getByText(`${slide} / ${slides}`, { exact: true })).toBeVisible();
+      const canvas = example.getByRole('region', { name: `Slide ${slide}`, exact: true }).locator('canvas');
+      const [width, height] = ratio.split(':').map(Number);
+      const bounds = await canvas.boundingBox();
+      expect(bounds.width / bounds.height).toBeCloseTo(width / height, 2);
+      await expect.poll(() => canvas.evaluate(element => {
+        const pixels = element.getContext('2d').getImageData(0, 0, element.width, element.height).data;
+        let darkSamples = 0;
+        for (let i = 0; i < pixels.length; i += 109 * 4) {
+          if (pixels[i + 3] === 255 && Math.max(pixels[i], pixels[i + 1], pixels[i + 2]) < 100) darkSamples++;
+        }
+        return darkSamples / Math.ceil(pixels.length / (109 * 4));
+      }), { message: `${name} slide ${slide} shows the bundled lunar photography` }).toBeGreaterThan(0.03);
+      if (slide < slides) await page.keyboard.press('ArrowRight');
+    }
+    await page.keyboard.press('Escape');
+    await expect(card).toBeFocused();
+  }
+});
+
+test('applying the Paper Album example keeps its cut, caption, and decoration with empty frames', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await mockDesktop(page, false);
+  await expect(page.getByRole('button', { name: 'Preview Paper Album' }).locator('canvas')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Browse templates' }).click();
+  await page.getByRole('button', { name: /^Paper Album / }).click();
+  const sample = page.getByRole('dialog', { name: 'Paper Album' });
+  const pixel = (dialog, slide, x, y) => dialog.getByRole('region', { name: `Slide ${slide}`, exact: true })
+    .locator('canvas').evaluate((canvas, position) => Array.from(canvas.getContext('2d').getImageData(
+      Math.round(canvas.width * position.x), Math.round(canvas.height * position.y), 1, 1).data), { x, y });
+
+  const tape = await pixel(sample, 1, 0.19, 0.09);
+  await page.keyboard.press('ArrowRight');
+  await expect(sample.getByText('2 / 5', { exact: true })).toBeVisible();
+  const leftBorder = await pixel(sample, 2, 0.98, 0.24);
+  const filled = await pixel(sample, 2, 0.55, 0.41);
+  await page.keyboard.press('ArrowRight');
+  await expect(sample.getByText('3 / 5', { exact: true })).toBeVisible();
+  const rightBorder = await pixel(sample, 3, 0.02, 0.24);
+  expect(rightBorder).toEqual(leftBorder);
+  expect(leftBorder).toEqual([249, 244, 232, 255]);
+
+  await sample.getByRole('button', { name: 'Use this template' }).click();
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
+  const applied = page.getByRole('dialog', { name: 'Carousel preview' });
+  await expect.poll(() => pixel(applied, 1, 0.19, 0.09)).toEqual(tape);
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(() => pixel(applied, 2, 0.98, 0.24)).toEqual(leftBorder);
+  expect(await pixel(applied, 2, 0.55, 0.41)).not.toEqual(filled);
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(() => pixel(applied, 3, 0.02, 0.24)).toEqual(rightBorder);
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('button', { name: 'Layers', exact: true }).click();
+  const layers = page.getByRole('group', { name: 'Select layer' });
+  await expect(layers.getByRole('button', { name: /^Frame / })).toHaveCount(9);
+  await layers.getByRole('button', { name: /Lunar field notes/ }).click();
+  await propertiesToggle(page).click();
+  const caption = page.getByRole('textbox', { name: 'Caption text' });
+  await expect(caption).toHaveValue('Lunar field notes');
+  await caption.fill('My moon notes');
+  await page.getByRole('button', { name: 'Layers', exact: true }).click();
+  await expect(layers.getByRole('button', { name: /My moon notes/ })).toBeVisible();
+  await layers.getByRole('button', { name: /Paper tape/ }).click();
+  await propertiesToggle(page).click();
+  await expect(page.getByRole('button', { name: 'Rotate sticker' }).first()).toBeVisible();
 });
 
 test('Home previews finished examples and starts an empty editable Paper Album', async ({ page }) => {

@@ -534,6 +534,10 @@ function drawLibraryResults() {
   mountThumbnails(results);
 }
 
+function previewCue() {
+  return `<span class="example-play">${icon('play')}<span>Preview</span></span>`;
+}
+
 function drawHome() {
   const recent = recentProjects().slice(0, 3);
   workspace.className = recent.length ? 'page home-page has-recent' : 'page home-page';
@@ -559,7 +563,7 @@ function drawHome() {
     card.setAttribute('aria-label', `Preview ${item.name}`);
     card.innerHTML = `<span class="example-art" aria-hidden="true"></span><span class="example-details">
       <strong>${item.name}</strong><span class="template-meta">${templateMetadata(item)}</span>
-      <span class="example-play">${icon('play')}<span>Preview</span></span>
+      ${previewCue()}
     </span>`;
     showcase.append(card);
     const sample = example(item);
@@ -690,15 +694,17 @@ function drawTemplates(changing: boolean) {
     </section>` : ''}
   `;
   for (const item of [...templates, ...custom]) {
-    const grid = workspace.querySelector(templates.includes(item) ? '#built-in-templates' : '#custom-templates')!;
+    const builtIn = templates.includes(item);
+    const grid = workspace.querySelector(builtIn ? '#built-in-templates' : '#custom-templates')!;
     const choice = document.createElement('button');
     choice.className = 'template-card';
     choice.type = 'button';
-    choice.dataset.action = `${action}:${item.id}`;
+    const opensPreview = builtIn && !changing;
+    choice.dataset.action = `${opensPreview ? 'preview-template' : action}:${item.id}`;
     choice.append(gallery({ template: item.id, ratio: item.ratio, count: Math.min(item.count, 4), background: item.background, slides: item.slides ?? {}, customRatio: item.customRatio, pageHeight: item.pageHeight, layers: item.layers }));
     const details = document.createElement('div');
-    details.className = 'card-details';
-    details.innerHTML = `<h3>${escape(item.name)}</h3><p>${templateMetadata(item)}</p>`;
+    details.className = opensPreview ? 'card-details template-preview-details' : 'card-details';
+    details.innerHTML = `<h3>${escape(item.name)}</h3><p>${templateMetadata(item)}</p>${opensPreview ? previewCue() : ''}`;
     choice.append(details);
     grid.append(choice);
   }
@@ -1720,14 +1726,13 @@ function finishFormat(apply: boolean, restoreFocus = true) {
   if (restoreFocus) workspace.querySelector<HTMLButtonElement>('.project-format')?.focus({ preventScroll: true });
 }
 
-function showPreview(template?: Template) {
+function showPreview(template?: Template, opener = 'preview') {
   const sample = template && example(template);
   const composition = sample?.composition ?? project()?.composition;
   if (!composition) return;
-  const opener = template ? `example:${template.id}` : 'preview';
   previewReturnFocus = workspace.querySelector<HTMLButtonElement>(`[data-action="${CSS.escape(opener)}"]`) ?? undefined;
   const title = template?.name ?? 'Carousel preview';
-  openModal(`${modalHeading(title)}
+  openModal(`${modalHeading(title, template ? templateMetadata(template) : '')}
     <div id="swipe" class="swipe" role="region" tabindex="0" aria-label="Swipe through slides" aria-keyshortcuts="ArrowLeft ArrowRight"></div>
     <div class="modal-actions preview-actions">${button('preview-prev', 'Previous')}<span id="preview-counter" aria-live="polite"></span>${button('preview-next', 'Next')}
     ${template ? button(`create-from:${template.id}`, 'Use this template', 'primary') : ''}</div>`,
@@ -2075,7 +2080,12 @@ async function act(action: string) {
   switch (command) {
     case 'example': {
       const template = featuredTemplates.find(item => item.id === arg);
-      if (template) showPreview(template);
+      if (template) showPreview(template, action);
+      break;
+    }
+    case 'preview-template': {
+      const template = templates.find(item => item.id === arg);
+      if (view === 'templates' && template) showPreview(template, action);
       break;
     }
     case 'view': show(arg as View); break;
