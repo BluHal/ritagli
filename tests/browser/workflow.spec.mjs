@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 
-async function mockDesktop(page, openLibrary = true) {
-  await page.addInitScript(() => {
+async function mockDesktop(page, openLibrary = true, photoColors = {}) {
+  await page.addInitScript((colors) => {
     let callback = 0;
     const callbacks = new Map();
     const photos = Array.from({ length: 20 }, (_, index) => ({
@@ -17,6 +17,18 @@ async function mockDesktop(page, openLibrary = true) {
     }
     const image = new Promise((resolve) => synthetic.toBlob(async (blob) => resolve(await blob.arrayBuffer()), 'image/png'));
     const jpeg = new Promise((resolve) => synthetic.toBlob(async (blob) => resolve(await blob.arrayBuffer()), 'image/jpeg'));
+
+    const distinct = new Map(Object.entries(colors).map(([id, color]) => {
+      const photo = document.createElement('canvas');
+      photo.width = 600;
+      photo.height = 360;
+      const context = photo.getContext('2d');
+      context.fillStyle = '#102231';
+      context.fillRect(0, 0, 600, 360);
+      context.fillStyle = color;
+      context.fillRect(0, 55, 600, 260);
+      return [id, new Promise(resolve => photo.toBlob(async blob => resolve(await blob.arrayBuffer()), 'image/png'))];
+    }));
 
     const state = window.testDesktop = { missing: [], exports: [], imported: photos.slice(0, 3), imageRequests: [], heldImages: [] };
     const listeners = new Map();
@@ -45,7 +57,7 @@ async function mockDesktop(page, openLibrary = true) {
           case 'photo_image':
             state.imageRequests.push(payload.photo.id);
             if (state.holdImages) await new Promise((resolve) => state.heldImages.push(resolve));
-            return payload.photo.name.endsWith('.jpg') ? jpeg : image;
+            return distinct.get(payload.photo.id) ?? (payload.photo.name.endsWith('.jpg') ? jpeg : image);
           case 'missing_photos': return payload.photos.filter((photo) => state.missing.includes(photo.id)).map((photo) => photo.id);
           case 'relink_photos': {
             const linked = payload.photos.filter((photo) => state.missing.includes(photo.id)).map((photo) => ({ ...photo, path: photo.path.replace('/shoot/', '/moved/') }));
@@ -63,7 +75,7 @@ async function mockDesktop(page, openLibrary = true) {
       },
     };
     state.photos = photos;
-  });
+  }, photoColors);
   await page.goto('/');
   if (openLibrary) await page.getByRole('button', { name: 'Library', exact: true }).click();
 }
@@ -465,6 +477,7 @@ test('selection actions stay beside media or yield to Properties when space runs
             { id: 'top', kind: 'frame', x: -25, y: 8, w: 100, h: 88, photoId: photos[0].id, crop },
             { id: 'middle', kind: 'frame', x: 120, y: 145, w: 102, h: 100, photoId: photos[1].id, crop },
             { id: 'full-height', kind: 'frame', x: 360, y: -160, w: 320, h: 770, photoId: photos[2].id, crop },
+            { id: 'small', kind: 'frame', x: 75, y: 84, w: 55, h: 62, photoId: photos[3].id, crop },
           ],
         },
       }],
@@ -503,6 +516,14 @@ test('selection actions stay beside media or yield to Properties when space runs
   expect(menuBounds.y + menuBounds.height).toBeLessThanOrEqual(stage.y + stage.height);
   await page.keyboard.press('Escape');
   await expect(more).toBeFocused();
+
+  await clickImage(0, 310, 300);
+  await clickImage(0, 104, 112);
+  await more.click();
+  await expect(menu).toBeVisible();
+  const resize = { x: canvas.x + 126 * canvas.width / 360, y: canvas.y + 142 * canvas.width / 360 };
+  expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.tagName, resize)).toBe('CANVAS');
+  await page.keyboard.press('Escape');
 
   await clickImage(0, 150, 185);
   const above = await actions.boundingBox();
@@ -1107,7 +1128,7 @@ test('All Photos filters, sorts, and previews the matching photos', async ({ pag
 
 test('auditions three Originals across a cut and places different subsets from the same Album', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await mockDesktop(page, false);
+  await mockDesktop(page, false, { 'photo-30': '#82513c', 'photo-31': '#4a4a98', 'photo-32': '#2d7153' });
   const betaFrame = {
     id: 'beta-frame', kind: 'frame', photoId: 'photo-1', x: 252, y: 30, w: 190, h: 370,
     rotation: 0.04, crop: { x: 0.27, y: 0.61, zoom: 1.5, ratio: 0.8, bounds: { x: 0.1, y: 0.2, w: 0.6, h: 0.7 } }, border: '#9c8274', borderWidth: 8,
@@ -1187,6 +1208,7 @@ test('auditions three Originals across a cut and places different subsets from t
     expect(position).toBeGreaterThan(0);
     await replacement.click();
     await expect(picker).toBeHidden();
+    await expect(selectionActions(page).getByRole('button', { name: 'More', exact: true })).toBeFocused();
     await expect.poll(async () => (await savedComposition()).layers).toEqual([{ ...betaFrame, photoId: `photo-${number}` }, emptyFrame, ...otherFrames]);
     expect(await canvasHost.evaluate((element) => element.scrollLeft)).toBe(offset);
     await openReplacement(page);
@@ -1199,6 +1221,17 @@ test('auditions three Originals across a cut and places different subsets from t
   await expect(picker.getByText('Frame 1', { exact: true })).toBeVisible();
   await picker.getByRole('button', { name: 'Close', exact: true }).click();
 
+  await selectionActions(page).getByRole('button', { name: 'Adjust', exact: true }).click();
+  const crossCutAdjustment = page.getByRole('group', { name: 'Adjust media' });
+  await crossCutAdjustment.getByRole('slider', { name: 'Zoom' }).fill('1.9');
+  await crossCutAdjustment.getByRole('button', { name: 'Crop', exact: true }).click();
+  await crossCutAdjustment.getByRole('button', { name: '1:1', exact: true }).click();
+  await crossCutAdjustment.getByRole('button', { name: 'Done', exact: true }).click();
+  const editedFrame = { ...betaFrame, photoId: 'photo-32', crop: { x: 0.27, y: 0.61, zoom: 1.9, ratio: 1 } };
+  await expect.poll(async () => (await savedComposition()).layers[0]).toEqual(editedFrame);
+  await expect.poll(async () => (await canvas.boundingBox())?.width).toBe(canvasBounds.width);
+  const beforePreview = await canvasHost.evaluate(element => element.scrollLeft);
+
   const previewButton = page.getByRole('button', { name: 'Preview', exact: true });
   await previewButton.click();
   const preview = page.getByRole('dialog', { name: 'Carousel preview' });
@@ -1210,9 +1243,8 @@ test('auditions three Originals across a cut and places different subsets from t
     const y = Math.round(canvas.height * 0.45);
     return [...canvas.getContext('2d').getImageData(x, y, 1, 1).data];
   }, left);
-  const background = [239, 235, 225, 255];
-  await expect.poll(() => seam(slides.nth(0), true)).not.toEqual(background);
-  const beforeCut = await seam(slides.nth(0), true);
+  const beforeCut = [45, 113, 83, 255];
+  await expect.poll(() => seam(slides.nth(0), true)).toEqual(beforeCut);
   const previewBounds = await swipe.boundingBox();
   const swipeX = previewBounds.x + previewBounds.width * 0.65;
   const swipeY = previewBounds.y + previewBounds.height * 0.55;
@@ -1225,8 +1257,7 @@ test('auditions three Originals across a cut and places different subsets from t
   await page.keyboard.press('Escape');
   await expect(previewButton).toBeFocused();
   await expect(canvasHost).toHaveAccessibleDescription('Frame 1 · Photo 32.png');
-  await expect.poll(() => canvasHost.evaluate((element) => element.scrollLeft)).toBe(offset);
-
+  await expect.poll(() => canvasHost.evaluate((element) => element.scrollLeft)).toBe(beforePreview);
 
   const nextCanvas = canvasHost.locator('canvas').nth(1);
   const nextBounds = await nextCanvas.boundingBox();
@@ -1299,11 +1330,36 @@ test('auditions three Originals across a cut and places different subsets from t
   expect((await savedLibrary()).albums[0].photos).toHaveLength(50);
 
   await picker.getByRole('button', { name: 'Close', exact: true }).click();
+  await propertiesToggle(page).click();
+  const properties = page.getByRole('complementary', { name: 'Properties', exact: true });
+  const replaceFromProperties = properties.getByRole('button', { name: 'Replace media', exact: true });
+  await replaceFromProperties.press('Enter');
+  await picker.getByRole('button', { name: 'Use Photo 36.png', exact: true }).click();
+  await expect(replaceFromProperties).toBeFocused();
+  await expect(properties.getByRole('heading', { name: 'Grid cell 1 · Photo 36.png' })).toBeVisible();
+  await expect(properties.getByRole('button', { name: 'Clear photo', exact: true })).toHaveCount(0);
+  const remove = properties.getByRole('button', { name: 'Remove media', exact: true });
+  await expect(remove).toHaveCount(1);
+  await remove.click();
+  const emptyCell = { ...adjustedCell, crop: { x: 0.5, y: 0.5, zoom: 1 } };
+  delete emptyCell.photoId;
+  const emptyGrid = { ...grid, cells: [emptyCell, grid.cells[1]] };
+  await expect.poll(savedGrid).toEqual(emptyGrid);
+  await expect(canvasHost).toHaveAccessibleDescription('Grid cell 1');
+  await expect(properties.getByRole('button', { name: 'Choose media', exact: true })).toBeFocused();
+
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect.poll(savedGrid).toEqual({ ...grid, cells: [{ ...adjustedCell, photoId: 'photo-36' }, grid.cells[1]] });
+  await selectionActions(page).getByRole('button', { name: 'More', exact: true }).click();
+  await selectionActions(page).getByRole('button', { name: 'Remove media', exact: true }).click();
+  await expect.poll(savedGrid).toEqual(emptyGrid);
+  await expect(selectionActions(page).getByRole('button', { name: 'Choose media', exact: true })).toBeFocused();
+
   await page.reload();
   await page.getByRole('button', { name: 'Resume Beta carousel', exact: true }).click();
   const reopened = await savedComposition();
   expect(reopened.layers).toEqual([
-    { ...betaFrame, photoId: 'photo-32' }, { ...emptyFrame, photoId: 'photo-38' }, ...otherFrames,
+    editedFrame, { ...emptyFrame, photoId: 'photo-38' }, ...otherFrames,
   ]);
   await page.context().setOffline(true);
   await page.evaluate(() => { window.testDesktop.exportTrace = []; });
@@ -1599,6 +1655,44 @@ test('Paper Album layers expose contextual editing and keep slide controls fixed
   await expect(layout).toBeFocused();
   await expect(properties.getByRole('slider', { name: 'Gap' })).toBeVisible();
   expect((await slides.boundingBox()).y).toBe(slideRow.y);
+});
+
+test('Properties reveals offscreen text for editing and reflects the saved height', async ({ page }) => {
+  await page.setViewportSize({ width: 760, height: 600 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await mockDesktop(page);
+  await createCarousel(page, /^Paper Album/);
+  const host = page.getByLabel('Continuous canvas');
+  await page.getByRole('button', { name: 'Layers', exact: true }).click();
+  await page.getByRole('group', { name: 'Select layer' }).getByRole('button', { name: /^Lunar field notes/ }).click();
+  await propertiesToggle(page).click();
+  const properties = page.getByRole('complementary', { name: 'Properties', exact: true });
+  const height = properties.getByLabel('Height', { exact: true });
+  const originalHeight = await height.inputValue();
+  await page.getByRole('combobox', { name: 'Jump to slide' }).selectOption('4');
+  await expect(selectionActions(page)).toBeHidden();
+
+  const edit = properties.getByRole('button', { name: 'Edit text', exact: true });
+  await edit.press('Enter');
+  const caption = page.getByRole('textbox', { name: 'Edit text on canvas' });
+  await expect(caption).toBeFocused();
+  await expect(caption).toBeInViewport({ ratio: 0.8 });
+  const canvasBounds = await host.boundingBox();
+  const captionBounds = await caption.boundingBox();
+  expect(captionBounds.x).toBeGreaterThanOrEqual(canvasBounds.x);
+  expect(captionBounds.x + captionBounds.width).toBeLessThanOrEqual(canvasBounds.x + canvasBounds.width);
+  await caption.fill('Field study\nWeather notes\nObservations\nCollected details');
+  await page.keyboard.press('Escape');
+  await expect(edit).toBeFocused();
+  const savedHeight = await page.evaluate(() =>
+    JSON.parse(localStorage.getItem('synthetic-library')).projects[0].composition.layers.find(layer => layer.text?.startsWith('Field study')).h);
+  expect(savedHeight).toBeGreaterThan(Number(originalHeight));
+  await expect(height).toHaveValue(String(Math.round(savedHeight)));
+
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(height).toHaveValue(originalHeight);
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(height).toHaveValue(String(Math.round(savedHeight)));
 });
 
 test('Home resumes a saved carousel with its placed artwork at minimum window size', async ({ page }) => {

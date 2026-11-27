@@ -69,7 +69,7 @@ const libraryBrowsers = new Map<string, PhotoBrowseOptions>();
 type PlacementBrowser = PhotoBrowseOptions & { albumId: string; trayScroll: number; pickerScroll: number };
 const placementBrowsers = new Map<string, PlacementBrowser>();
 let placementBrowser: PlacementBrowser;
-type PlacementPicker = { layerId?: string; importedIds: string[] };
+type PlacementPicker = { layerId?: string; importedIds: string[]; opener?: string };
 let placementPicker: PlacementPicker | undefined;
 let activeLayer: string | undefined;
 let activeSlide = 0;
@@ -731,14 +731,17 @@ function editCanvasText() {
   const bounds = first.getBoundingClientRect();
   const hostBounds = host.getBoundingClientRect();
   const scale = bounds.width / compositionSlideWidth(project()!.composition);
+  const inset = 4;
+  const left = Math.max(inset, bounds.left - hostBounds.left + host.scrollLeft + layer.x * scale);
+  const width = Math.min(host.clientWidth - 2 * inset, Math.max(90, layer.w * scale));
   const input = document.createElement('textarea');
   input.className = 'canvas-caption';
   input.setAttribute('aria-label', 'Edit text on canvas');
   input.value = layer.text;
   Object.assign(input.style, {
-    left: `${bounds.left - hostBounds.left + host.scrollLeft + layer.x * scale}px`,
+    left: `${left}px`,
     top: `${bounds.top - hostBounds.top + layer.y * scale}px`,
-    width: `${Math.max(90, layer.w * scale)}px`,
+    width: `${width}px`,
     height: `${Math.max(42, layer.h * scale)}px`,
     fontSize: `${Math.max(12, layer.size * scale)}px`,
   });
@@ -765,6 +768,8 @@ function editCanvasText() {
     }
   });
   host.append(input);
+  const offset = Math.min(left - inset, Math.max(host.scrollLeft, left + width + inset - host.clientWidth));
+  host.scrollTo({ left: offset, behavior: 'instant' });
   input.focus({ preventScroll: true });
   input.select();
   positionSelectionActions();
@@ -1111,8 +1116,8 @@ function secondarySelectionCommands(layer: Layer, floating: boolean) {
   return `
     ${layer.kind === 'frame' && layer.photoId ? button('pick-active', 'Replace media') : ''}
     ${floating && layer.kind !== 'grid' ? button('open-properties', 'Properties') : ''}
-    ${standalone ? button('duplicate-layer', 'Duplicate layer') + button('remove-layer', 'Delete layer')
-      : layer.kind === 'frame' && layer.photoId ? button('remove-layer', 'Remove media') : ''}
+    ${standalone ? button('duplicate-layer', 'Duplicate layer') + button('remove-layer', 'Delete layer') : ''}
+    ${layer.kind === 'frame' && layer.photoId ? button('remove-photo', 'Remove media') : ''}
     ${floating ? button('deselect', 'Deselect') : ''}
   `;
 }
@@ -1133,7 +1138,7 @@ function setSelectionMenu(open: boolean, restoreFocus = false) {
   menu.hidden = !open;
   more.setAttribute('aria-expanded', String(open));
   positionSelectionActions();
-  if (open) menu.querySelector('button')?.focus({ preventScroll: true });
+  if (open && !menu.hidden) menu.querySelector('button')?.focus({ preventScroll: true });
   else if (restoreFocus) more.focus({ preventScroll: true });
 }
 
@@ -1188,15 +1193,40 @@ function positionSelectionActions() {
 
   const menu = actions.querySelector<HTMLElement>('#selection-menu:not([hidden])');
   if (menu) {
-    menu.style.maxHeight = `${host.clientHeight - 2 * inset}px`;
-    const menuWidth = menu.offsetWidth;
-    const menuHeight = menu.offsetHeight;
-    const menuGap = 5;
+    menu.style.maxHeight = '';
+    const { offsetWidth: menuWidth, offsetHeight: menuHeight } = menu;
+    const menuGap = 6;
     const menuLeft = Math.max(inset, Math.min(left + width - menuWidth, host.clientWidth - inset - menuWidth));
-    const menuTop = top - menuGap - menuHeight >= inset ? top - menuGap - menuHeight
-      : Math.min(top + height + menuGap, host.clientHeight - inset - menuHeight);
-    menu.style.left = `${menuLeft - left}px`;
-    menu.style.top = `${Math.max(inset, menuTop) - top}px`;
+    const upperEdge = Math.min(top, targetTop) - menuGap;
+    const lowerEdge = Math.max(top + height, targetBottom) + menuGap;
+    const aboveSpace = upperEdge - inset;
+    const belowSpace = host.clientHeight - inset - lowerEdge;
+    const leftEdge = Math.min(left, targetLeft) - menuGap;
+    const rightEdge = Math.max(left + width, targetRight) + menuGap;
+    let x = menuLeft;
+    let y: number;
+    if (menuHeight <= aboveSpace) {
+      y = upperEdge - menuHeight;
+    } else if (menuHeight <= belowSpace) {
+      y = lowerEdge;
+    } else if (menuWidth <= host.clientWidth - inset - rightEdge || menuWidth <= leftEdge - inset) {
+      x = menuWidth <= host.clientWidth - inset - rightEdge ? rightEdge : leftEdge - menuWidth;
+      const height = Math.min(menuHeight, host.clientHeight - 2 * inset);
+      menu.style.maxHeight = `${height}px`;
+      y = Math.max(inset, Math.min(top, host.clientHeight - inset - height));
+    } else if (Math.max(aboveSpace, belowSpace) >= 44) {
+      const height = Math.max(aboveSpace, belowSpace);
+      menu.style.maxHeight = `${height}px`;
+      y = aboveSpace >= belowSpace ? upperEdge - height : lowerEdge;
+    } else {
+      menu.hidden = true;
+      const more = actions.querySelector<HTMLButtonElement>('[data-action="selection-more"]');
+      more?.setAttribute('aria-expanded', 'false');
+      more?.focus({ preventScroll: true });
+      return;
+    }
+    menu.style.left = `${x - left}px`;
+    menu.style.top = `${y - top}px`;
   }
 }
 
@@ -1244,7 +1274,11 @@ function updateCaptionLabel(text: string) {
   }
   const heading = workspace.querySelector<HTMLElement>('.properties-target');
   const layer = selectedLayer();
-  if (heading && layer?.kind === 'text') heading.textContent = editingTargetLabel(layer);
+  if (heading && layer?.kind === 'text') {
+    heading.textContent = editingTargetLabel(layer);
+    const height = workspace.querySelector<HTMLInputElement>('#geometry-h');
+    if (height && document.activeElement !== height) height.value = String(Math.round(layer.h));
+  }
   updateSelectionContext(layer);
 }
 
@@ -1270,7 +1304,6 @@ function layerProperties(layer: Layer) {
       <label class="property-field">Border <input id="border-color" type="color" value="${escape(layer.border ?? '#f9f4e8')}"></label>
       <label class="property-field">Border width <input id="border-width" type="range" min="0" max="25" value="${layer.borderWidth ?? 0}"></label>
       ${standalone ? button('rotate-layer', 'Rotate frame') : ''}
-      ${layer.photoId ? button('remove-photo', 'Clear photo') : ''}
     </div>` : layer.kind === 'text' ? `<div class="property-fields">
       <textarea id="caption" aria-label="Caption text" rows="2">${escape(layer.text)}</textarea>
       <div class="text-styles" role="group" aria-label="Text styles">
@@ -1553,7 +1586,15 @@ function drawPhotoPreview() {
   });
 }
 
-function openPicker(layerId?: string, importedIds: string[] = []) {
+function pickerOpener() {
+  const opener = document.activeElement;
+  if (opener?.matches('#selection-actions [data-action="selection-more"]')) return '#selection-actions:not([hidden]) [data-action="selection-more"]';
+  if (opener?.matches('#selection-actions [data-action="pick-active"]')) return '#selection-actions:not([hidden]) > button:first-child:not(:disabled)';
+  if (opener?.matches('#inspector [data-action="pick-active"]')) return '#inspector:not([hidden]) .properties-actions [data-action="pick-active"]';
+  if (opener?.matches('[data-action="add"]')) return '[data-action="add"]';
+}
+
+function openPicker(layerId?: string, importedIds: string[] = [], opener = pickerOpener()) {
   const current = project();
   const layer = current && findLayer(current.composition, layerId);
   if (!current || (layerId && layer?.kind !== 'frame')) return;
@@ -1567,7 +1608,7 @@ function openPicker(layerId?: string, importedIds: string[] = []) {
     <div class="picker-grid" id="placement-results" role="region" aria-label="Library results"></div>
     <div class="modal-actions">${button('import-folder', 'Import folder')}${button('import-photos', 'Import')}</div>`,
   'Photo Library picker', 'picker-dialog');
-  placementPicker = { layerId, importedIds };
+  placementPicker = { layerId, importedIds, opener };
   drawPlacementResults('picker');
   void refreshMissing().catch(report);
 }
@@ -1822,7 +1863,7 @@ async function importPaths(paths: string[]) {
   const action = opener instanceof HTMLButtonElement && modal.contains(opener) ? opener.dataset.action : undefined;
   const onClose = picker && ((entries?: Photo[]) => {
     if (view !== 'editor' || project() !== current) return;
-    openPicker(picker.layerId, entries?.map(({ id }) => id) ?? picker.importedIds);
+    openPicker(picker.layerId, entries?.map(({ id }) => id) ?? picker.importedIds, picker.opener);
     const focus = entries && modal.querySelector<HTMLButtonElement>('.picker-import-results:not([hidden]) button');
     const returnButton = action ? modal.querySelector<HTMLButtonElement>(`button[data-action="${CSS.escape(action)}"]`) : null;
     (focus || returnButton)?.focus({ preventScroll: true });
@@ -2346,18 +2387,29 @@ async function act(action: string) {
         persist(true);
       }
       break;
-    case 'remove-layer': {
+    case 'remove-layer':
+    case 'remove-photo': {
       if (!layer || !current) break;
       const layers = current.composition.layers;
       const index = layers.indexOf(layer);
-      if (index >= 0) layers.splice(index, 1);
-      else if (layer.kind === 'frame') delete layer.photoId;
-      activeLayer = undefined;
-      mediaAdjustment = undefined;
+      const fromProperties = document.activeElement?.closest('#inspector');
+      if (command === 'remove-layer' && index >= 0) {
+        layers.splice(index, 1);
+        activeLayer = undefined;
+      } else if (layer.kind === 'frame' && layer.photoId) {
+        delete layer.photoId;
+        layer.crop = defaultCrop();
+      } else {
+        break;
+      }
       updateInspector();
-      buildEditor();
+      editor?.select(activeLayer);
       loadEditorImages();
       persist(true);
+      const choose = activeLayer && workspace.querySelector<HTMLButtonElement>(fromProperties
+        ? '#inspector:not([hidden]) .properties-actions [data-action="pick-active"]'
+        : '#selection-actions:not([hidden]) > [data-action="pick-active"]');
+      (choose || workspace.querySelector<HTMLElement>('#canvas-host'))?.focus({ preventScroll: true });
       break;
     }
     case 'adjust-media': {
@@ -2405,16 +2457,6 @@ async function act(action: string) {
       break;
     case 'apply-adjustment': finishMediaAdjustment(true); break;
     case 'cancel-adjustment': finishMediaAdjustment(false); break;
-    case 'remove-photo':
-      if (layer?.kind === 'frame') {
-        delete layer.photoId;
-        layer.crop = defaultCrop();
-        updateInspector();
-        buildEditor();
-        loadEditorImages();
-        persist(true);
-      }
-      break;
     case 'fill':
       assignFill({ ...currentFill(), color: arg });
       paintFillControls();
@@ -2445,7 +2487,7 @@ root.addEventListener('click', (event) => {
   if (target?.dataset.action) {
     const action = target.dataset.action;
     if (['import-photos', 'import-folder', 'adjust-media', 'selection-more', 'edit-text'].includes(action) ||
-        (action === 'pick-active' && !fromSelectionMenu)) {
+        (['pick-active', 'remove-photo'].includes(action) && !fromSelectionMenu)) {
       target.focus({ preventScroll: true });
     }
     void act(action).then(() => {
@@ -2811,6 +2853,7 @@ modal.addEventListener('cancel', rememberPickerScroll);
 modal.addEventListener('close', () => {
   if (modal.open) return;
   const review = importReview;
+  const picker = placementPicker;
   importReview = undefined;
   if (libraryVideo) disposeVideo(libraryVideo);
   libraryVideo = undefined;
@@ -2821,7 +2864,13 @@ modal.addEventListener('close', () => {
   previewReturnFocus?.focus({ preventScroll: true });
   previewReturnFocus = undefined;
   if (review?.onClose) review.onClose(review.entries);
-  else if (review?.opener) {
+  else if (picker && view === 'editor') {
+    const opener = picker.opener ? workspace.querySelector<HTMLButtonElement>(picker.opener) : undefined;
+    const fallback = picker.layerId && picker.layerId === activeLayer
+      ? workspace.querySelector<HTMLButtonElement>('#inspector:not([hidden]) .properties-actions [data-action="adjust-media"]:not(:disabled)')
+      : undefined;
+    (opener ?? fallback ?? workspace.querySelector<HTMLElement>('#canvas-host'))?.focus({ preventScroll: true });
+  } else if (review?.opener) {
     const action = review.opener.dataset.action;
     const opener = review.opener.isConnected
       ? review.opener
