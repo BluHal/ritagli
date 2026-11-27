@@ -10,7 +10,7 @@ import './style.css';
 import { example, featuredTemplates, loadShowcase } from './showcase';
 import {
   applyTemplate, assignPhoto, decorativeParent, decorativeSlots, defaultCrop, editGeometry, emptyLibrary, findLayer, gridCells, gridFrames, mediaFrames, importTransfer, loadCompositionAssets, mediaIntersectsSlide, layerWidth, makeTransfer, newProject,
-  palette, projectRatios, restoreComposition, rotatePoint, saveTemplate, setSlideCount, slideHeight, compositionSlideWidth, validCustomRatio, stickerStyles, templates, textureNames,
+  palette, projectRatios, removeLibraryPhotos, removePhotoReferences, restoreComposition, rotatePoint, saveTemplate, setSlideCount, slideHeight, compositionSlideWidth, validCustomRatio, stickerStyles, templates, textureNames,
 } from './project';
 import type { Composition, Fill, Frame, Layer, Photo, Project, Ratio, Template } from './project';
 import { files, photoImage } from './desktop';
@@ -48,6 +48,7 @@ const icons = {
   fit: '<path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/><rect x="8" y="8" width="8" height="8" rx="1"/>',
   format: '<rect x="6" y="3" width="12" height="18" rx="2"/>',
   cuts: '<path d="M4 5h16v14H4zM12 5v3m0 3v2m0 3v3"/>',
+  check: '<path d="m5 12 4 4L19 6"/>',
   trash: '<path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/>',
   more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
   play: '<path d="m9 5 11 7-11 7z"/>',
@@ -70,6 +71,8 @@ function editorButton(action: string, label: string, glyph: keyof typeof icons, 
 let library = emptyLibrary();
 let view: View = 'home';
 let filter = 'all';
+let collectionSelection: Set<string> | undefined;
+let deletion: { view: 'library' | 'projects'; ids: Set<string>; label: string } | undefined;
 const defaultPhotoBrowseOptions = { query: '', filter: 'all', sort: 'modified-desc' };
 const libraryBrowsers = new Map<string, PhotoBrowseOptions>();
 type PlacementBrowser = PhotoBrowseOptions & { albumId: string; trayScroll: number; pickerScroll: number; batchScroll?: number };
@@ -253,7 +256,7 @@ function persist(touch = false) {
     updateHistoryButtons();
   }
   dirty = true;
-  if (saving) return;
+  if (saving) return saving;
   saving = (async () => {
     try {
       while (dirty) {
@@ -267,6 +270,7 @@ function persist(touch = false) {
       saving = undefined;
     }
   })();
+  return saving;
 }
 
 function updateIndex() {
@@ -373,6 +377,7 @@ function show(viewName: View) {
   disposeThumbnails?.();
   disposeProjectArtwork?.();
   disposeProjectArtwork = undefined;
+  if (view !== viewName) collectionSelection = undefined;
   view = viewName;
   if (view !== 'editor') {
     restoreAdjustmentPanels();
@@ -475,6 +480,46 @@ function photoBrowseControls(prefix: string, { query, filter, sort }: PhotoBrows
     <label>Sort <select id="${prefix}-sort">${option('modified-desc', offerMissing ? 'Last modified · newest' : 'Newest', sort)}${option('modified-asc', offerMissing ? 'Last modified · oldest' : 'Oldest', sort)}${option('name-asc', 'Name · A–Z', sort)}${option('name-desc', 'Name · Z–A', sort)}</select></label>`;
 }
 
+function selectionBar() {
+  if (!collectionSelection) return '';
+  return `<div class="collection-selection" role="group" aria-label="Selection actions">
+    <span id="collection-selection-count" aria-live="polite"></span>
+    <div class="button-row">
+      ${button('select-all-items', 'Select all')}
+      ${button('delete-selected-items', 'Delete selected', 'destructive', true)}
+      ${button('finish-item-selection', 'Done')}
+    </div>
+  </div>`;
+}
+
+function selectionLabel(count: number) {
+  const noun = view === 'library' ? 'photo' : 'project';
+  return `${count.toLocaleString()} ${noun}${count === 1 ? '' : 's'}`;
+}
+
+function updateSelectionBar(total: number) {
+  const count = collectionSelection?.size ?? 0;
+  const label = workspace.querySelector('#collection-selection-count');
+  if (!label) return;
+  label.textContent = `${selectionLabel(count)} selected`;
+  const selectAll = workspace.querySelector<HTMLButtonElement>('[data-action="select-all-items"]')!;
+  selectAll.textContent = total && count === total ? 'Clear selection' : 'Select all';
+  selectAll.disabled = !total;
+  workspace.querySelector<HTMLButtonElement>('[data-action="delete-selected-items"]')!.disabled = !count;
+}
+
+function selectItemAttributes(id: string, name: string) {
+  return `data-action="select-item:${escape(id)}" data-select-item aria-label="Select ${escape(name)}" aria-pressed="${collectionSelection?.has(id) ?? false}"`;
+}
+
+const selectionMark = () => `<span class="collection-check" aria-hidden="true">${icon('check')}</span>`;
+
+function deleteItemButton(id: string, name: string) {
+  const photo = view === 'library';
+  return `<button type="button" class="collection-delete" data-action="delete-item:${escape(id)}"
+    aria-label="Delete ${escape(name)}" title="${photo ? 'Delete from Library' : 'Delete project'}">${icon('trash')}</button>`;
+}
+
 function drawLibrary() {
   const album = library.albums.find((item) => item.id === filter);
   const title = filter === 'favorites' ? 'Favorites' : album?.name ?? 'All photos';
@@ -499,6 +544,7 @@ function drawLibrary() {
       <div class="page-heading">
         <div><h1>${escape(title)}</h1><p id="photo-count" aria-live="polite"></p></div>
         <div class="heading-actions">
+          ${!collectionSelection && library.photos.length ? button('start-item-selection', 'Select') : ''}
           ${button('import-folder', 'Import folder')}
           ${button('import-photos', 'Import photos', 'light')}
         </div>
@@ -508,6 +554,7 @@ function drawLibrary() {
         <label>Thumbnail size <input id="thumbnail-size" type="range" min="110" max="320" value="${library.zoom}"></label>
         ${album?.photos.length ? button('album-photos', 'Edit album photos') : ''}
       </div>
+      ${selectionBar()}
       <div id="library-results"></div>
     </section>
   `;
@@ -522,6 +569,13 @@ function drawLibrary() {
 
 function drawLibraryResults() {
   const shown = libraryPhotos();
+  const select = workspace.querySelector<HTMLButtonElement>('[data-action="start-item-selection"]');
+  if (select) select.disabled = !shown.length;
+  if (collectionSelection) {
+    const visibleIds = new Set(shown.map(photo => photo.id));
+    for (const id of collectionSelection) if (!visibleIds.has(id)) collectionSelection.delete(id);
+    updateSelectionBar(shown.length);
+  }
   const favorites = new Set(library.favorites);
   const album = library.albums.find((item) => item.id === filter);
   const title = filter === 'favorites' ? 'Favorites' : album?.name ?? 'All photos';
@@ -530,12 +584,14 @@ function drawLibraryResults() {
   workspace.querySelector('#photo-count')!.textContent = `${shown.length.toLocaleString()} ${shown.length === 1 ? 'photo' : 'photos'}`;
   results.innerHTML = shown.length ? `<div class="photo-grid" style="--thumb-size:${library.zoom}px">${shown.map((photo, index) => `
         <article class="photo-tile">
-          <button type="button" class="photo-preview" data-action="photo:${index}" aria-label="Preview ${escape(photo.name)}"${missing.has(photo.id) ? ' aria-description="Original unavailable"' : ''}>
-            ${thumb(photo)}
+          <button type="button" class="photo-preview" ${collectionSelection ? selectItemAttributes(photo.id, photo.name) :
+            `data-action="photo:${index}" aria-label="Preview ${escape(photo.name)}"`}${missing.has(photo.id) ? ' aria-description="Original unavailable"' : ''}>
+            ${thumb(photo)}${collectionSelection ? selectionMark() : ''}
           </button>
           <div class="photo-meta">
             <span title="${escape(photo.name)}">${escape(photo.name)}</span>
-            <button type="button" class="icon-button favorite" data-action="favorite:${escape(photo.id)}" aria-label="Favorite ${escape(photo.name)}" aria-pressed="${favorites.has(photo.id)}">${favorites.has(photo.id) ? '★' : '☆'}</button>
+            ${collectionSelection ? '' : `<button type="button" class="icon-button favorite" data-action="favorite:${escape(photo.id)}" aria-label="Favorite ${escape(photo.name)}" aria-pressed="${favorites.has(photo.id)}">${favorites.has(photo.id) ? '★' : '☆'}</button>
+            ${deleteItemButton(photo.id, photo.name)}`}
           </div>
         </article>`).join('')}</div>` : query.trim() || photoFilter !== 'all' ?
       `<div class="empty-state"><h2>No matching photos</h2>${button('reset-photo-filters', 'Clear filters')}</div>` :
@@ -659,7 +715,8 @@ function drawProjects() {
   workspace.className = 'page';
   workspace.innerHTML = `
     <div class="page-heading"><div><h1>Projects</h1><p>${projects.length} saved ${projects.length === 1 ? 'carousel' : 'carousels'}</p></div>
-    <div class="heading-actions">${button('import-project', 'Open project file')}</div></div>
+    <div class="heading-actions">${!collectionSelection && projects.length ? button('start-item-selection', 'Select') : ''}${button('import-project', 'Open project file')}</div></div>
+    ${selectionBar()}
     <div class="project-grid"></div>
     ${projects.length ? '' : '<div class="empty-state"><h2>No saved carousels</h2></div>'}
   `;
@@ -670,12 +727,14 @@ function drawProjects() {
     card.innerHTML = projectArtwork(item);
     const details = document.createElement('div');
     details.className = 'card-details';
-    details.innerHTML = `<h2>${escape(item.name)}</h2><p>${item.composition.count} slides</p>
-      <div class="card-actions">${button(`open:${item.id}`, 'Open', 'light')}${button(`duplicate:${item.id}`, 'Duplicate')}
-      ${button(`share:${item.id}`, 'Save project file')}</div>`;
+    details.innerHTML = `<h2>${escape(item.name)}</h2><p>${item.composition.count} ${item.composition.count === 1 ? 'slide' : 'slides'}</p>
+      ${collectionSelection ? `<button type="button" class="project-select" ${selectItemAttributes(item.id, item.name)}>${selectionMark()}</button>` :
+        `<div class="card-actions">${button(`open:${item.id}`, 'Open', 'light')}${button(`duplicate:${item.id}`, 'Duplicate')}
+        ${button(`share:${item.id}`, 'Save project file')}${deleteItemButton(item.id, item.name)}</div>`}`;
     card.append(details);
     grid.append(card);
   }
+  updateSelectionBar(projects.length);
   mountProjectArtwork();
 }
 
@@ -1635,13 +1694,15 @@ function paintTextureSample() {
   if (sample && fill) drawFill(sample.getContext('2d')!, fill, { x: 0, y: 0, w: sample.width, h: sample.height });
 }
 
-function openModal(contents: string, name: string, className = '') {
+function openModal(contents: string, name: string, className = '', descriptionId?: string) {
   rememberPickerScroll();
   placementPicker = undefined;
   disposePickerThumbnails?.();
   disposePickerThumbnails = undefined;
   modal.className = className;
   modal.setAttribute('aria-label', name);
+  if (descriptionId) modal.setAttribute('aria-describedby', descriptionId);
+  else modal.removeAttribute('aria-describedby');
   modal.innerHTML = contents;
   if (!modal.open) modal.showModal();
   else modal.querySelector<HTMLButtonElement>('button')?.focus();
@@ -2344,6 +2405,66 @@ function createAlbum(name: string) {
   return album;
 }
 
+function setCollectionSelection(enabled: boolean) {
+  collectionSelection = enabled ? new Set() : undefined;
+  if (view === 'library') drawLibrary();
+  else drawProjects();
+  const action = enabled ? 'select-all-items' : 'start-item-selection';
+  (workspace.querySelector<HTMLElement>(`[data-action="${action}"]:not(:disabled)`) ??
+    workspace.querySelector<HTMLElement>('[data-action="finish-item-selection"]') ?? workspace).focus();
+}
+
+function confirmCollectionDeletion(ids: Set<string>) {
+  if (!ids.size || (view !== 'library' && view !== 'projects')) return;
+  const items = view === 'library' ? library.photos : library.projects;
+  const item = ids.size === 1 ? items.find(({ id }) => ids.has(id)) : undefined;
+  const label = selectionLabel(ids.size);
+  const title = item ? `Delete “${item.name}”?` : `Delete ${label}?`;
+  const message = view === 'library'
+    ? 'This removes the selected media from the Library, albums, favorites, and any project frames that use it. Original files stay on disk.'
+    : `This permanently deletes ${ids.size === 1 ? 'this saved carousel' : 'these saved carousels'} from Ritagli. Library media stays available.`;
+  deletion = { view, ids: new Set(ids), label };
+  openModal(`<div class="modal-heading"><div><h2>${escape(title)}</h2><p id="delete-description">${escape(message)}</p></div></div>
+    <div class="modal-actions">
+      <button type="button" data-action="close" autofocus>Cancel</button>
+      ${button('confirm-delete-items', view === 'library' ? 'Delete from Library' : ids.size === 1 ? 'Delete project' : 'Delete projects', 'destructive')}
+    </div>`, title, 'collection-delete-dialog', 'delete-description');
+}
+
+async function deleteCollectionItems() {
+  if (!deletion || deletion.view !== view || !modal.open || !modal.matches('.collection-delete-dialog')) return;
+  const { ids, label } = deletion;
+  deletion = undefined;
+  modal.close();
+  collectionSelection = undefined;
+
+  if (view === 'library') {
+    removeLibraryPhotos(library, ids);
+    for (const history of histories.values()) {
+      for (const entry of [...history.past, history.present, ...history.future]) removePhotoReferences(entry, ids);
+    }
+    for (const id of ids) {
+      missing.delete(id);
+      removeMedia(id);
+    }
+    updateIndex();
+    drawLibrary();
+    void refreshMissing().catch(report);
+  } else {
+    library.projects = library.projects.filter(item => !ids.has(item.id));
+    if (library.active && ids.has(library.active)) delete library.active;
+    for (const id of ids) {
+      histories.delete(id);
+      placementBrowsers.delete(id);
+    }
+    drawProjects();
+  }
+
+  (workspace.querySelector<HTMLElement>('[data-action="start-item-selection"]:not(:disabled)') ?? workspace).focus();
+  await persist();
+  if (!dirty) announce(`Deleted ${label}.`);
+}
+
 function albumPhotos() {
   const album = library.albums.find((item) => item.id === filter);
   if (!album) return;
@@ -2382,7 +2503,41 @@ async function act(action: string) {
       break;
     }
     case 'view': show(arg as View); break;
-    case 'filter': filter = arg; drawLibrary(); workspace.querySelector('.library-scroll')!.scrollTop = 0; break;
+    case 'filter':
+      if (filter !== arg) collectionSelection?.clear();
+      filter = arg;
+      drawLibrary();
+      workspace.querySelector('.library-scroll')!.scrollTop = 0;
+      break;
+    case 'start-item-selection':
+    case 'finish-item-selection':
+      if (view === 'library' || view === 'projects') setCollectionSelection(command === 'start-item-selection');
+      break;
+    case 'select-item':
+    case 'select-all-items': {
+      if (!collectionSelection || (view !== 'library' && view !== 'projects')) break;
+      const controls = workspace.querySelectorAll<HTMLButtonElement>('[data-select-item]');
+      if (command === 'select-item') {
+        const control = workspace.querySelector<HTMLButtonElement>(`[data-action="${CSS.escape(action)}"]`);
+        if (!control) break;
+        if (!collectionSelection.delete(arg)) collectionSelection.add(arg);
+        control.setAttribute('aria-pressed', String(collectionSelection.has(arg)));
+      } else {
+        const allSelected = collectionSelection.size === controls.length;
+        collectionSelection.clear();
+        for (const control of controls) {
+          if (!allSelected) collectionSelection.add(control.dataset.action!.slice('select-item:'.length));
+          control.setAttribute('aria-pressed', String(!allSelected));
+        }
+      }
+      updateSelectionBar(controls.length);
+      break;
+    }
+    case 'delete-item': confirmCollectionDeletion(new Set([arg])); break;
+    case 'delete-selected-items':
+      if (collectionSelection) confirmCollectionDeletion(collectionSelection);
+      break;
+    case 'confirm-delete-items': await deleteCollectionItems(); break;
     case 'close':
       rememberPickerScroll();
       modal.close();
@@ -2854,7 +3009,7 @@ root.addEventListener('click', (event) => {
   }
   if (target?.dataset.action) {
     const action = target.dataset.action;
-    if (['import-photos', 'import-folder', 'adjust-media', 'selection-more', 'edit-text', 'confirm-batch'].includes(action) ||
+    if (action.startsWith('delete-item:') || ['delete-selected-items', 'import-photos', 'import-folder', 'adjust-media', 'selection-more', 'edit-text', 'confirm-batch'].includes(action) ||
         (['pick-active', 'batch-active', 'remove-photo'].includes(action) && !fromSelectionMenu)) {
       target.focus({ preventScroll: true });
     }
@@ -3165,6 +3320,12 @@ root.addEventListener('click', (event) => {
 }, true);
 
 document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && collectionSelection && !modal.open &&
+      !(event.target instanceof HTMLInputElement)) {
+    event.preventDefault();
+    setCollectionSelection(false);
+    return;
+  }
   if (event.key === 'Escape' && view === 'editor' && !modal.open) {
     const menu = workspace.querySelector<HTMLDetailsElement>('.project-menu[open]');
     if (workspace.querySelector('#add-menu:not([hidden])')) {
@@ -3235,6 +3396,7 @@ modal.addEventListener('close', () => {
   if (modal.open) return;
   const review = importReview;
   const picker = placementPicker;
+  deletion = undefined;
   importReview = undefined;
   if (libraryVideo) disposeVideo(libraryVideo);
   libraryVideo = undefined;

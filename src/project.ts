@@ -428,6 +428,20 @@ export function projectPhotoIds(project: Project): Set<string> {
   return ids;
 }
 
+export function removePhotoReferences(project: Pick<Project, 'selected' | 'composition' | 'previous'>, ids: ReadonlySet<string>) {
+  project.selected = project.selected.filter(id => !ids.has(id));
+  for (const frame of storedFrames([...project.composition.layers, ...project.previous?.layers ?? []])) {
+    if (frame.photoId && ids.has(frame.photoId)) delete frame.photoId;
+  }
+}
+
+export function removeLibraryPhotos(library: Library, ids: ReadonlySet<string>) {
+  library.photos = library.photos.filter(photo => !ids.has(photo.id));
+  library.favorites = library.favorites.filter(id => !ids.has(id));
+  for (const album of library.albums) album.photos = album.photos.filter(id => !ids.has(id));
+  for (const project of library.projects) removePhotoReferences(project, ids);
+}
+
 export function makeTransfer(project: Project, photos: Photo[]) {
   const refs = projectPhotoIds(project);
   return { version: 1, project, photos: photos.filter((photo) => refs.has(photo.id)) };

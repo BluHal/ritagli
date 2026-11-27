@@ -157,6 +157,57 @@ p, .hint { color: var(--muted); line-height: 1.55; }
 .card-details p { margin-top: 5px; font-size: 12px; }
 .card-actions { flex-wrap: wrap; margin-top: 12px; }
 
+#workspace.page:has(.collection-selection), .library-scroll:has(.collection-selection) { scroll-padding-top: 64px; }
+.collection-selection {
+  position: sticky;
+  top: -35px;
+  z-index: 2;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  padding: 8px 10px 8px 12px;
+  margin-bottom: 12px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--panel);
+}
+.collection-selection .button-row, .heading-actions { flex-wrap: wrap; }
+#collection-selection-count { color: var(--accent); font-size: 13px; font-variant-numeric: tabular-nums; }
+button.destructive { color: #ffd5cc; background: #4a2c2c; border-color: #855250; }
+button.destructive:hover:not(:disabled) { color: #fff2ee; background: #663838; border-color: #b7746c; }
+.collection-delete { display: grid; place-items: center; width: 34px; padding: 0; color: var(--muted); }
+.collection-delete:hover:not(:disabled) { color: #ffd5cc; background: #4a2c2c; border-color: #855250; }
+.collection-delete svg { width: 16px; height: 16px; }
+.photo-meta { min-height: 38px; }
+.photo-meta .collection-delete { width: 28px; min-height: 28px; border-color: transparent; background: transparent; }
+.photo-meta .collection-delete:hover { background: #4a2c2c; }
+.project-card, .photo-preview { position: relative; }
+.project-select { position: absolute; inset: 0; width: 100%; padding: 0; }
+.project-card .project-select[data-select-item] { background: transparent; border: 0; border-radius: 0; }
+:is(.photo-preview, .project-select)[data-select-item]:focus-visible { outline-offset: -3px; }
+:is(.photo-tile, .project-card):has([data-select-item][aria-pressed=true]) { border-color: var(--selected-line); }
+.collection-check {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--muted);
+  border-radius: 5px;
+  color: var(--dark-accent);
+  background: var(--work);
+}
+.collection-check svg { width: 16px; height: 16px; visibility: hidden; }
+[data-select-item]:hover .collection-check { border-color: var(--accent); }
+[data-select-item][aria-pressed=true] .collection-check { background: var(--accent); border-color: var(--accent); }
+[data-select-item][aria-pressed=true] .collection-check svg { visibility: visible; }
+.collection-delete-dialog { width: min(475px, calc(100% - 32px)); }
+
+
 #app.editing {
   --ink: #f2f0ea;
   --muted: #b2b4b0;

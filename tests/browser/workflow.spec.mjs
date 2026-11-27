@@ -2853,3 +2853,102 @@ test('a Decorative Frame crossing a cut exports its photo and video slots as sep
   await expect(page.getByRole('status')).toHaveText('Exported 2 slides to /chosen-folder');
   await expect.poll(() => page.evaluate(() => window.testDesktop.exports.map(output => output.filename))).toEqual(['01.jpg', '02.jpg']);
 });
+
+test('deletes one project or a selection and removes deleted projects from Home after reopening', async ({ page }) => {
+  await page.setViewportSize({ width: 760, height: 600 });
+  await mockDesktop(page);
+  await importAll(page);
+  await createCarousel(page, 'Blank 4:5', 'First carousel');
+  await createCarouselFromProjects('Second carousel');
+  await createCarouselFromProjects('Third carousel');
+  await page.getByRole('button', { name: 'Projects', exact: true }).click();
+
+  const select = page.getByRole('button', { name: 'Select', exact: true });
+  await select.click();
+  await page.getByRole('button', { name: 'Select First carousel', exact: true }).click();
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(select).toBeFocused();
+  await expect(select).toBeInViewport();
+
+  const dialog = page.getByRole('dialog');
+  await page.getByRole('button', { name: 'Delete Second carousel', exact: true }).click();
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await dialog.getByRole('button', { name: 'Delete project', exact: true }).click();
+  await expect(page.getByRole('status')).toHaveText('Deleted 1 project.');
+
+  await page.getByRole('button', { name: 'Select', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Delete selected' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Select all', exact: true }).click();
+  await expect(page.getByText('2 projects selected')).toBeVisible();
+  await page.getByRole('button', { name: 'Delete selected' }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Delete selected' })).toBeFocused();
+  await expect(page.getByText('2 projects selected')).toBeVisible();
+  await page.getByRole('button', { name: 'Delete selected' }).click();
+  await dialog.getByRole('button', { name: 'Delete projects', exact: true }).click();
+  await expect(page.getByRole('status')).toHaveText('Deleted 2 projects.');
+  await expect(page.getByRole('heading', { name: 'No saved carousels' })).toBeVisible();
+
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('synthetic-library')));
+  expect(saved.active).toBeUndefined();
+  expect(saved.photos).toHaveLength(3);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Finished examples' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Resume / })).toHaveCount(0);
+
+  async function createCarouselFromProjects(name) {
+    await page.getByRole('button', { name: 'Projects', exact: true }).click();
+    await createCarousel(page, 'Blank 4:5', name);
+  }
+});
+
+test('deletes single and filtered photo selections from the Library, albums, favorites, and stored placements', async ({ page }) => {
+  await mockDesktop(page);
+  await importAll(page);
+  await page.evaluate(() => {
+    const library = JSON.parse(localStorage.getItem('synthetic-library'));
+    const [one, two, three] = library.photos;
+    const frame = (id, photoId) => ({ id, photoId, kind: 'frame', x: 5, y: 6, w: 70, h: 80, crop: { x: 0.2, y: 0.4, zoom: 1.5 } });
+    const composition = { template: 'blank', ratio: '4:5', count: 1, background: { color: '#fff' }, slides: {},
+      layers: [frame('first', one.id), frame('second', two.id), frame('third', three.id)] };
+    library.projects.push({ id: 'carousel', name: 'Contact sheet', updated: 1, selected: [one.id, two.id, three.id],
+      composition, previous: structuredClone(composition) });
+    library.favorites = [one.id, two.id];
+    library.albums = [{ id: 'album', name: 'Shortlist', photos: [one.id, two.id, three.id] }];
+    localStorage.setItem('synthetic-library', JSON.stringify(library));
+  });
+  await page.reload();
+  await page.getByRole('button', { name: 'Library', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await page.getByRole('button', { name: 'Delete Photo 03.png', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByRole('button', { name: 'Preview Photo 03.png' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Favorites', exact: true }).click();
+  await page.getByRole('button', { name: 'Select', exact: true }).click();
+  await page.getByRole('button', { name: 'Select Photo 01.png' }).press('Space');
+  await expect(page.getByRole('button', { name: 'Select Photo 01.png' })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Select all', exact: true }).click();
+  await expect(page.getByText('2 photos selected')).toBeVisible();
+  await page.getByRole('button', { name: 'Delete selected' }).click();
+  await expect(dialog).toHaveAccessibleDescription(/Original files stay on disk/);
+  await dialog.getByRole('button', { name: 'Delete from Library' }).click();
+  await expect(page.getByRole('status')).toHaveText('Deleted 2 photos.');
+
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('synthetic-library')));
+  expect(saved.photos.map(photo => photo.id)).toEqual(['photo-3']);
+  expect(saved.favorites).toEqual([]);
+  expect(saved.albums[0].photos).toEqual(['photo-3']);
+  expect(saved.projects[0].selected).toEqual(['photo-3']);
+  for (const composition of [saved.projects[0].composition, saved.projects[0].previous]) {
+    expect(composition.layers.map(frame => frame.photoId)).toEqual([undefined, undefined, 'photo-3']);
+    expect(composition.layers[0]).toMatchObject({ id: 'first', x: 5, y: 6, w: 70, h: 80, crop: { x: 0.2, y: 0.4, zoom: 1.5 } });
+  }
+
+  await page.getByRole('button', { name: 'All photos', exact: true }).click();
+  await expect(page.getByRole('button', { name: /^Preview Photo/ })).toHaveCount(1);
+  await page.getByRole('button', { name: 'Delete Photo 03.png', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Delete from Library' }).click();
+  await expect(page.getByRole('status')).toHaveText('Deleted 1 photo.');
+  await expect(page.getByRole('heading', { name: 'Bring in a shoot' })).toBeVisible();
+});
