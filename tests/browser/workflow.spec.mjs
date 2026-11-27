@@ -99,8 +99,10 @@ async function createCarousel(page, layout, name = 'Untitled carousel') {
   await page.getByRole('button', { name: 'New carousel' }).click();
   await page.getByRole('button', { name: layout }).click();
   const useTemplate = page.getByRole('dialog').getByRole('button', { name: 'Use this template' });
+  const projectName = page.getByRole('textbox', { name: 'Name', exact: true });
+  await expect(useTemplate.or(projectName)).toBeVisible();
   if (await useTemplate.isVisible()) await useTemplate.click();
-  await page.getByRole('textbox', { name: 'Name' }).fill(name);
+  await projectName.fill(name);
   await page.getByRole('button', { name: 'Create', exact: true }).click();
 }
 
@@ -645,6 +647,7 @@ test('fill all 20 Monthly slots, preserve a seam, relink, restore and export squ
   await page.getByRole('button', { name: 'Change template' }).click();
   await expect(page.locator('.template-card')).toHaveCount(9);
   await page.getByRole('button', { name: /^Monthly/ }).click();
+  await page.getByRole('dialog', { name: 'Monthly' }).getByRole('button', { name: 'Use this template' }).click();
   await page.getByRole('button', { name: 'Apply template' }).click();
   await expect(page.getByRole('combobox', { name: 'Jump to slide' }).locator('option:checked')).toHaveText('Slide 1 of 8');
   await page.getByRole('button', { name: 'Layers', exact: true }).click();
@@ -714,6 +717,7 @@ test('fill all 20 Monthly slots, preserve a seam, relink, restore and export squ
   await page.getByLabel('Project options').click();
   await page.getByRole('button', { name: 'Change template' }).click();
   await page.getByRole('button', { name: /^Diptychs/ }).click();
+  await page.getByRole('dialog', { name: 'Diptychs' }).getByRole('button', { name: 'Use this template' }).click();
   await page.getByRole('dialog', { name: 'Confirm template change' }).getByRole('button', { name: 'Close' }).click();
   await page.getByRole('button', { name: 'Back to project' }).click();
   await expect(page.getByRole('button', { name: 'Next slide' })).toBeEnabled();
@@ -722,6 +726,7 @@ test('fill all 20 Monthly slots, preserve a seam, relink, restore and export squ
   await page.getByLabel('Project options').click();
   await page.getByRole('button', { name: 'Change template' }).click();
   await page.getByRole('button', { name: /^Diptychs/ }).click();
+  await page.getByRole('dialog', { name: 'Diptychs' }).getByRole('button', { name: 'Use this template' }).click();
   await page.getByRole('button', { name: 'Apply template' }).click();
   await expect(page.getByRole('complementary', { name: 'Photo Library' }).getByRole('button', { name: /^Place Photo/ })).toHaveCount(20);
   await page.getByLabel('Project options').click();
@@ -1583,6 +1588,116 @@ test('the compact catalog opens a full template preview and restores its place',
   await preview.getByRole('button', { name: 'Close' }).click();
   await expect(preview).toBeHidden();
   await expect(monthly).toBeFocused();
+});
+
+test('the compact Change template catalog previews and returns to its place offline', async ({ page, context }) => {
+  await page.setViewportSize({ width: 760, height: 600 });
+  await mockDesktop(page, false);
+  await expect(page.getByRole('button', { name: 'Preview Paper Album' }).locator('canvas')).toHaveCount(2);
+  await createCarousel(page, 'Blank 1:1', 'Replacement preview');
+  await context.setOffline(true);
+  await page.getByLabel('Project options').click();
+  await page.getByRole('button', { name: 'Change template' }).click();
+
+  const catalog = page.getByRole('region', { name: 'Built-in templates' });
+  await expect(catalog.getByRole('button').getByText('Preview', { exact: true })).toHaveCount(9);
+  const monthly = catalog.getByRole('button', { name: /^Monthly / });
+  const preview = page.getByRole('dialog', { name: 'Monthly' });
+  await monthly.focus();
+  const originalPosition = (await monthly.boundingBox()).y;
+  await monthly.press('Enter');
+  await expect(preview.getByText('4:5 · 8 slides · 20 photo slots', { exact: true })).toBeVisible();
+  await expect(preview.getByText('1 / 8', { exact: true })).toBeVisible();
+
+  const swipe = preview.getByRole('region', { name: 'Swipe through slides' });
+  await expect(swipe).toBeFocused();
+  const bounds = await swipe.boundingBox();
+  await page.mouse.move(bounds.x + bounds.width * 0.7, bounds.y + bounds.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + bounds.width * 0.3, bounds.y + bounds.height / 2, { steps: 6 });
+  await page.mouse.up();
+  await expect(preview.getByText('2 / 8', { exact: true })).toBeVisible();
+  for (let slide = 3; slide <= 8; slide++) {
+    await page.keyboard.press('ArrowRight');
+    await expect(preview.getByText(`${slide} / 8`, { exact: true })).toBeVisible();
+  }
+  await expect(preview.getByRole('button', { name: 'Next', exact: true })).toBeDisabled();
+  await expect(preview.getByRole('button', { name: 'Use this template' })).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('Escape');
+  await expect(preview).toBeHidden();
+  await expect(monthly).toBeFocused();
+  expect((await monthly.boundingBox()).y).toBe(originalPosition);
+  await page.getByRole('button', { name: 'Back to project' }).click();
+  await expect(page.getByRole('textbox', { name: 'Project name' })).toHaveValue('Replacement preview');
+  await expect(page.getByRole('combobox', { name: 'Jump to slide' }).locator('option:checked')).toHaveText('Slide 1 of 1');
+});
+
+test('a compact offline replacement can be canceled, applied empty, and restored with its crop', async ({ page, context }) => {
+  await page.setViewportSize({ width: 760, height: 600 });
+  await mockDesktop(page);
+  await importAll(page);
+  await createCarousel(page, 'Blank 4:5', 'Original layout');
+  await chooseEditorInsertion(page, 'Media');
+  await page.getByRole('button', { name: 'Use Photo 01.png' }).click();
+  const adjust = selectionActions(page).getByRole('button', { name: 'Adjust', exact: true });
+  const adjustment = page.getByRole('group', { name: 'Adjust media' });
+  const zoom = adjustment.getByRole('slider', { name: 'Zoom', exact: true });
+  await adjust.click();
+  await zoom.fill('1.75');
+  await adjustment.getByRole('button', { name: 'Done', exact: true }).click();
+  await context.setOffline(true);
+
+  const projectOptions = page.getByLabel('Project options');
+  const openChange = async () => {
+    await projectOptions.click();
+    await page.getByRole('button', { name: 'Change template' }).click();
+  };
+  const diptychs = page.getByRole('button', { name: /^Diptychs / });
+  const preview = page.getByRole('dialog', { name: 'Diptychs' });
+  const useTemplate = preview.getByRole('button', { name: 'Use this template' });
+  const confirm = page.getByRole('dialog', { name: 'Confirm template change' });
+  const close = confirm.getByRole('button', { name: 'Close', exact: true });
+  const apply = confirm.getByRole('button', { name: 'Apply template', exact: true });
+  const layerList = page.getByRole('group', { name: 'Select layer' });
+  const layers = layerList.getByRole('button');
+  const original = layers.getByText('Photo 01.png', { exact: true });
+  const layerPanel = page.getByRole('button', { name: 'Layers', exact: true });
+
+  await openChange();
+  await diptychs.click();
+  await useTemplate.press('Enter');
+  await expect(confirm.getByRole('heading', { name: 'Apply Diptychs?' })).toBeVisible();
+  await expect(close).toBeFocused();
+  await expect(apply).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('Escape');
+  await expect(confirm).toBeHidden();
+  await expect(diptychs).toBeFocused();
+  await page.getByRole('button', { name: 'Back to project' }).click();
+
+  await layerPanel.click();
+  await original.click();
+  await adjust.click();
+  await expect(zoom).toHaveValue('1.75');
+  await adjustment.getByRole('button', { name: 'Cancel', exact: true }).click();
+
+  await openChange();
+  await diptychs.press('Enter');
+  await useTemplate.click();
+  await apply.click();
+  await expect(page.getByLabel('Continuous canvas')).toBeFocused();
+  const jump = page.getByRole('combobox', { name: 'Jump to slide' });
+  await expect(jump.locator('option:checked')).toHaveText('Slide 1 of 4');
+  await expect(layers).toHaveCount(8);
+  await expect(layerList.getByRole('button', { name: /^Frame \d+ Slide [1-4]$/ })).toHaveCount(8);
+
+  await projectOptions.click();
+  await page.getByRole('button', { name: 'Restore layout' }).click();
+  await expect(page.getByRole('textbox', { name: 'Project name' })).toHaveValue('Original layout');
+  await expect(jump.locator('option:checked')).toHaveText('Slide 1 of 1');
+  await expect(layers).toHaveCount(1);
+  await original.click();
+  await adjust.click();
+  await expect(zoom).toHaveValue('1.75');
 });
 
 test('all nine built-in templates have artwork on every slide while offline', async ({ page, context }) => {
