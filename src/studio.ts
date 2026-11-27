@@ -1,9 +1,9 @@
 import { mediaDimensions } from './video';
 import type { Media } from './video';
 import { gridGeometry } from './grid';
-import { defaultCrop, editGeometry, findLayer, gridFrames, layerWidth, rotatePoint, slideHeight, compositionSlideWidth } from './project';
+import { decorativeParent, decorativeSlots, defaultCrop, editGeometry, findLayer, gridFrames, layerWidth, loadCompositionAssets, rotatePoint, slideHeight, compositionSlideWidth } from './project';
 import type { Composition, Fill, Layer } from './project';
-import { cropEditor, cropHandles, mediaCrop, renderSlide } from './render';
+import { cropEditor, cropHandles, frameMediaBox, frameMediaRotation, mediaCrop, mediaSlotPath, renderSlide } from './render';
 import type { Guides, MediaAdjustment } from './render';
 
 interface FilmOptions {
@@ -31,7 +31,7 @@ interface StudioActions extends FilmOptions {
 export function gallery(composition: Composition) {
   const strip = document.createElement('div');
   strip.className = 'gallery-strip';
-  for (let index = 0; index < composition.count; index++) {
+  for (let index = 0; index < Math.min(composition.count, 4); index++) {
     const canvas = document.createElement('canvas');
     canvas.width = 120;
     canvas.height = Math.max(1, Math.round(120 * slideHeight(composition) / compositionSlideWidth(composition)));
@@ -39,6 +39,11 @@ export function gallery(composition: Composition) {
     renderSlide(canvas, composition, index, () => undefined, { missing: new Set(), gallery: true });
     strip.append(canvas);
   }
+  void loadCompositionAssets(composition).then(() => {
+    if (!strip.isConnected) return;
+    [...strip.querySelectorAll('canvas')].forEach((canvas, index) =>
+      renderSlide(canvas, composition, index, () => undefined, { missing: new Set(), gallery: true }));
+  });
   return strip;
 }
 
@@ -195,6 +200,8 @@ export function studio(host: HTMLElement, actions: StudioActions) {
     return bounds ? { x: (clientX - bounds.left) / scale, y: (clientY - bounds.top) / scale } : { x: -1, y: -1 };
   }
 
+  const hitContext = document.createElement('canvas').getContext('2d')!;
+
   function hit(clientX: number, clientY: number, cells = true): Layer | undefined {
     if (actions.readOnly) return;
     const { x, y } = point(clientX, clientY);
@@ -202,6 +209,11 @@ export function studio(host: HTMLElement, actions: StudioActions) {
       const local = rotatePoint(layer, x, y, -(layer.rotation ?? 0));
       return local.x >= layer.x && local.y >= layer.y && local.x <= layer.x + layerWidth(layer) && local.y <= layer.y + layer.h;
     });
+    if (layer?.kind === 'decorative-frame' && cells) {
+      const local = rotatePoint(layer, x, y, -(layer.rotation ?? 0));
+      return decorativeSlots(layer).find(({ frame, slot }) =>
+        hitContext.isPointInPath(mediaSlotPath(slot, frame), local.x, local.y))?.frame ?? layer;
+    }
     if (layer?.kind !== 'grid' || !cells) return layer;
     return gridFrames(layer).find(cell => x >= cell.x && y >= cell.y && x <= cell.x + cell.w && y <= cell.y + cell.h) ?? layer;
   }
@@ -235,7 +247,8 @@ export function studio(host: HTMLElement, actions: StudioActions) {
       : undefined;
     const selectedMedia = draft?.photoId ? images.get(draft.photoId) : undefined;
     const cropView = adjustment?.mode === 'crop' && draft && selectedMedia ? cropEditor(draft, selectedMedia) : undefined;
-    const cropPoint = selected ? rotatePoint(selected, start.x, start.y, -(selected.rotation ?? 0)) : start;
+    const cropParent = decorativeParent(composition, selected?.id) ?? selected;
+    const cropPoint = cropParent ? rotatePoint(cropParent, start.x, start.y, -(cropParent.rotation ?? 0)) : start;
     const handle = cropView && cropHandles(cropView.selection)
       .find(handle => Math.hypot(cropPoint.x - handle.x, cropPoint.y - handle.y) <= 11);
     const grid = selected?.kind === 'grid' ? selected : undefined;
@@ -251,7 +264,8 @@ export function studio(host: HTMLElement, actions: StudioActions) {
       cropPoint.x < draft.x || cropPoint.x > draft.x + layerWidth(draft) ||
       cropPoint.y < draft.y || cropPoint.y > draft.y + draft.h
     )))) return;
-    const layer = draft ?? (divider || gridHandle ? selected : hit(down.clientX, down.clientY, !down.shiftKey));
+    const target = draft ?? (divider || gridHandle ? selected : hit(down.clientX, down.clientY, !down.shiftKey));
+    const layer = draft ?? decorativeParent(composition, target?.id) ?? target;
     const old = layer ? structuredClone(layer) : undefined;
     const localStart = layer ? rotatePoint(layer, start.x, start.y, -(layer.rotation ?? 0)) : start;
     const resize = layer && actions.active === layer.id && !adjustment &&
@@ -279,7 +293,8 @@ export function studio(host: HTMLElement, actions: StudioActions) {
         if (image) {
           const { width, height } = mediaDimensions(image);
           const { source, destination } = mediaCrop(old, width, height);
-          const local = rotatePoint(old, start.x + dx, start.y + dy, -(old.rotation ?? 0));
+          const pivot = cropParent ?? old;
+          const local = rotatePoint(pivot, start.x + dx, start.y + dy, -(pivot.rotation ?? 0));
           const deltaX = local.x - cropPoint.x;
           const deltaY = local.y - cropPoint.y;
           const limit = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
@@ -298,10 +313,14 @@ export function studio(host: HTMLElement, actions: StudioActions) {
             redraw();
             return;
           }
-          const overflowX = destination.w * (old.crop.bounds?.w ?? 1) * width / source.w - old.w;
-          const overflowY = destination.h * (old.crop.bounds?.h ?? 1) * height / source.h - old.h;
-          adjustment.crop.x = limit(old.crop.x - deltaX / Math.max(1, overflowX), 0, 1);
-          adjustment.crop.y = limit(old.crop.y - deltaY / Math.max(1, overflowY), 0, 1);
+          const box = frameMediaBox(old);
+          const overflowX = destination.w * (old.crop.bounds?.w ?? 1) * width / source.w - box.w;
+          const overflowY = destination.h * (old.crop.bounds?.h ?? 1) * height / source.h - box.h;
+          const angle = adjustment.mode === 'reframe' ? frameMediaRotation(old) : 0;
+          const dragX = deltaX * Math.cos(angle) + deltaY * Math.sin(angle);
+          const dragY = deltaY * Math.cos(angle) - deltaX * Math.sin(angle);
+          adjustment.crop.x = limit(old.crop.x - dragX / Math.max(1, overflowX), 0, 1);
+          adjustment.crop.y = limit(old.crop.y - dragY / Math.max(1, overflowY), 0, 1);
         }
       } else if (resize) {
         const local = rotatePoint(old, start.x + dx, start.y + dy, -(old.rotation ?? 0));
@@ -324,9 +343,9 @@ export function studio(host: HTMLElement, actions: StudioActions) {
         if (handle && moved && adjustment === actions.adjustment) actions.cropBoundsChanged();
         return;
       }
-      actions.select(layer);
+      actions.select(moved ? layer : target);
       if (moved && layer) actions.commit();
-      if (!moved && layer?.kind === 'frame' && !layer.photoId && event.type !== 'pointercancel') actions.pick(layer.id);
+      if (!moved && target?.kind === 'frame' && !target.photoId && event.type !== 'pointercancel') actions.pick(target.id);
     };
     host.onpointerup = host.onpointercancel = release;
   };

@@ -1,0 +1,2394 @@
+{
+  "schemaVersion": 1,
+  "tools": {
+    "webkit": "27.2",
+    "cwebp": "1.6.0\nlibsharpyuv: 0.4.2"
+  },
+  "stats": {
+    "assets": 25,
+    "byType": {
+      "background": 5,
+      "frame": 5,
+      "sticker": 15
+    },
+    "byCollection": {
+      "analog-photography": 8,
+      "digicam": 2,
+      "editorial": 3,
+      "frutiger-aero": 7,
+      "graphic-brutalist": 2,
+      "japanese-stationery": 2,
+      "mcbling": 2,
+      "minimal": 5,
+      "travel-journal": 5,
+      "vaporwave": 1,
+      "y2k": 8
+    },
+    "bySource": {
+      "ambientCG": 3,
+      "Openclipart": 13,
+      "Ritagli": 5,
+      "Ritagli project": 2,
+      "The Metropolitan Museum of Art": 1,
+      "Wikimedia Commons": 1
+    },
+    "artworkFiles": 25,
+    "artworkBytes": 4056009,
+    "thumbnailFiles": 25,
+    "thumbnailBytes": 164900,
+    "totalBytes": 4220909,
+    "reviewThresholdBytes": 15728640,
+    "optionalPackThresholdBytes": 78643200
+  },
+  "nearDuplicates": [],
+  "assets": [
+    {
+      "id": "aqua-drop",
+      "name": "Aqua Drop",
+      "type": "sticker",
+      "collections": [
+        "frutiger-aero"
+      ],
+      "tags": [
+        "water",
+        "drop",
+        "glossy",
+        "aqua",
+        "nature"
+      ],
+      "colors": [
+        "blue",
+        "cyan"
+      ],
+      "original": "originals/aqua-drop.svg",
+      "originalSha256": "209b4bfea63004a5d9804d23f4c183c5cee695049b03b1b8d475e64fb163ea93",
+      "origin": "acquired",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "termsUrl": "https://openclipart.org/may-clipart-be-used-comparison",
+      "author": "lukeb",
+      "source": "Openclipart",
+      "sourceUrl": "https://openclipart.org/203248/water-drop-shaded",
+      "originalDownloadUrl": "https://openclipart.org/download/203248/1413121417.svg",
+      "acquiredAt": "2026-11-26",
+      "evidence": [
+        "evidence/openclipart-203248-2026-11-26.html",
+        "evidence/openclipart-cc0-2026-11-26.html",
+        "evidence/openclipart-terms-2026-11-26.html",
+        "evidence/cc0-deed-2026-11-26.html"
+      ],
+      "modifications": [],
+      "originalBytes": 5760,
+      "originalFormat": "svg",
+      "evidenceFiles": [
+        {
+          "path": "evidence/openclipart-203248-2026-11-26.html",
+          "sha256": "8500d779eb26c8738d266c330e9f1f40492f7ff170ccf3a9e539c2117eb7090b"
+        },
+        {
+          "path": "evidence/openclipart-cc0-2026-11-26.html",
+          "sha256": "402df30df4ea3e1aac95d0d5da0de44cbcdb9060613554a3027985d909373c6e"
+        },
+        {
+          "path": "evidence/openclipart-terms-2026-11-26.html",
+          "sha256": "79d559afa166c76d3d5c96319cd850fba6295611c8c661bbda587c7e70aebc41"
+        },
+        {
+          "path": "evidence/cc0-deed-2026-11-26.html",
+          "sha256": "b7b54600914107f3eb5601b61168a827e21fda05a369eee41b85fb95346df318"
+        }
+      ],
+      "transformations": [
+        "Sanitize static SVG, remove editor metadata, and normalize intrinsic dimensions.",
+        "Render a maximum 256 px WebP thumbnail without metadata."
+      ],
+      "width": 98,
+      "height": 151,
+      "hasTransparency": true,
+      "artwork": "artwork/aqua-drop.svg",
+      "artworkSha256": "5a2946b33be781bcc46961d5a4070327f286b069047d2b796ef4101c43cfd9c0",
+      "artworkBytes": 2115,
+      "thumbnail": "thumbnails/aqua-drop.webp",
+      "thumbnailSha256": "5dbf9ff6f26b57853fb95d73bdeb1256de6728007766ab5fc840cda1b541cb7c",
+      "thumbnailBytes": 2858,
+      "thumbnailDimensions": [
+        98,
+        151
+      ],
+      "sourceDimensions": [
+        98,
+        151
+      ],
+      "alpha": {
+        "dimensions": [
+          98,
+          151
+        ],
+        "left": 0,
+        "top": 0,
+        "right": 97,
+        "bottom": 150,
+        "transparentPixels": 5870,
+        "translucentPixels": 513
+      },
+      "perceptualHash": "0001000000110000110110001011111000111111001111111011100101011100",
+      "backgroundSeams": null
+    },
+    {
+      "id": "brushed-steel",
+      "name": "Brushed Steel",
+      "type": "background",
+      "collections": [
+        "y2k",
+        "minimal"
+      ],
+      "tags": [
+        "metal",
+        "steel",
+        "brushed",
+        "texture"
+      ],
+      "colors": [
+        "silver",
+        "gray"
+      ],
+      "original": "originals/brushed-steel.jpg",
+      "originalSha256": "209d3bb050be9f58c5af179d9712fa7799567a4cd50afd338d37674bdcff765b",
+      "origin": "acquired",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "termsUrl": "https://docs.ambientcg.com/license/",
+      "source": "ambientCG",
+      "sourceUrl": "https://ambientcg.com/view?id=Metal009",
+      "originalDownloadUrl": "https://ambientcg.com/get?file=Metal009_2K-JPG.zip",
+      "archivePackage": "packages/Metal009_2K-JPG.zip",
+      "archivePackageMember": "Metal009_2K-JPG_Color.jpg",
+      "archivePackageSha256": "6f79f53d5073e65707c5765316fa9257f4604e1790093be5a51ed8226761a7f0",
+      "acquiredAt": "2026-11-26",
+      "evidence": [
+        "evidence/ambientcg-Metal009-2026-11-26.html",
+        "evidence/ambientcg-Metal009-2026-11-26.json",
+        "evidence/ambientcg-license-2026-11-26.html",
+        "evidence/cc0-deed-2026-11-26.html"
+      ],
+      "modifications": [
+        "Use the unchanged color JPG member of the official 2K material bundle."
+      ],
+      "seamless": false,
+      "originalBytes": 2439272,
+      "originalFormat": "jpeg",
+      "evidenceFiles": [
+        {
+          "path": "evidence/ambientcg-Metal009-2026-11-26.html",
+          "sha256": "feed70fadfee1d68d7088151b444ab104743e8bb3ac817da0d2bf87f96b98fa6"
+        },
+        {
+          "path": "evidence/ambientcg-Metal009-2026-11-26.json",
+          "sha256": "043256a6f45dd97e08aed3a7f7772f58963ce323b8f492e0abac0b196501542b"
+        },
+        {
+          "path": "evidence/ambientcg-license-2026-11-26.html",
+          "sha256": "86d690c1384e979c84fcb607c66dcd4802ff75f917a2fbef1658add632d1b11b"
+        },
+        {
+          "path": "evidence/cc0-deed-2026-11-26.html",
+          "sha256": "b7b54600914107f3eb5601b61168a827e21fda05a369eee41b85fb95346df318"
+        }
+      ],
+      "transformations": [
+        "Decode with WebKit Canvas 2D in sRGB and encode WebP without metadata.",
+        "Render a maximum 256 px WebP thumbnail without metadata."
+      ],
+      "width": 2048,
+      "height": 2048,
+      "hasTransparency": false,
+      "artwork": "artwork/brushed-steel.webp",
+      "artworkSha256": "e85ccaf657c92c1a7a1933d58872100c2543783dbec2e95fe881b7aad1530d43",
+      "artworkBytes": 149396,
+      "thumbnail": "thumbnails/brushed-steel.webp",
+      "thumbnailSha256": "7abae2bb83c1d245a41847eae4f21a288015166f3ccda3e197488e2cb8870888",
+      "thumbnailBytes": 3284,
+      "thumbnailDimensions": [
+        256,
+        256
+      ],
+      "sourceDimensions": [
+        2048,
+        2048
+      ],
+      "alpha": {
+        "dimensions": [
+          2048,
+          2048
+        ],
+        "left": 0,
+        "top": 0,
+        "right": 2047,
+        "bottom": 2047,
+        "transparentPixels": 0,
+        "translucentPixels": 0
+      },
+      "perceptualHash": "1010111010010010011100111010101101100010110101001001101100110100",
+      "backgroundSeams": null
+    },
+    {
+      "id": "chrome-filigree-butterfly",
+      "name": "Chrome Filigree Butterfly",
+      "type": "sticker",
+      "collections": [
+        "y2k"
+      ],
+      "tags": [
+        "butterfly",
+        "chrome",
+        "filigree",
+        "flourish",
+        "metal"
+      ],
+      "colors": [
+        "silver"
+      ],
+      "original": "originals/chrome-filigree-butterfly.svg",
+      "originalSha256": "3411b073a6173c39f12a2942285987870c514e7e61190c10fbe9ceb0e863cf84",
+      "origin": "acquired",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "termsUrl": "https://openclipart.org/may-clipart-be-used-comparison",
+      "author": "GDJ",
+      "source": "Openclipart",
+      "sourceUrl": "https://openclipart.org/261796/chrome-floral-flourish-butterfly-silhouette",
+      "originalDownloadUrl": "https://openclipart.org/download/261796/Chrome-Floral-Flourish-Butterfly-Silhouette.svg",
+      "acquiredAt": "2026-11-26",
+      "evidence": [
+        "evidence/openclipart-261796-2026-11-26.html",
+        "evidence/openclipart-cc0-2026-11-26.html",
+        "evidence/openclipart-terms-2026-11-26.html",
+        "evidence/cc0-deed-2026-11-26.html"
+      ],
+      "modifications": [
+        "Remove the standalone black background rectangle to reveal transparency."
+      ],
+      "removeRootElements": [
+        "rect"
+      ],
+      "originalBytes": 1299074,
+      "originalFormat": "svg",
+      "evidenceFiles": [
+        {
+          "path": "evidence/openclipart-261796-2026-11-26.html",
+          "sha256": "128349a77b39d0a1a6aa7d7484425fc5fb8aa0d9adb6fccb20e4b5747b41e2b4"
+        },
+        {
+          "path": "evidence/openclipart-cc0-2026-11-26.html",
+          "sha256": "402df30df4ea3e1aac95d0d5da0de44cbcdb9060613554a3027985d909373c6e"
+        },
+        {
+          "path": "evidence/openclipart-terms-2026-11-26.html",
+          "sha256": "79d559afa166c76d3d5c96319cd850fba6295611c8c661bbda587c7e70aebc41"
+        },
+        {
+          "path": "evidence/cc0-deed-2026-11-26.html",
+          "sha256": "b7b54600914107f3eb5601b61168a827e21fda05a369eee41b85fb95346df318"
+        }
+      ],
+      "transformations": [
+        "Sanitize static SVG, remove editor metadata, and normalize intrinsic dimensions.",
+        "Remove SVG root children rect.",
+        "Render a maximum 256 px WebP thumbnail without metadata."
+      ],
+      "width": 2639,
+      "height": 1603,
+      "hasTransparency": true,
+      "artwork": "artwork/chrome-filigree-butterfly.svg",
+      "artworkSha256": "1aa2603e57f21f709ccaca3f372b141f1c3bde8fde3f696e9670a94d29f1952a",
+      "artworkBytes": 1206238,
+      "thumbnail": "thumbnails/chrome-filigree-butterfly.webp",
+      "thumbnailSha256": "15e686439eb3397902fa13b63f358dcda3d34bf24c5d3e6136f1ff18996dec3f",
+      "thumbnailBytes": 27522,
+      "thumbnailDimensions": [
+        256,
+        156
+      ],
+      "sourceDimensions": [
+        2639,
+        1603
+      ],
+      "alpha": {
+        "dimensions": [
+          1024,
+          622
+        ],
+        "left": 15,
+        "top": 9,
+        "right": 1008,
+        "bottom": 612,
+        "transparentPixels": 496588,
+        "translucentPixels": 42977
+      },
+      "perceptualHash": "0000000000000000110000110101010101010110001001000000000000011000",
+      "backgroundSeams": null
+    },
+    {
+      "id": "cloudfield",
+      "name": "Cloudfield",
+      "type": "background",
+      "collections": [
+        "frutiger-aero",
+        "minimal"
+      ],
+      "tags": [
+        "blue sky",
+        "clouds",
+        "photo",
+        "soft"
+      ],
+      "colors": [
+        "blue",
+        "white"
+      ],
+      "original": "originals/cloudfield.jpg",
+      "originalSha256": "e8315b0a457f92d438f64eb44c2641d0358d0aa2bcd53912e2adc2bc07c75ebb",
+      "origin": "acquired",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "termsUrl": "https://foundation.wikimedia.org/wiki/Policy:Terms_of_Use",
+      "author": "Real Ammar",
+      "source": "Wikimedia Commons",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Blue_Sky_and_beautiful_white_clouds.jpg",
+      "originalDownloadUrl": "https://upload.wikimedia.org/wikipedia/commons/2/27/Blue_Sky_and_beautiful_white_clouds.jpg",
+      "acquiredAt": "2026-11-26",
+      "evidence": [
+        "evidence/wikimedia-cloudfield-2026-11-26.html",
+        "evidence/wikimedia-terms-2026-11-26.html",
+        "evidence/cc0-deed-2026-11-26.html"
+      ],
+      "modifications": [],
+      "seamless": false,
+      "originalBytes": 482225,
+      "originalFormat": "jpeg",
+      "evidenceFiles": [
+        {
+          "path": "evidence/wikimedia-cloudfield-2026-11-26.html",
+          "sha256": "dc505751edc0ca8938c857f99ad0c7b8d3eeadfd7086ba80bb4b417ba1aafd71"
+        },
+        {
+          "path": "evidence/wikimedia-terms-2026-11-26.html",
+          "sha256": "0f3bfa5fdbfd2d53d8d9f02767d7fbe9b965d2b7a07417d4fd7ce247adfcf724"
+        },
+        {
+          "path": "evidence/cc0-deed-2026-11-26.html",
+          "sha256": "b7b54600914107f3eb5601b61168a827e21fda05a369eee41b85fb95346df318"
+        }
+      ],
+      "transformations": [
+        "Decode with WebKit Canvas 2D in sRGB and encode WebP without metadata.",
+        "Render a maximum 256 px WebP thumbnail without metadata."
+      ],
+      "width": 2758,
+      "height": 2322,
+      "hasTransparency": false,
+      "artwork": "artwork/cloudfield.webp",
+      "artworkSha256": "a83280c15c1fb9cbaa2502dc87d9f1431919456a98da140e57a5871d18f6a2d0",
+      "artworkBytes": 151926,
+      "thumbnail": "thumbnails/cloudfield.webp",
+      "thumbnailSha256": "7ef40db26fc8a205d17293cf9d704860081c038cf3574473ca657a4b69db782b",
+      "thumbnailBytes": 5946,
+      "thumbnailDimensions": [
+        256,
+        216
+      ],
+      "sourceDimensions": [
+        2758,
+        2322
+      ],
+      "alpha": {
+        "dimensions": [
+          2758,
+          2322
+        ],
+        "left": 0,
+        "top": 0,
+        "right": 2757,
+        "bottom": 2321,
+        "transparentPixels": 0,
+        "translucentPixels": 0
+      },
+      "perceptualHash": "1001011110011110101010100101111010011010011000100110101110011010",
+      "backgroundSeams": null
+    },
+    {
+      "id": "cobalt-glass",
+      "name": "Cobalt Glass",
+      "type": "sticker",
+      "collections": [
+        "frutiger-aero"
+      ],
+      "tags": [
+        "glass",
+        "marble",
+        "orb",
+        "glossy",
+        "2008"
+      ],
+      "colors": [
+        "blue",
+        "black"
+      ],
+      "original": "originals/cobalt-glass.svg",
+      "originalSha256": "b98d0d0dfa3527cb05a9fcec7165e92b98ec3a10e5c688c82833813353a19705",
+      "origin": "acquired",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "termsUrl": "https://openclipart.org/may-clipart-be-used-comparison",
+      "author": "SABROG",
+      "source": "Openclipart",
+      "sourceUrl": "https://openclipart.org/12848/glass-blue-ball",
+      "originalDownloadUrl": "https://openclipart.org/download/12848/SABROG-Glass-Blue-Ball.svg",
+      "acquiredAt": "2026-11-26",
+      "evidence": [
+        "evidence/openclipart-12848-2026-11-26.html",
+        "evidence/openclipart-cc0-2026-11-26.html",
+        "evidence/openclipart-terms-2026-11-26.html",
+        "evidence/cc0-deed-2026-11-26.html"
+      ],
+      "modifications": [],
+      "originalBytes": 8491,
+      "originalFormat": "svg",
+      "evidenceFiles": [
+        {
+          "path": "evidence/openclipart-12848-2026-11-26.html",
+          "sha256": "c0e4d5d917abeda89305e13a5146156c48faba9d870deea15b5b29d8a0291bb2"
+        },
+        {
+          "path": "evidence/openclipart-cc0-2026-11-26.html",
+          "sha256": "402df30df4ea3e1aac95d0d5da0de44cbcdb9060613554a3027985d909373c6e"
+        },
+        {
+          "path": "evidence/openclipart-terms-2026-11-26.html",
+          "sha256": "79d559afa166c76d3d5c96319cd850fba6295611c8c661bbda587c7e70aebc41"
+        },
+        {
+          "path": "evidence/cc0-deed-2026-11-26.html",
+          "sha256": "b7b54600914107f3eb5601b61168a827e21fda05a369eee41b85fb95346df318"
+        }
+      ],
+      "transformations": [
+        "Sanitize static SVG, remove editor metadata, and normalize intrinsic dimensions.",
+        "Render a maximum 256 px WebP thumbnail without metadata."
+      ],
+      "width": 50,
+      "height": 50,
+      "hasTransparency": true,
+      "artwork": "artwork/cobalt-glass.svg",
+      "artworkSha256": "7ba4fa35dc2cc31287decd04b67b0a5a35330127f703e85dd28d6ccc471882b3",
+      "artworkBytes": 2747,
+      "thumbnail": "thumbnails/cobalt-glass.webp",
+      "thumbnailSha256": "ae14171c045b56439f0c2577514d34fa9a108c956dd49353aa8272ef9cb154ae",
+      "thumbnailBytes": 936,
+      "thumbnailDimensions": [
+        50,
+        50
+      ],
+      "sourceDimensions": [
+        50,
+        50
+      ],
+      "alpha": {
+        "dimensions": [
+          50,
+          50
+        ],
+        "left": 0,
+        "top": 0,
+        "right": 49,
+        "bottom": 49,
+        "transparentPixels": 608,
+        "translucentPixels": 170
+      },
+      "perceptualHash": "0111000011111100011010011111000011110000011100011111000001000100",
+      "backgroundSeams": null
+    },
+    {
+      "id": "contact-print-strip",
+      "name": "Contact Print Strip",
+      "type": "sticker",
+      "collections": [
+        "analog-photography"
+      ],
+      "tags": [
+        "35mm",
+        "film",
+        "perforations",
+        "negative",
+        "strip"
+      ],
+      "colors": [
+        "black",
+        "white"
+      ],
+      "original": "originals/contact-print-strip.svg",
+      "originalSha256": "f9fe41431c09e00e8461ee7a01b88ccc46ad8d2e26f4cb82c98a35483f43781f",
+      "origin": "acquired",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "termsUrl": "https://openclipart.org/may-clipart-be-used-comparison",
+      "author": "zia_newversion",
+      "source": "Openclipart",
+      "sourceUrl": "https://openclipart.org/173023/picture-film",
+      "originalDownloadUrl": "https://openclipart.org/download/173023/VideoTape.svg",
+      "acquiredAt": "2026-11-26",
+      "evidence": [
+        "evidence/openclipart-173023-2026-11-26.html",
+        "evidence/openclipart-cc0-2026-11-26.html",
+        "evidence/openclipart-terms-2026-11-26.html",
+        "evidence/cc0-deed-2026-11-26.html"
+      ],
+      "modifications": [],
+      "originalBytes": 22732,
+      "originalFormat": "svg",
+      "evidenceFiles": [
+        {
+          "path": "evidence/openclipart-173023-2026-11-26.html",
+          "sha256": "6c584aa28fa055bdcfc8c7192372b8ed858578bc5737dab000381bb1381bfab0"
+        },
+        {
+          "path": "evidence/openclipart-cc0-2026-11-26.html",
+          "sha256": "402df30df4ea3e1aac95d0d5da0de44cbcdb9060613554a3027985d909373c6e"
+        },
+        {
+          "path": "evidence/openclipart-terms-2026-11-26.html",
+          "sha256": "79d559afa166c76d3d5c96319cd850fba6295611c8c661bbda587c7e70aebc41"
+        },
+        {
+          "path": "evidence/cc0-deed-2026-11-26.html",
+          "sha256": "b7b54600914107f3eb5601b61168a827e21fda05a369eee41b85fb95346df318"
+        }
+      ],
+      "transformations": [
+        "Sanitize static SVG, remove editor metadata, and normalize intrinsic dimensions.",
+        "Render a maximum 256 px WebP thumbnail without metadata."
+      ],
+      "width": 152,
+      "height": 577,
+      "hasTransparency": true,
+      "artwork": "artwork/contact-print-strip.svg",
+      "artworkSha256": "c1c8739f5a5b2cb9c289a6b4e339425eb6cdf0641c8f049969f672f45458e453",
+      "artworkBytes": 11337,
+      "thumbnail": "thumbnails/contact-print-strip.webp",
+      "thumbnailSha256": "19ab882551b44ae53ca93f4435a6a124c90b0e2e246c39672f33fc57e8d01753",
+      "thumbnailBytes": 2918,
+      "thumbnailDimensions": [
+        67,
+        256
+      ],
+      "sourceDimensions": [
+        152,
+        577
+      ],
+      "alpha": {
+        "dimensions": [
+          152,
+          577
+        ],
+        "left": 5,
+        "top": 5,
+        "right": 146,
+        "bottom": 571,
+        "transparentPixels": 9972,
+        "translucentPixels": 1450
+      },
+      "perceptualHash": "0000000100000010000000100000000100000001000000100000000100000001",
+      "backgroundSeams": null
+    },
+    {
+      "id": "faceted-silver-star",
+      "name": "Faceted Silver Star",
+      "type": "sticker",
+      "collections": [
+        "y2k",
+        "mcbling"
+      ],
+      "tags": [
+        "star",
+        "faceted",
+        "chrome",
+        "metal"
+      ],
+      "colors": [
+        "silver"
+      ],
+      "original": "originals/faceted-silver-star.svg",
+      "originalSha256": "eed1efca178966374216983ebd115911e345687f904367313bc52a72f8d2d64a",
+      "origin": "acquired",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "termsUrl": "https://openclipart.org/may-clipart-be-used-comparison",
+      "author": "GDJ",
+      "source": "Openclipart",
+      "sourceUrl": "https://openclipart.org/227334/silver-star",
+      "originalDownloadUrl": "https://openclipart.org/download/227334/Silver-Star.svg",
+      "acquiredAt": "2026-11-26",
+      "evidence": [
+        "evidence/openclipart-227334-2026-11-26.html",
+        "evidence/openclipart-cc0-2026-11-26.html",
+        "evidence/openclipart-terms-2026-11-26.html",
+        "evidence/cc0-deed-2026-11-26.html"
+      ],
+      "modifications": [
+        "Remove the standalone black background rectangle while preserving the silver facets."
+      ],
+      "removeRootElements": [
+        "rect"
+      ],
+      "originalBytes": 429175,
+      "originalFormat": "svg",
+      "evidenceFiles": [
+        {
+          "path": "evidence/openclipart-227334-2026-11-26.html",
+          "sha256": "68398abd3622dabae112acf55258d5eeb67a2a679b34760789655f60f59b9c0d"
+        },
+        {
+          "path": "evidence/openclipart-cc0-2026-11-26.html",
+          "sha256": "402df30df4ea3e1aac95d0d5da0de44cbcdb9060613554a3027985d909373c6e"
+        },
+        {
+          "path": "evidence/openclipart-terms-2026-11-26.html",
+          "sha256": "79d559afa166c76d3d5c96319cd850fba6295611c8c661bbda587c7e70aebc41"
+        },
+        {
+          "path": "evidence/cc0-deed-2026-11-26.html",
+          "sha256": "b7b54600914107f3eb5601b61168a827e21fda05a369eee41b85fb95346df318"
+        }
+      ],
+      "transformations": [
+        "Sanitize static SVG, remove editor metadata, and normalize intrinsic dimensions.",
+        "Remove SVG root children rect.",
+        "Render a maximum 256 px WebP thumbnail without metadata."
+      ],
+      "width": 2560,
+      "height": 1600,
+      "hasTransparency": true,
+      "artwork": "artwork/faceted-silver-star.svg",
+      "artworkSha256": "72b26e143be3d9d2b96190243fd0861336dbb77c51c291509396c474e2493dbd",
+      "artworkBytes": 402023,
+      "thumbnail": "thumbnails/faceted-silver-star.webp",
+      "thumbnailSha256": "499bd79dff389bc0adede4b7c54acd64c8052d1e8f01da17916b4a404543eb52",
+      "thumbnailBytes": 3270,
+      "thumbnailDimensions": [
+        256,
+        160
+      ],
+      "sourceDimensions": [
+        2560,
+        1600
+      ],
+      "alpha": {
+        "dimensions": [
+          1024,
+          640
+        ],
+        "left": 175,
+        "top": 0,
+        "right": 848,
+        "bottom": 639,
+        "transparentPixels": 516360,
+        "translucentPixels": 3418
+      },
+      "perceptualHash": "0000100000001000000010000000110000101000000010000010100000000000",
+      "backgroundSeams": null
+    },
+    {
+      "id": "flash-shot",
+      "name": "Flash Shot",
+      "type": "sticker",
+      "collections": [
+        "analog-photography",
+        "digicam"
+      ],
+      "tags": [
+        "flash",
+        "camera",
+        "flashbulb",
+        "spark"
+      ],
+      "colors": [
+        "gray",
+        "yellow"
+      ],
+      "original": "originals/flash-shot.svg",
+      "originalSha256": "49f92e47c1acf4735c84f3419258ab38c6d44fa67b77680dea9a8d618ccc38d2",
+      "origin": "acquired",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "termsUrl": "https://openclipart.org/may-clipart-be-used-comparison",
+      "author": "j4p4n",
+      "source": "Openclipart",
+      "sourceUrl": "https://openclipart.org/306101/camera-flash",
+      "originalDownloadUrl": "https://openclipart.org/download/306101/1536043181.svg",
+      "acquiredAt": "2026-11-26",
+      "evidence": [
+        "evidence/openclipart-306101-2026-11-26.html",
+        "evidence/openclipart-cc0-2026-11-26.html",
+        "evidence/openclipart-terms-2026-11-26.html",
+        "evidence/cc0-deed-2026-11-26.html"
+      ],
+      "modifications": [],
+      "originalBytes": 23486,
+      "originalFormat": "svg",
+      "evidenceFiles": [
+        {
+          "path": "evidence/openclipart-306101-2026-11-26.html",
+          "sha256": "0700a800d0aabe8c233471e647e77a92ad76b1f78a9be1042da8de34a80aa8e5"
+        },
+        {
+          "path": "evidence/openclipart-cc0-2026-11-26.html",
+          "sha256": "402df30df4ea3e1aac95d0d5da0de44cbcdb9060613554a3027985d909373c6e"
+        },
+        {
+          "path": "evidence/openclipart-terms-2026-11-26.html",
+          "sha256": "79d559afa166c76d3d5c96319cd850fba6295611c8c661bbda587c7e70aebc41"
+        },
+        {
+          "path": "evidence/cc0-deed-2026-11-26.html",
+          "sha256": "b7b54600914107f3eb5601b61168a827e21fda05a369eee41b85fb95346df318"
+        }
+      ],
+      "transformations": [
+        "Sanitize static SVG, remove editor metadata, and normalize intrinsic dimensions.",
+        "Render a maximum 256 px WebP thumbnail without metadata."
+      ],
+      "width": 302,
+      "height": 340,
+      "hasTransparency": true,
+      "artwork": "artwork/flash-shot.svg",
+      "artworkSha256": "0a650493664613956b96cc6768fed0dfc0eebddac2721d40d328afb92b9a326d",
+      "artworkBytes": 14077,
+      "thumbnail": "thumbnails/flash-shot.webp",
+      "thumbnailSha256": "115c97cd4ad3befa2cd51e8607c93912ad1904ffa2aba5e3a6cedc874c0bfe0c",
+      "thumbnailBytes": 9278,
+      "thumbnailDimensions": [
+        227,
+        256
+      ],
+      "sourceDimensions": [
+        302,
+        340
+      ],
+      "alpha": {
+        "dimensions": [
+          302,
+          340
+        ],
+        "left": 2,
+        "top": 0,
+        "right": 299,
+        "bottom": 339,
+        "transparentPixels": 45648,
+        "translucentPixels": 6762
+      },
+      "perceptualHash": "0000100000001010001000100000001011000010111010001111011011010000",
+      "backgroundSeams": null
+    },
+    {
+      "id": "gallery-circle",
+      "name": "Gallery Circle",
+      "type": "frame",
+      "collections": [
+        "minimal",
+        "analog-photography",
+        "graphic-brutalist"
+      ],
+      "tags": [
+        "gallery",
+        "circle",
+        "matboard",
+        "mount",
+        "fine art",
+        "beveled"
+      ],
+      "colors": [
+        "ivory",
+        "stone",
+        "sage"
+      ],
+      "original": "originals/gallery-circle.svg",
+      "originalSha256": "13ce738b42c9375f84b92fc5e685ae1c1684a1ac2040293b58c17958ac909e6e",
+      "origin": "original",
+      "license": "Ritagli-original",
+      "author": "Ritagli",
+      "evidence": [
+        "evidence/gallery-circle-authorship-2026-11-26.md"
+      ],
+      "modifications": [],
+      "mediaSlots": [
+        {
+          "id": "main",
+          "x": 0.11578947368421053,
+          "y": 0.10705882352941176,
+          "width": 0.7684210526315789,
+          "height": 0.6870588235294117,
+          "shape": "ellipse"
+        }
+      ],
+      "source": "Ritagli",
+      "originalBytes": 5517,
+      "originalFormat": "svg",
+      "evidenceFiles": [
+        {
+          "path": "evidence/gallery-circle-authorship-2026-11-26.md",
+          "sha256": "aa944205c8fddac28500c65ac80c48f1a0ae521fac249b80ff93ecc6ec8f2fc3"
+        }
+      ],
+      "transformations": [
+        "Sanitize static SVG, remove editor metadata, and normalize intrinsic dimensions.",
+        "Render a maximum 256 px WebP thumbnail without metadata."
+      ],
+      "width": 760,
+      "height": 850,
+      "hasTransparency": true,
+      "artwork": "artwork/gallery-circle.svg",
+      "artworkSha256": "73babe1673f024aec95562b8643ea9f22f8f080d222f0335a6f11d2969d157e0",
+      "artworkBytes": 5479,
+      "thumbnail": "thumbnails/gallery-circle.webp",
+      "thumbnailSha256": "a024c656b9ae317c2384863a5b2156ee34e5564e6410738931e2a892d35537b7",
+      "thumbnailBytes": 3210,
+      "thumbnailDimensions": [
+        229,
+        256
+      ],
+      "sourceDimensions": [
+        760,
+        850
+      ],
+      "alpha": {
+        "dimensions": [
+          760,
+          850
+        ],
+        "left": 8,
+        "top": 8,
+        "right": 751,
+        "bottom": 841,
+        "transparentPixels": 294271,
+        "translucentPixels": 1967
+      },
+      "perceptualHash": "1101111111000001100000001000000010000000110000011111111111111001",
+      "slotStats": [
+        {
+          "id": "main",
+          "pixels": 151854,
+          "visiblePixels": 151854,
+          "translucentPixels": 1370
+        }
+      ],
+      "backgroundSeams": null
+    },
+    {
+      "id": "glossy-globe",
+      "name": "Glossy Globe",
+      "type": "sticker",
+      "collections": [
+        "frutiger-aero",
+        "travel-journal"
+      ],
+      "tags": [
+        "planet",
+        "earth",
+        "map",
+        "glass",
+        "2007"
+      ],
+      "colors": [
+        "blue",
+        "green"
+      ],
+      "original": "originals/glossy-globe.svg",
+      "originalSha256": "52c240c681354e074508aa4457e06d42ab445158f2e50534146252735977c82b",
+      "origin": "acquired",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "termsUrl": "https://openclipart.org/may-clipart-be-used-comparison",
+      "author": "freedo",
+      "source": "Openclipart",
+      "sourceUrl": "https://openclipart.org/3391/glossy-globe",
+      "originalDownloadUrl": "https://openclipart.org/download/3391/freedo-Glossy-Globe.svg",
+      "acquiredAt": "2026-11-26",
+      "evidence": [
+        "evidence/openclipart-3391-2026-11-26.html",
+        "evidence/openclipart-cc0-2026-11-26.html",
+        "evidence/openclipart-terms-2026-11-26.html",
+        "evidence/cc0-deed-2026-11-26.html"
+      ],
+      "modifications": [],
+      "originalBytes": 13584,
+      "originalFormat": "svg",
+      "evidenceFiles": [
+        {
+          "path": "evidence/openclipart-3391-2026-11-26.html",
+          "sha256": "4044edd3a5f880e4b6872fc300b454a56f68c8e92bcdf4b9c60a43906712fb19"
+        },
+        {
+          "path": "evidence/openclipart-cc0-2026-11-26.html",
+          "sha256": "402df30df4ea3e1aac95d0d5da0de44cbcdb9060613554a3027985d909373c6e"
+        },
+        {
+          "path": "evidence/openclipart-terms-2026-11-26.html",
+          "sha256": "79d559afa166c76d3d5c96319cd850fba6295611c8c661bbda587c7e70aebc41"
+        },
+        {
+          "path": "evidence/cc0-deed-2026-11-26.html",
+          "sha256": "b7b54600914107f3eb5601b61168a827e21fda05a369eee41b85fb95346df318"
+        }
+      ],
+      "transformations": [
+        "Sanitize static SVG, remove editor metadata, and normalize intrinsic dimensions.",
+        "Render a maximum 256 px WebP thumbnail without metadata."
+      ],
+      "width": 448,
+      "height": 448,
+      "hasTransparency": true,
+      "artwork": "artwork/glossy-globe.svg",
+      "artworkSha256": "4dbcfe1d0de446f248063a24953994ae611b186795ab6f5fe9a37688ee3bce4e",
+      "artworkBytes": 6830,
+      "thumbnail": "thumbnails/glossy-globe.webp",
+      "thumbnailSha256": "2181b94fddfb36b32a25ee4a82c4fad65166c71cf196503173f14931433caf98",
+      "thumbnailBytes": 9810,
+      "thumbnailDimensions": [
+        256,
+        256
+      ],
+      "sourceDimensions": [
+        448,
+        448
+      ],
+      "alpha": {
+        "dimensions": [
+          448,
+          448
+        ],
+        "left": 0,
+        "top": 0,
+        "right": 447,
+        "bottom": 447,
+        "transparentPixels": 43924,
+        "translucentPixels": 4714
+      },
+      "perceptualHash": "0100110001010111010101110101100100010010000110111010100001001000",
+      "backgroundSeams": null
+    },
+    {
+      "id": "gold-film-canister",
+      "name": "Gold Film Canister",
+      "type": "sticker",
+      "collections": [
+        "analog-photography"
+      ],
+      "tags": [
+        "35mm",
+        "film",
+        "roll",
+        "canister",
+        "negative"
+      ],
+      "colors": [
+        "yellow",
+        "black"
+      ],
+      "original": "originals/gold-film-canister.svg",
+      "originalSha256": "ddd4db3c1c1065d77880c94f4a524f3732144f713fb37faf8994e37503db8561",
+      "origin": "acquired",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "termsUrl": "https://openclipart.org/may-clipart-be-used-comparison",
+      "author": "donchico",
+      "source": "Openclipart",
+      "sourceUrl": "https://openclipart.org/248690/film-roller",
+      "originalDownloadUrl": "https://openclipart.org/download/248690/film1.svg",
+      "acquiredAt": "2026-11-26",
+      "evidence": [
+        "evidence/openclipart-248690-2026-11-26.html",
+        "evidence/openclipart-cc0-2026-11-26.html",
+        "evidence/openclipart-terms-2026-11-26.html",
+        "evidence/cc0-deed-2026-11-26.html"
+      ],
+      "modifications": [],
+      "originalBytes": 26168,
+      "originalFormat": "svg",
+      "evidenceFiles": [
+        {
+          "path": "evidence/openclipart-248690-2026-11-26.html",
+          "sha256": "246eddf33bd0570d5bc31e9eed7afdc614bb8e064e6f2ab5d1873326da7a8afd"
+        },
+        {
+          "path": "evidence/openclipart-cc0-2026-11-26.html",
+          "sha256": "402df30df4ea3e1aac95d0d5da0de44cbcdb9060613554a3027985d909373c6e"
+        },
+        {
+          "path": "evidence/openclipart-terms-2026-11-26.html",
+          "sha256": "79d559afa166c76d3d5c96319cd850fba6295611c8c661bbda587c7e70aebc41"
+        },
+        {
+          "path": "evidence/cc0-deed-2026-11-26.html",
+          "sha256": "b7b54600914107f3eb5601b61168a827e21fda05a369eee41b85fb95346df318"
+        }
+      ],
+      "transformations": [
+        "Sanitize static SVG, remove editor metadata, and normalize intrinsic dimensions.",
+        "Render a maximum 256 px WebP thumbnail without metadata."
+      ],
+      "width": 588,
+      "height": 475,
+      "hasTransparency": true,
+      "artwork": "artwork/gold-film-canister.svg",
+      "artworkSha256": "8ab4bb4a551800fcd26323323c66080660ea9492a48305eb1ae2ac74f3e14352",
+      "artworkBytes": 20210,
+      "thumbnail": "thumbnails/gold-film-canister.webp",
+      "thumbnailSha256": "f08fb0ade858ffcb4abde933cf7357da2e784dd87ca84228f22e5e749f5c83ab",
+      "thumbnailBytes": 4328,
+      "thumbnailDimensions": [
+        256,
+        207
+      ],
+      "sourceDimensions": [
+        588,
+        475
+      ],
+      "alpha": {
+        "dimensions": [
+          588,
+          475
+        ],
+        "left": 0,
+        "top": 0,
+        "right": 587,
+        "bottom": 472,
+        "transparentPixels": 92040,
+        "translucentPixels": 7460
+      },
+      "perceptualHash": "0000010011110001111100011111000100110001001100010011000100001001",
+      "backgroundSeams": null
+    },
+    {
+      "id": "half-frame-negative",
+      "name": "Half-Frame Negative",
+      "type": "frame",
+      "collections": [
+        "analog-photography",
+        "travel-journal",
+        "digicam"
+      ],
+      "tags": [
+        "film strip",
+        "35mm",
+        "diptych",
+        "perforation",
+        "landscape",
+        "two photos"
+      ],
+      "colors": [
+        "charcoal",
+        "amber",
+        "copper"
+      ],
+      "original": "originals/half-frame-negative.svg",
+      "originalSha256": "4a9d015a04c53c36c1dfe6a5b2a2b5e48e5a81db11ba5669a0a6c7e29133f0e8",
+      "origin": "original",
+      "license": "Ritagli-original",
+      "author": "Ritagli",
+      "evidence": [
+        "evidence/half-frame-negative-authorship-2026-11-26.md"
+      ],
+      "modifications": [],
+      "mediaSlots": [
+        {
+          "id": "left",
+          "x": 0.03229166666666667,
+          "y": 0.15,
+          "width": 0.45416666666666666,
+          "height": 0.7,
+          "shape": "rectangle"
+        },
+        {
+          "id": "right",
+          "x": 0.5135416666666667,
+          "y": 0.15,
+          "width": 0.45416666666666666,
+          "height": 0.7,
+          "shape": "rectangle"
+        }
+      ],
+      "source": "Ritagli",
+      "originalBytes": 3813,
+      "originalFormat": "svg",
+      "evidenceFiles": [
+        {
+          "path": "evidence/half-frame-negative-authorship-2026-11-26.md",
+          "sha256": "191b267ae266af7e4901de1a63a8a52a84ed791bbefae6b85205025a516aeebd"
+        }
+      ],
+      "transformations": [
+        "Sanitize static SVG, remove editor metadata, and normalize intrinsic dimensions.",
+        "Render a maximum 256 px WebP thumbnail without metadata."
+      ],
+      "width": 960,
+      "height": 540,
+      "hasTransparency": true,
+      "artwork": "artwork/half-frame-negative.svg",
+      "artworkSha256": "e8a740c8e43eac5c8419d78426c787e13cc44ded2a396425612c539f83450f9d",
+      "artworkBytes": 3791,
+      "thumbnail": "thumbnails/half-frame-negative.webp",
+      "thumbnailSha256": "82661fa9ccd53f614ebd756d8071362d4340dcee61f20867a8ca56b4cb945e23",
+      "thumbnailBytes": 2022,
+      "thumbnailDimensions": [
+        256,
+        144
+      ],
+      "sourceDimensions": [
+        960,
+        540
+      ],
+      "alpha": {
+        "dimensions": [
+          960,
+          540
+        ],
+        "left": 2,
+        "top": 2,
+        "right": 957,
+        "bottom": 537,
+        "transparentPixels": 372696,
+        "translucentPixels": 764
+      },
+      "perceptualHash": "0101000000010000000100000001000000010000000100000001000001010000",
+      "slotStats": [
+        {
+          "id": "left",
+          "pixels": 73080,
+          "visiblePixels": 73080,
+          "translucentPixels": 580
+        },
+        {
+          "id": "right",
+          "pixels": 73080,
+          "visiblePixels": 73080,
+          "translucentPixels": 580
+        }
+      ],
+      "backgroundSeams": null
+    },
+    {
+      "id": "ion-spark",
+      "name": "Ion Spark",
+      "type": "sticker",
+      "collections": [
+        "y2k"
+      ],
+      "tags": [
+        "four-point spark",
+        "chrome",
+        "shine",
+        "star",
+        "metal"
+      ],
+      "colors": [
+        "purple",
+        "silver"
+      ],
+      "original": "originals/ion-spark.svg",
+      "originalSha256": "2af9e6c20a58a3c640979a24116e4955caef7c975f06c1672a0539bdb59d2ef2",
+      "origin": "original",
+      "license": "Ritagli-original",
+      "author": "Ritagli project",
+      "source": "Ritagli project",
+      "evidence": [
+        "evidence/ion-spark-authorship-2026-11-26.md"
+      ],
+      "modifications": [],
+      "originalBytes": 1910,
+      "originalFormat": "svg",
+      "evidenceFiles": [
+        {
+          "path": "evidence/ion-spark-authorship-2026-11-26.md",
+          "sha256": "48d587bbfbde50f627cf92dd5295c68ed8c1df7a139eb5ae205d4980919bb47b"
+        }
+      ],
+      "transformations": [
+        "Sanitize static SVG, remove editor metadata, and normalize intrinsic dimensions.",
+        "Render a maximum 256 px WebP thumbnail without metadata."
+      ],
+      "width": 560,
+      "height": 600,
+      "hasTransparency": true,
+      "artwork": "artwork/ion-spark.svg",
+      "artworkSha256": "73e56144b92e01a0cbb1de8db1cb7658c571e41d5c08e603ebabf81bcda46592",
+      "artworkBytes": 1858,
+      "thumbnail": "thumbnails/ion-spark.webp",
+      "thumbnailSha256": "e5c3a25219c6353fcd56059d878585f8f8a521957dd5cfc1785b9be8aad49924",
+      "thumbnailBytes": 5838,
+      "thumbnailDimensions": [
+        239,
+        256
+      ],
+      "sourceDimensions": [
+        560,
+        600
+      ],
+      "alpha": {
+        "dimensions": [
+          560,
+          600
+        ],
+        "left": 11,
+        "top": 10,
+        "right": 546,
+        "bottom": 586,
+        "transparentPixels": 265085,
+        "translucentPixels": 3830
+      },
+      "perceptualHash": "0000100000001000000010000111100001100000001001000000100000010000",
+      "backgroundSeams": null
+    },
+    {
+      "id": "ivory-stock",
+      "name": "Ivory Stock",
+      "type": "background",
+      "collections": [
+        "minimal",
+        "analog-photography"
+      ],
+      "tags": [
+        "paper",
+        "white",
+        "matte",
+        "print",
+        "texture"
+      ],
+      "colors": [
+        "white",
+        "cream"
+      ],
+      "original": "originals/ivory-stock.jpg",
+      "originalSha256": "1ec1da7815c3e53e02f7f6f4c68b091dddd5d089ba9aa40ccebb7685e3032804",
+      "origin": "acquired",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "termsUrl": "https://docs.ambientcg.com/license/",
+      "source": "ambientCG",
+      "sourceUrl": "https://ambientcg.com/view?id=Paper001",
+      "originalDownloadUrl": "https://ambientcg.com/get?file=Paper001_2K-JPG.zip",
+      "archivePackage": "packages/Paper001_2K-JPG.zip",
+      "archivePackageMember": "Paper001_2K-JPG_Color.jpg",
+      "archivePackageSha256": "21b3b955d9cd8bd6c83ebac6a71f7dcbaea819d28b6a0f82a1a3805f67793dcb",
+      "acquiredAt": "2026-11-26",
+      "evidence": [
+        "evidence/ambientcg-Paper001-2026-11-26.html",
+        "evidence/ambientcg-Paper001-2026-11-26.json",
+        "evidence/ambientcg-license-2026-11-26.html",
+        "evidence/cc0-deed-2026-11-26.html"
+      ],
+      "modifications": [
+        "Use the unchanged color JPG member of the official 2K material bundle."
+      ],
+      "seamless": true,
+      "originalBytes": 1413518,
+      "originalFormat": "jpeg",
+      "evidenceFiles": [
+        {
+          "path": "evidence/ambientcg-Paper001-2026-11-26.html",
+          "sha256": "61dd67ee2ea4386925744ef03f9eab549da95b8797aead3dccbf2b653359c05f"
+        },
+        {
+          "path": "evidence/ambientcg-Paper001-2026-11-26.json",
+          "sha256": "c5271bc6e9501192f671567bafc576cd3594111a1f237755fa0d733c38816b8b"
+        },
+        {
+          "path": "evidence/ambientcg-license-2026-11-26.html",
+          "sha256": "86d690c1384e979c84fcb607c66dcd4802ff75f917a2fbef1658add632d1b11b"
+        },
+        {
+          "path": "evidence/cc0-deed-2026-11-26.html",
+          "sha256": "b7b54600914107f3eb5601b61168a827e21fda05a369eee41b85fb95346df318"
+        }
+      ],
+      "transformations": [
+        "Decode with WebKit Canvas 2D in sRGB and encode WebP without metadata.",
+        "Render a maximum 256 px WebP thumbnail without metadata."
+      ],
+      "width": 2048,
+      "height": 1201,
+      "hasTransparency": false,
+      "artwork": "artwork/ivory-stock.webp",
+      "artworkSha256": "56fd8db6409e79a352bcbb08bb0354422c144432edd6c3f254aab9acc95a6915",
+      "artworkBytes": 156808,
+      "thumbnail": "thumbnails/ivory-stock.webp",
+      "thumbnailSha256": "5fd51343a1dd08f6bde8c99840ab9099509a4618577a02382d87403ee568e0c0",
+      "thumbnailBytes": 402,
+      "thumbnailDimensions": [
+        256,
+        150
+      ],
+      "sourceDimensions": [
+        2048,
+        1201
+      ],
+      "alpha": {
+        "dimensions": [
+          2048,
+          1201
+        ],
+        "left": 0,
+        "top": 0,
+        "right": 2047,
+        "bottom": 1200,
+        "transparentPixels": 0,
+        "translucentPixels": 0
+      },
+      "perceptualHash": "1100010111000001010110101010111110101010100100100001011110001001",
+      "backgroundSeams": {
+        "horizontal": 0.01,
+        "vertical": 0.01
+      }
+    },
+    {
+      "id": "japanese-woven-textile",
+      "name": "Japanese Woven Textile",
+      "type": "background",
+      "collections": [
+        "japanese-stationery",
+        "travel-journal"
+      ],
+      "tags": [
+        "Japan",
+        "textile",
+        "weave",
+        "19th century",
+        "ornament"
+      ],
+      "colors": [
+        "orange",
+        "brown",
+        "gray"
+      ],
+      "original": "originals/japanese-woven-textile.jpg",
+      "originalSha256": "f39e96aa1f5ccdab361c1ca910de81367f59bd870ca51d5f526e0e2dbc88c8cd",
+      "origin": "acquired",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "termsUrl": "https://www.metmuseum.org/policies/terms-and-conditions",
+      "source": "The Metropolitan Museum of Art",
+      "sourceUrl": "https://www.metmuseum.org/art/collection/search/68046",
+      "originalDownloadUrl": "https://images.metmuseum.org/CRDImages/as/original/LC-09_50_3412_001.jpg",
+      "acquiredAt": "2026-11-26",
+      "evidence": [
+        "evidence/met-68046-2026-11-26.json",
+        "evidence/met-open-access-terms-2026-11-26.md",
+        "evidence/cc0-deed-2026-11-26.html"
+      ],
+      "seamless": false,
+      "modifications": [
+        "Crop inside the historic textile to exclude the museum mounting board and inventory label."
+      ],
+      "rasterCrop": [
+        0.115,
+        0.07,
+        0.78,
+        0.65
+      ],
+      "originalBytes": 4149176,
+      "originalFormat": "jpeg",
+      "evidenceFiles": [
+        {
+          "path": "evidence/met-68046-2026-11-26.json",
+          "sha256": "d99efc9c2a8b0d4f2e53864af8722bbb88cbd05dc0940fd1d0373ca6db91015b"
+        },
+        {
+          "path": "evidence/met-open-access-terms-2026-11-26.md",
+          "sha256": "fc7caa68dc36209040b04bb7cf10dcffbcbfd428df56267a28b0e7556fa1f814"
+        },
+        {
+          "path": "evidence/cc0-deed-2026-11-26.html",
+          "sha256": "b7b54600914107f3eb5601b61168a827e21fda05a369eee41b85fb95346df318"
+        }
+      ],
+      "transformations": [
+        "Decode with WebKit Canvas 2D in sRGB and encode WebP without metadata.",
+        "Crop normalized raster area 0.115, 0.07, 0.78, 0.65.",
+        "Output raster at 3072 × 1841 without upscaling.",
+        "Render a maximum 256 px WebP thumbnail without metadata."
+      ],
+      "width": 3072,
+      "height": 1841,
+      "hasTransparency": false,
+      "artwork": "artwork/japanese-woven-textile.webp",
+      "artworkSha256": "f93be241c997bc0ccd2c4ab59afc6f42f7493deca54c317fb5ca7181de097097",
+      "artworkBytes": 902864,
+      "thumbnail": "thumbnails/japanese-woven-textile.webp",
+      "thumbnailSha256": "9b3e2f32c11a5d9986e41e181386add20f66c938a9a08ac0df237177274f6d72",
+      "thumbnailBytes": 13508,
+      "thumbnailDimensions": [
+        256,
+        153
+      ],
+      "sourceDimensions": [
+        4000,
+        2877
+      ],
+      "alpha": {
+        "dimensions": [
+          3072,
+          1841
+        ],
+        "left": 0,
+        "top": 0,
+        "right": 3071,
+        "bottom": 1840,
+        "transparentPixels": 0,
+        "translucentPixels": 0
+      },
+      "perceptualHash": "0100101110010111110011001101110001010101100011010101000101011100",
+      "backgroundSeams": null
+    },
+    {
+      "id": "lagoon-glass",
+      "name": "Lagoon Glass",
+      "type": "frame",
+      "collections": [
+        "frutiger-aero",
+        "y2k",
+        "minimal"
+      ],
+      "tags": [
+        "aqua",
+        "translucent",
+        "glass",
+        "reflection",
+        "two photos",
+        "rounded",
+        "portrait and detail"
+      ],
+      "colors": [
+        "aqua",
+        "teal",
+        "mint",
+        "blue"
+      ],
+      "original": "originals/lagoon-glass.svg",
+      "originalSha256": "7dd3697cc490a8fb3c64a1e3c8029f585139c2e28ac25f7f6c175b2d8881ac29",
+      "origin": "original",
+      "license": "Ritagli-original",
+      "author": "Ritagli",
+      "evidence": [
+        "evidence/lagoon-glass-authorship-2026-11-26.md"
+      ],
+      "modifications": [],
+      "mediaSlots": [
+        {
+          "id": "main",
+          "x": 0.117,
+          "y": 0.16756756756756758,
+          "width": 0.431,
+          "height": 0.6675675675675675,
+          "shape": "rounded",
+          "radius": 0.12761020881670534
+        },
+        {
+          "id": "detail",
+          "x": 0.611,
+          "y": 0.37567567567567567,
+          "width": 0.273,
+          "height": 0.4594594594594595,
+          "shape": "rounded",
+          "radius": 0.17216117216117216
+        }
+      ],
+      "source": "Ritagli",
+      "originalBytes": 2900,
+      "originalFormat": "svg",
+      "evidenceFiles": [
+        {
+          "path": "evidence/lagoon-glass-authorship-2026-11-26.md",
+          "sha256": "1ab2617cc8335788c305cd8b0964c0738c57327c6cabdbf965477873e7d91861"
+        }
+      ],
+      "transformations": [
+        "Sanitize static SVG, remove editor metadata, and normalize intrinsic dimensions.",
+        "Render a maximum 256 px WebP thumbnail without metadata."
+      ],
+      "width": 1000,
+      "height": 740,
+      "hasTransparency": true,
+      "artwork": "artwork/lagoon-glass.svg",
+      "artworkSha256": "b5b9000d768f4c50a6ca6208b77cb5f5f35683d1d0055689b0317ee1ab0fd864",
+      "artworkBytes": 2853,
+      "thumbnail": "thumbnails/lagoon-glass.webp",
+      "thumbnailSha256": "0e9b841e3e2c4a74374bf621e679483961cffaca52f3a9b94788d6aec651c936",
+      "thumbnailBytes": 6720,
+      "thumbnailDimensions": [
+        256,
+        189
+      ],
+      "sourceDimensions": [
+        1000,
+        740
+      ],
+      "alpha": {
+        "dimensions": [
+          1000,
+          740
+        ],
+        "left": 33,
+        "top": 34,
+        "right": 966,
+        "bottom": 704,
+        "transparentPixels": 427518,
+        "translucentPixels": 61560
+      },
+      "perceptualHash": "0111111010001111000111110000101100001001000010010000100000000001",
+      "slotStats": [
+        {
+          "id": "main",
+          "pixels": 86381,
+          "visiblePixels": 85265,
+          "translucentPixels": 17129
+        },
+        {
+          "id": "detail",
+          "pixels": 37348,
+          "visiblePixels": 36629,
+          "translucentPixels": 8671
+        }
+      ],
+      "backgroundSeams": null
+    },
+    {
+      "id": "lime-jelly-flower",
+      "name": "Lime Jelly Flower",
+      "type": "sticker",
+      "collections": [
+        "frutiger-aero"
+      ],
+      "tags": [
+        "flower",
+        "jelly",
+        "botanical",
+        "glossy",
+        "2010"
+      ],
+      "colors": [
+        "green"
+      ],
+      "original": "originals/lime-jelly-flower.svg",
+      "originalSha256": "c6caa303b9a600d876b5518eed9a98dda738452514f82fdb4548c01949149755",
+      "origin": "acquired",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "termsUrl": "https://openclipart.org/may-clipart-be-used-comparison",
+      "author": "inky2010",
+      "source": "Openclipart",
+      "sourceUrl": "https://openclipart.org/77545/gloss-flowers1",
+      "originalDownloadUrl": "https://openclipart.org/download/77545/Flowers-1.svg",
+      "acquiredAt": "2026-11-26",
+      "evidence": [
+        "evidence/openclipart-77545-2026-11-26.html",
+        "evidence/openclipart-cc0-2026-11-26.html",
+        "evidence/openclipart-terms-2026-11-26.html",
+        "evidence/cc0-deed-2026-11-26.html"
+      ],
+      "modifications": [
+        "Select the lime flower in the upper-right quarter of the original four-flower drawing."
+      ],
+      "svgViewBox": [
+        370,
+        0,
+        364.11,
+        370
+      ],
+      "originalBytes": 101588,
+      "originalFormat": "svg",
+      "evidenceFiles": [
+        {
+          "path": "evidence/openclipart-77545-2026-11-26.html",
+          "sha256": "40ce193603e2544538bdb55c82dca113b58f08cd10321a2e84a948207c1de3ef"
+        },
+        {
+          "path": "evidence/openclipart-cc0-2026-11-26.html",
+          "sha256": "402df30df4ea3e1aac95d0d5da0de44cbcdb9060613554a3027985d909373c6e"
+        },
+        {
+          "path": "evidence/openclipart-terms-2026-11-26.html",
+          "sha256": "79d559afa166c76d3d5c96319cd850fba6295611c8c661bbda587c7e70aebc41"
+        },
+        {
+          "path": "evidence/cc0-deed-2026-11-26.html",
+          "sha256": "b7b54600914107f3eb5601b61168a827e21fda05a369eee41b85fb95346df318"
+        }
+      ],
+      "transformations": [
+        "Sanitize static SVG, remove editor metadata, and normalize intrinsic dimensions.",
+        "Set SVG viewBox to 370 0 364.11 370.",
+        "Render a maximum 256 px WebP thumbnail without metadata."
+      ],
+      "width": 364,
+      "height": 370,
+      "hasTransparency": true,
+      "artwork": "artwork/lime-jelly-flower.svg",
+      "artworkSha256": "b6b164db484ea76b53734e4c28451a57c6fe4a063f10605c8c022cf1845a8c61",
+      "artworkBytes": 96048,
+      "thumbnail": "thumbnails/lime-jelly-flower.webp",
+      "thumbnailSha256": "54ba3e35b6c1919d805cdcb12b11b707cd43e90d35b0188d97541ee3fe2c32ed",
+      "thumbnailBytes": 13092,
+      "thumbnailDimensions": [
+        252,
+        256
+      ],
+      "sourceDimensions": [
+        364,
+        370
+      ],
+      "alpha": {
+        "dimensions": [
+          364,
+          370
+        ],
+        "left": 0,
+        "top": 4,
+        "right": 359,
+        "bottom": 369,
+        "transparentPixels": 70630,
+        "translucentPixels": 19593
+      },
+      "perceptualHash": "0000100001100010101010000100010001101001101000000110001000101000",
+      "backgroundSeams": null
+    },
+    {
+      "id": "mercury-cutout",
+      "name": "Mercury Cutout",
+      "type": "frame",
+      "collections": [
+        "y2k",
+        "graphic-brutalist"
+      ],
+      "tags": [
+        "molten",
+        "chrome",
+        "metal",
+        "irregular",
+        "portrait",
+        "sculptural"
+      ],
+      "colors": [
+        "silver",
+        "navy",
+        "periwinkle",
+        "pearl"
+      ],
+      "original": "originals/mercury-cutout.svg",
+      "originalSha256": "76dff3f21f36efffc21dce07ac63b8cbdcb1d0502a0394be034dd9773caf0d9d",
+      "origin": "original",
+      "license": "Ritagli-original",
+      "author": "Ritagli",
+      "evidence": [
+        "evidence/mercury-cutout-authorship-2026-11-26.md"
+      ],
+      "modifications": [],
+      "mediaSlots": [
+        {
+          "id": "main",
+          "x": 0.15125,
+          "y": 0.15555555555555556,
+          "width": 0.7,
+          "height": 0.7022222222222222,
+          "shape": "path",
+          "path": "M 0.163 0.205 C 0.235 0.18 0.219 0.071 0.316 0.032 C 0.449 0.001 0.572 0.118 0.683 0.109 C 0.826 0.098 0.913 0.031 0.966 0.137 C 0.998 0.247 0.979 0.355 0.936 0.452 C 0.869 0.588 0.94 0.724 0.834 0.842 C 0.695 0.994 0.588 0.999 0.461 0.981 C 0.31 0.942 0.266 0.819 0.152 0.785 C 0.041 0.748 0.001 0.651 0.016 0.535 C 0.059 0.392 0.039 0.249 0.163 0.205 Z"
+        }
+      ],
+      "source": "Ritagli",
+      "originalBytes": 3695,
+      "originalFormat": "svg",
+      "evidenceFiles": [
+        {
+          "path": "evidence/mercury-cutout-authorship-2026-11-26.md",
+          "sha256": "169a8b3b046ae81b424844af8014a037e3a3bf867192f7b6d8d1a031093437fa"
+        }
+      ],
+      "transformations": [
+        "Sanitize static SVG, remove editor metadata, and normalize intrinsic dimensions.",
+        "Render a maximum 256 px WebP thumbnail without metadata."
+      ],
+      "width": 800,
+      "height": 900,
+      "hasTransparency": true,
+      "artwork": "artwork/mercury-cutout.svg",
+      "artworkSha256": "21f809372f05467e224a9ad9d5882fce26dc3edeebd8ccc5ea4bf3024e663cc3",
+      "artworkBytes": 3638,
+      "thumbnail": "thumbnails/mercury-cutout.webp",
+      "thumbnailSha256": "f05821f96f5198be70f6acc6bec10b54777e3c7841ac243c47ca194803732ebd",
+      "thumbnailBytes": 7826,
+      "thumbnailDimensions": [
+        228,
+        256
+      ],
+      "sourceDimensions": [
+        800,
+        900
+      ],
+      "alpha": {
+        "dimensions": [
+          800,
+          900
+        ],
+        "left": 24,
+        "top": 31,
+        "right": 779,
+        "bottom": 874,
+        "transparentPixels": 490043,
+        "translucentPixels": 5271
+      },
+      "perceptualHash": "0000100000101111010000000100001000000001000000100011001000000100",
+      "slotStats": [
+        {
+          "id": "main",
+          "pixels": 125924,
+          "visiblePixels": 124477,
+          "translucentPixels": 2041
+        }
+      ],
+      "backgroundSeams": null
+    },
+    {
+      "id": "plasma-heart",
+      "name": "Plasma Heart",
+      "type": "sticker",
+      "collections": [
+        "y2k",
+        "mcbling"
+      ],
+      "tags": [
+        "heart",
+        "metallic",
+        "glitter",
+        "gradient",
+        "gloss"
+      ],
+      "colors": [
+        "pink",
+        "purple"
+      ],
+      "original": "originals/plasma-heart.svg",
+      "originalSha256": "6155ddb07dad7be55c2d4d9cf9eb1031851110438d569100ebf5ddcea0c8a843",
+      "origin": "original",
+      "license": "Ritagli-original",
+      "author": "Ritagli project",
+      "source": "Ritagli project",
+      "evidence": [
+        "evidence/plasma-heart-authorship-2026-11-26.md"
+      ],
+      "modifications": [],
+      "originalBytes": 2183,
+      "originalFormat": "svg",
+      "evidenceFiles": [
+        {
+          "path": "evidence/plasma-heart-authorship-2026-11-26.md",
+          "sha256": "f05432e4f30b33c4024e3e032bd9d1ad761b4e0ef2558ee07118664dbe938ccb"
+        }
+      ],
+      "transformations": [
+        "Sanitize static SVG, remove editor metadata, and normalize intrinsic dimensions.",
+        "Render a maximum 256 px WebP thumbnail without metadata."
+      ],
+      "width": 576,
+      "height": 524,
+      "hasTransparency": true,
+      "artwork": "artwork/plasma-heart.svg",
+      "artworkSha256": "a747d43b6cd9d33defefc718dbb7b5335337c1ecab9c7da0ff09c344b9184834",
+      "artworkBytes": 2113,
+      "thumbnail": "thumbnails/plasma-heart.webp",
+      "thumbnailSha256": "c2b1e0e773090711e22818e55f11a07af120762ce1ac17d0adbd53b46977eb9c",
+      "thumbnailBytes": 6058,
+      "thumbnailDimensions": [
+        256,
+        233
+      ],
+      "sourceDimensions": [
+        576,
+        524
+      ],
+      "alpha": {
+        "dimensions": [
+          576,
+          524
+        ],
+        "left": 17,
+        "top": 6,
+        "right": 558,
+        "bottom": 512,
+        "transparentPixels": 112044,
+        "translucentPixels": 2082
+      },
+      "perceptualHash": "0001000101010111011111111111100011000000010000000010100000010000",
+      "backgroundSeams": null
+    },
+    {
+      "id": "prism-optical-disc",
+      "name": "Prism Optical Disc",
+      "type": "sticker",
+      "collections": [
+        "y2k",
+        "vaporwave"
+      ],
+      "tags": [
+        "cd",
+        "dvd",
+        "compact disc",
+        "prism",
+        "iridescent",
+        "2010"
+      ],
+      "colors": [
+        "silver",
+        "rainbow"
+      ],
+      "original": "originals/prism-optical-disc.svg",
+      "originalSha256": "823e9d29e4916fc999a2fc45b6c3e9aaecd3c6cf36c0da12b0cb81e129bd26bf",
+      "origin": "acquired",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "termsUrl": "https://openclipart.org/may-clipart-be-used-comparison",
+      "author": "LGU_Jaws",
+      "source": "Openclipart",
+      "sourceUrl": "https://openclipart.org/91945/dvd004",
+      "originalDownloadUrl": "https://openclipart.org/download/91945/dvd-004.svg",
+      "acquiredAt": "2026-11-26",
+      "evidence": [
+        "evidence/openclipart-91945-2026-11-26.html",
+        "evidence/openclipart-cc0-2026-11-26.html",
+        "evidence/openclipart-terms-2026-11-26.html",
+        "evidence/cc0-deed-2026-11-26.html"
+      ],
+      "modifications": [],
+      "originalBytes": 91827,
+      "originalFormat": "svg",
+      "evidenceFiles": [
+        {
+          "path": "evidence/openclipart-91945-2026-11-26.html",
+          "sha256": "63c81a27378cfaada492158daf710cf56de59bb29159ec56e1aa359c35ca5afb"
+        },
+        {
+          "path": "evidence/openclipart-cc0-2026-11-26.html",
+          "sha256": "402df30df4ea3e1aac95d0d5da0de44cbcdb9060613554a3027985d909373c6e"
+        },
+        {
+          "path": "evidence/openclipart-terms-2026-11-26.html",
+          "sha256": "79d559afa166c76d3d5c96319cd850fba6295611c8c661bbda587c7e70aebc41"
+        },
+        {
+          "path": "evidence/cc0-deed-2026-11-26.html",
+          "sha256": "b7b54600914107f3eb5601b61168a827e21fda05a369eee41b85fb95346df318"
+        }
+      ],
+      "transformations": [
+        "Sanitize static SVG, remove editor metadata, and normalize intrinsic dimensions.",
+        "Render a maximum 256 px WebP thumbnail without metadata."
+      ],
+      "width": 600,
+      "height": 600,
+      "hasTransparency": true,
+      "artwork": "artwork/prism-optical-disc.svg",
+      "artworkSha256": "d01ac25abb9dfa568f18348c36215c011ab020d4eb01c5847b5145ccde8e467d",
+      "artworkBytes": 57295,
+      "thumbnail": "thumbnails/prism-optical-disc.webp",
+      "thumbnailSha256": "98016bf36fb1dcd7c69bd93465e9cac794a3c7104986934c3d1ded9158b1039a",
+      "thumbnailBytes": 6238,
+      "thumbnailDimensions": [
+        256,
+        256
+      ],
+      "sourceDimensions": [
+        600,
+        600
+      ],
+      "alpha": {
+        "dimensions": [
+          600,
+          600
+        ],
+        "left": 0,
+        "top": 0,
+        "right": 599,
+        "bottom": 599,
+        "transparentPixels": 82727,
+        "translucentPixels": 5011
+      },
+      "perceptualHash": "0000011000100111110111000101010001010100110001000001101100011110",
+      "backgroundSeams": null
+    },
+    {
+      "id": "soap-lens",
+      "name": "Soap Lens",
+      "type": "sticker",
+      "collections": [
+        "frutiger-aero"
+      ],
+      "tags": [
+        "soap",
+        "bubble",
+        "sphere",
+        "transparent",
+        "glass"
+      ],
+      "colors": [
+        "white",
+        "gray"
+      ],
+      "original": "originals/soap-lens.svg",
+      "originalSha256": "103a7918906ad1f816ea28bda014468ae86b3f78217a51035740f117c6ce2fc7",
+      "origin": "acquired",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "termsUrl": "https://openclipart.org/may-clipart-be-used-comparison",
+      "author": "Merlin2525",
+      "source": "Openclipart",
+      "sourceUrl": "https://openclipart.org/216343/shinybubble1",
+      "originalDownloadUrl": "https://openclipart.org/download/216343/ShinyBubble1-by-Merlin2525.svg",
+      "acquiredAt": "2026-11-26",
+      "evidence": [
+        "evidence/openclipart-216343-2026-11-26.html",
+        "evidence/openclipart-cc0-2026-11-26.html",
+        "evidence/openclipart-terms-2026-11-26.html",
+        "evidence/cc0-deed-2026-11-26.html"
+      ],
+      "modifications": [],
+      "originalBytes": 11046,
+      "originalFormat": "svg",
+      "evidenceFiles": [
+        {
+          "path": "evidence/openclipart-216343-2026-11-26.html",
+          "sha256": "8f08bfe5aadd9289ebd2f7966f9dc907f14cb1aaa005f3fd3686de0bf9613b3f"
+        },
+        {
+          "path": "evidence/openclipart-cc0-2026-11-26.html",
+          "sha256": "402df30df4ea3e1aac95d0d5da0de44cbcdb9060613554a3027985d909373c6e"
+        },
+        {
+          "path": "evidence/openclipart-terms-2026-11-26.html",
+          "sha256": "79d559afa166c76d3d5c96319cd850fba6295611c8c661bbda587c7e70aebc41"
+        },
+        {
+          "path": "evidence/cc0-deed-2026-11-26.html",
+          "sha256": "b7b54600914107f3eb5601b61168a827e21fda05a369eee41b85fb95346df318"
+        }
+      ],
+      "transformations": [
+        "Sanitize static SVG, remove editor metadata, and normalize intrinsic dimensions.",
+        "Render a maximum 256 px WebP thumbnail without metadata."
+      ],
+      "width": 100,
+      "height": 94,
+      "hasTransparency": true,
+      "artwork": "artwork/soap-lens.svg",
+      "artworkSha256": "1914fab39a2e8506b30b12a233977d4cca49974fdd3ae46199622b57668f1159",
+      "artworkBytes": 5185,
+      "thumbnail": "thumbnails/soap-lens.webp",
+      "thumbnailSha256": "2ec8a44ecaf2948f176715ba28ac31e67ecc993852d617336a38fb97a79045a9",
+      "thumbnailBytes": 3306,
+      "thumbnailDimensions": [
+        100,
+        94
+      ],
+      "sourceDimensions": [
+        100,
+        94
+      ],
+      "alpha": {
+        "dimensions": [
+          100,
+          94
+        ],
+        "left": 0,
+        "top": 0,
+        "right": 99,
+        "bottom": 93,
+        "transparentPixels": 9400,
+        "translucentPixels": 7474
+      },
+      "perceptualHash": "0000011011000011100000010000000100000000100000001100000001110000",
+      "backgroundSeams": null
+    },
+    {
+      "id": "tripod-cine-camera",
+      "name": "Tripod Cine Camera",
+      "type": "sticker",
+      "collections": [
+        "analog-photography",
+        "editorial"
+      ],
+      "tags": [
+        "tripod",
+        "camera",
+        "cinema",
+        "silhouette",
+        "engraving"
+      ],
+      "colors": [
+        "black"
+      ],
+      "original": "originals/tripod-cine-camera.svg",
+      "originalSha256": "2ea5952090c456ad64be322e34ccb37a236a2fa0e5cb24dc3dcc1f9383f48e45",
+      "origin": "acquired",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "termsUrl": "https://openclipart.org/may-clipart-be-used-comparison",
+      "author": "j4p4n",
+      "source": "Openclipart",
+      "sourceUrl": "https://openclipart.org/270762/old-film-camera",
+      "originalDownloadUrl": "https://openclipart.org/download/270762/oldfilmcamera.svg",
+      "acquiredAt": "2026-11-26",
+      "evidence": [
+        "evidence/openclipart-270762-2026-11-26.html",
+        "evidence/openclipart-cc0-2026-11-26.html",
+        "evidence/openclipart-terms-2026-11-26.html",
+        "evidence/cc0-deed-2026-11-26.html"
+      ],
+      "modifications": [],
+      "originalBytes": 31538,
+      "originalFormat": "svg",
+      "evidenceFiles": [
+        {
+          "path": "evidence/openclipart-270762-2026-11-26.html",
+          "sha256": "88e38ea288f5a73c280f41a80aebfd4c791393e3751ea8f219e7c5119983bb6a"
+        },
+        {
+          "path": "evidence/openclipart-cc0-2026-11-26.html",
+          "sha256": "402df30df4ea3e1aac95d0d5da0de44cbcdb9060613554a3027985d909373c6e"
+        },
+        {
+          "path": "evidence/openclipart-terms-2026-11-26.html",
+          "sha256": "79d559afa166c76d3d5c96319cd850fba6295611c8c661bbda587c7e70aebc41"
+        },
+        {
+          "path": "evidence/cc0-deed-2026-11-26.html",
+          "sha256": "b7b54600914107f3eb5601b61168a827e21fda05a369eee41b85fb95346df318"
+        }
+      ],
+      "transformations": [
+        "Sanitize static SVG, remove editor metadata, and normalize intrinsic dimensions.",
+        "Render a maximum 256 px WebP thumbnail without metadata."
+      ],
+      "width": 665,
+      "height": 894,
+      "hasTransparency": true,
+      "artwork": "artwork/tripod-cine-camera.svg",
+      "artworkSha256": "b7a8c8563a8fb60af07c32e6f8e8ae95b73de99dd198fc3b279b6b274767d6eb",
+      "artworkBytes": 29912,
+      "thumbnail": "thumbnails/tripod-cine-camera.webp",
+      "thumbnailSha256": "fb841cc03e330132a927d7f042c8d058dfff7cb984e95618dd4da8e91d266727",
+      "thumbnailBytes": 11246,
+      "thumbnailDimensions": [
+        190,
+        256
+      ],
+      "sourceDimensions": [
+        665,
+        894
+      ],
+      "alpha": {
+        "dimensions": [
+          665,
+          894
+        ],
+        "left": 0,
+        "top": 0,
+        "right": 664,
+        "bottom": 893,
+        "transparentPixels": 433552,
+        "translucentPixels": 21906
+      },
+      "perceptualHash": "0010100000100000001000000010000000110000000010010000100001100100",
+      "backgroundSeams": null
+    },
+    {
+      "id": "vintage-lens",
+      "name": "Vintage Lens",
+      "type": "sticker",
+      "collections": [
+        "analog-photography"
+      ],
+      "tags": [
+        "lens",
+        "optics",
+        "glass",
+        "2006"
+      ],
+      "colors": [
+        "black",
+        "blue",
+        "silver"
+      ],
+      "original": "originals/vintage-lens.svg",
+      "originalSha256": "e8d6e9d82102520bc283dfde33460637238a2007389cea822e55180075e58b67",
+      "origin": "acquired",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "termsUrl": "https://openclipart.org/may-clipart-be-used-comparison",
+      "author": "tiothy",
+      "source": "Openclipart",
+      "sourceUrl": "https://openclipart.org/29479/camera-lens",
+      "originalDownloadUrl": "https://openclipart.org/download/29479/camera-lens-tk09.svg",
+      "acquiredAt": "2026-11-26",
+      "evidence": [
+        "evidence/openclipart-29479-2026-11-26.html",
+        "evidence/openclipart-cc0-2026-11-26.html",
+        "evidence/openclipart-terms-2026-11-26.html",
+        "evidence/cc0-deed-2026-11-26.html"
+      ],
+      "modifications": [],
+      "originalBytes": 223644,
+      "originalFormat": "svg",
+      "evidenceFiles": [
+        {
+          "path": "evidence/openclipart-29479-2026-11-26.html",
+          "sha256": "137c682f3a48741a809ce26c6da924adc2bfce3573d4c7d27f3ab8127228d139"
+        },
+        {
+          "path": "evidence/openclipart-cc0-2026-11-26.html",
+          "sha256": "402df30df4ea3e1aac95d0d5da0de44cbcdb9060613554a3027985d909373c6e"
+        },
+        {
+          "path": "evidence/openclipart-terms-2026-11-26.html",
+          "sha256": "79d559afa166c76d3d5c96319cd850fba6295611c8c661bbda587c7e70aebc41"
+        },
+        {
+          "path": "evidence/cc0-deed-2026-11-26.html",
+          "sha256": "b7b54600914107f3eb5601b61168a827e21fda05a369eee41b85fb95346df318"
+        }
+      ],
+      "transformations": [
+        "Sanitize static SVG, remove editor metadata, and normalize intrinsic dimensions.",
+        "Render a maximum 256 px WebP thumbnail without metadata."
+      ],
+      "width": 521,
+      "height": 518,
+      "hasTransparency": true,
+      "artwork": "artwork/vintage-lens.svg",
+      "artworkSha256": "2deb24134769b0faf61294cf1b3155b947f4eacdb607aca6e03477e161127573",
+      "artworkBytes": 209668,
+      "thumbnail": "thumbnails/vintage-lens.webp",
+      "thumbnailSha256": "94a4a0a21b067acf7214197f5d8dd84a0db60df03f81aac103d0f1b3586cc3a1",
+      "thumbnailBytes": 7410,
+      "thumbnailDimensions": [
+        256,
+        255
+      ],
+      "sourceDimensions": [
+        521,
+        518
+      ],
+      "alpha": {
+        "dimensions": [
+          521,
+          518
+        ],
+        "left": 1,
+        "top": 0,
+        "right": 520,
+        "bottom": 371,
+        "transparentPixels": 204187,
+        "translucentPixels": 62464
+      },
+      "perceptualHash": "0100100011000010111101001111010001111000101011000000000000000000",
+      "backgroundSeams": null
+    },
+    {
+      "id": "warm-carton",
+      "name": "Warm Carton",
+      "type": "background",
+      "collections": [
+        "travel-journal",
+        "editorial"
+      ],
+      "tags": [
+        "paper",
+        "cardboard",
+        "warm",
+        "texture"
+      ],
+      "colors": [
+        "beige",
+        "brown"
+      ],
+      "original": "originals/warm-carton.jpg",
+      "originalSha256": "f284a39cb8f189b8d3c8df5d0fb18f78f71521dee9dbe607d91494a062d78392",
+      "origin": "acquired",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "termsUrl": "https://docs.ambientcg.com/license/",
+      "source": "ambientCG",
+      "sourceUrl": "https://ambientcg.com/view?id=Paper002",
+      "originalDownloadUrl": "https://ambientcg.com/get?file=Paper002_2K-JPG.zip",
+      "archivePackage": "packages/Paper002_2K-JPG.zip",
+      "archivePackageMember": "Paper002_2K-JPG_Color.jpg",
+      "archivePackageSha256": "74b88bf99a8d6ce67874d88d8b3f2435eed3032b3492dee4ecdd1c1278e2f830",
+      "acquiredAt": "2026-11-26",
+      "evidence": [
+        "evidence/ambientcg-Paper002-2026-11-26.html",
+        "evidence/ambientcg-Paper002-2026-11-26.json",
+        "evidence/ambientcg-license-2026-11-26.html",
+        "evidence/cc0-deed-2026-11-26.html"
+      ],
+      "modifications": [
+        "Use the unchanged color JPG member of the official 2K material bundle."
+      ],
+      "seamless": false,
+      "originalBytes": 3672721,
+      "originalFormat": "jpeg",
+      "evidenceFiles": [
+        {
+          "path": "evidence/ambientcg-Paper002-2026-11-26.html",
+          "sha256": "c29c760e35f836a61b8f2370d5b1f0124dc89d129423f5dfa0bc132ce4d8a8de"
+        },
+        {
+          "path": "evidence/ambientcg-Paper002-2026-11-26.json",
+          "sha256": "65e7891c84c83ae4cd5421c4452b283ee67346497739e28a4c6f93dda03bb4a3"
+        },
+        {
+          "path": "evidence/ambientcg-license-2026-11-26.html",
+          "sha256": "86d690c1384e979c84fcb607c66dcd4802ff75f917a2fbef1658add632d1b11b"
+        },
+        {
+          "path": "evidence/cc0-deed-2026-11-26.html",
+          "sha256": "b7b54600914107f3eb5601b61168a827e21fda05a369eee41b85fb95346df318"
+        }
+      ],
+      "transformations": [
+        "Decode with WebKit Canvas 2D in sRGB and encode WebP without metadata.",
+        "Render a maximum 256 px WebP thumbnail without metadata."
+      ],
+      "width": 1588,
+      "height": 2048,
+      "hasTransparency": false,
+      "artwork": "artwork/warm-carton.webp",
+      "artworkSha256": "1e80028e28605f1b2656ce4377a90d49a15ee56863a52a4ce082ed8e15114019",
+      "artworkBytes": 601372,
+      "thumbnail": "thumbnails/warm-carton.webp",
+      "thumbnailSha256": "46ce5ddc4f9366ce3088d5f1e30e8279be63b821d5946f29b50474914200577f",
+      "thumbnailBytes": 1448,
+      "thumbnailDimensions": [
+        199,
+        256
+      ],
+      "sourceDimensions": [
+        1588,
+        2048
+      ],
+      "alpha": {
+        "dimensions": [
+          1588,
+          2048
+        ],
+        "left": 0,
+        "top": 0,
+        "right": 1587,
+        "bottom": 2047,
+        "transparentPixels": 0,
+        "translucentPixels": 0
+      },
+      "perceptualHash": "1101101001011010101011101101100101001111100101011010011110101101",
+      "backgroundSeams": null
+    },
+    {
+      "id": "washi-postcard",
+      "name": "Washi Postcard",
+      "type": "frame",
+      "collections": [
+        "japanese-stationery",
+        "travel-journal",
+        "editorial"
+      ],
+      "tags": [
+        "washi",
+        "paper",
+        "postcard",
+        "deckled",
+        "waves",
+        "landscape"
+      ],
+      "colors": [
+        "cream",
+        "indigo",
+        "warm white"
+      ],
+      "original": "originals/washi-postcard.svg",
+      "originalSha256": "384299e3c71e3f75f2df2b7639420d16be8664fb0802fb29f0b0cd867e47c865",
+      "origin": "original",
+      "license": "Ritagli-original",
+      "author": "Ritagli",
+      "evidence": [
+        "evidence/washi-postcard-authorship-2026-11-26.md"
+      ],
+      "modifications": [],
+      "mediaSlots": [
+        {
+          "id": "main",
+          "x": 0.08666666666666667,
+          "y": 0.1514705882352941,
+          "width": 0.8044444444444444,
+          "height": 0.6602941176470588,
+          "shape": "rounded",
+          "radius": 0.0400890868596882
+        }
+      ],
+      "source": "Ritagli",
+      "originalBytes": 10264,
+      "originalFormat": "svg",
+      "evidenceFiles": [
+        {
+          "path": "evidence/washi-postcard-authorship-2026-11-26.md",
+          "sha256": "9290062abf758eb7194230bcc7926f96c1c58aa19ebf01111bf30073e6a38f69"
+        }
+      ],
+      "transformations": [
+        "Sanitize static SVG, remove editor metadata, and normalize intrinsic dimensions.",
+        "Render a maximum 256 px WebP thumbnail without metadata."
+      ],
+      "width": 900,
+      "height": 680,
+      "hasTransparency": true,
+      "artwork": "artwork/washi-postcard.svg",
+      "artworkSha256": "67d2ec9f4f3b8ff48004659a21a0ddabff2f077dfe9db3997d2353f251946db2",
+      "artworkBytes": 10226,
+      "thumbnail": "thumbnails/washi-postcard.webp",
+      "thumbnailSha256": "8e69b6f4a110cc4141e0c90cdca344b6bceda9d265488938f8a82683e93dda4d",
+      "thumbnailBytes": 6426,
+      "thumbnailDimensions": [
+        256,
+        193
+      ],
+      "sourceDimensions": [
+        900,
+        680
+      ],
+      "alpha": {
+        "dimensions": [
+          900,
+          680
+        ],
+        "left": 10,
+        "top": 10,
+        "right": 891,
+        "bottom": 668,
+        "transparentPixels": 377663,
+        "translucentPixels": 5382
+      },
+      "perceptualHash": "1101111110000000100000001000000010000000100000001110111100010010",
+      "slotStats": [
+        {
+          "id": "main",
+          "pixels": 164645,
+          "visiblePixels": 164645,
+          "translucentPixels": 1342
+        }
+      ],
+      "backgroundSeams": null
+    }
+  ]
+}

@@ -39,3 +39,15 @@ A group of frames with a shared arrangement. Each cell can hold and crop its own
 **Batch Fill**
 
 A single edit that creates multiple **Placements** in empty cells of a **Grid** from an ordered selection in the **Photo Library**.
+
+**Decorative Frame**
+
+A graphical container within a **Composition** with one or more openings for photos or videos. Each opening can have its own crop.
+
+**Media Slot**
+
+An opening in a **Decorative Frame** with a defined position and shape and an independent photo or video placement.
+
+**Aesthetic Collection**
+
+A themed grouping of stickers, backgrounds, and **Decorative Frames**. An asset can belong to several collections.

@@ -1,3 +1,5 @@
+import { cameraFrame } from './camera-frames.ts';
+import { findAsset, loadAsset } from './asset-library/catalog.ts';
 import { gridGeometry, presets } from './grid.ts';
 
 export const projectRatios = ['4:5', '3:4', '9:16', '1:1', 'custom'] as const;
@@ -13,6 +15,8 @@ export interface Photo {
 
 export interface Fill {
   color: string;
+  imageId?: string;
+  repeat?: boolean;
   texture?: Texture;
   intensity?: number;
 }
@@ -32,6 +36,7 @@ interface Placement extends Rect {
 export interface Frame extends Placement {
   id: string;
   kind: 'frame';
+  artworkId?: string;
   photoId?: string;
   fill?: Fill;
   border?: string;
@@ -69,7 +74,63 @@ export interface Grid extends Placement {
   cells: Frame[];
 }
 
-export type Layer = Frame | Caption | PaperTape | Grid;
+export interface DecorativeFrame extends Placement {
+  id: string;
+  kind: 'decorative-frame';
+  assetId: string;
+  slots: Record<string, Frame>;
+}
+
+export interface CatalogSticker extends Placement {
+  id: string;
+  kind: 'catalog-sticker';
+  assetId: string;
+}
+
+export type Layer = Frame | Caption | PaperTape | Grid | DecorativeFrame | CatalogSticker;
+
+export function decorativeSlots(layer: DecorativeFrame) {
+  return (findAsset(layer.assetId)?.mediaSlots ?? []).map(slot => {
+    const geometry = { x: layer.x + slot.x * layer.w, y: layer.y + slot.y * layer.h,
+      w: slot.width * layer.w, h: slot.height * layer.h };
+    const frame = layer.slots[slot.id] ??= {
+      ...geometry, kind: 'frame', id: `${layer.id}:${slot.id}`, crop: defaultCrop(),
+    };
+    Object.assign(frame, geometry);
+    return { frame, slot };
+  });
+}
+
+export function decorativeParent(composition: Composition, frameId?: string) {
+  if (!frameId) return undefined;
+  return composition.layers.find((layer): layer is DecorativeFrame =>
+    layer.kind === 'decorative-frame' && Object.values(layer.slots).some(frame => frame.id === frameId));
+}
+
+export function mediaIntersectsSlide(composition: Composition, frame: Frame, slide: number, width: number) {
+  const parent = decorativeParent(composition, frame.id);
+  if (!parent) return layerIntersectsSlide(frame, slide, width);
+  if (!layerIntersectsSlide(parent, slide, width)) return false;
+  const right = Math.min(frame.x + frame.w, parent.x + layerWidth(parent));
+  if (right <= frame.x) return false;
+  const corners = [[frame.x, frame.y], [right, frame.y], [frame.x, frame.y + frame.h], [right, frame.y + frame.h]];
+  const rotated = corners.map(([x, y]) => rotatePoint(parent, x, y, parent.rotation ?? 0).x);
+  return Math.max(...rotated) > slide * width && Math.min(...rotated) < (slide + 1) * width;
+}
+
+export async function loadCompositionAssets(composition: Composition) {
+  const ids = [composition.background.imageId, ...Object.values(composition.slides).map(fill => fill.imageId),
+    ...composition.layers.map(layer => 'assetId' in layer ? layer.assetId : undefined)];
+  await Promise.allSettled([...new Set(ids.filter(id => id !== undefined))].map(loadAsset));
+}
+
+function storedFrames(layers: Layer[]) {
+  return layers.flatMap(layer => {
+    if (layer.kind === 'grid') return layer.cells;
+    if (layer.kind === 'decorative-frame') return Object.values(layer.slots);
+    return layer.kind === 'frame' ? [layer] : [];
+  });
+}
 
 export function gridCells(grid: Grid) {
   const { cells } = gridGeometry(grid.layout, grid.dividers);
@@ -99,11 +160,15 @@ export function visibleLayers(composition: Composition) {
 }
 
 export function findLayer(composition: Composition, id?: string) {
-  return composition.layers.find(layer => layer.id === id) ?? visibleLayers(composition).find(layer => layer.id === id);
+  if (!id) return undefined;
+  return composition.layers.find(layer => layer.id === id) ?? mediaFrames(composition).find(layer => layer.id === id);
 }
 
 export function mediaFrames(composition: Composition) {
-  return visibleLayers(composition).filter(layer => layer.kind === 'frame');
+  return visibleLayers(composition).flatMap(layer => {
+    if (layer.kind === 'decorative-frame') return decorativeSlots(layer).map(({ frame }) => frame);
+    return layer.kind === 'frame' ? [layer] : [];
+  });
 }
 
 export interface Composition {
@@ -137,6 +202,7 @@ export interface Library {
   active?: string;
   zoom: number;
   customTemplates?: Template[];
+  assetFavorites?: string[];
 }
 
 export interface Template {
@@ -264,9 +330,11 @@ function instantiate(template: Template): Composition {
 
 export function saveTemplate(composition: Composition, name: string): Template {
   const { ratio, count, background, slides, customRatio, pageHeight, layers } = structuredClone(composition);
+  for (const frame of storedFrames(layers)) delete frame.photoId;
   for (const layer of layers) {
-    if (layer.kind === 'frame') delete layer.photoId;
-    if (layer.kind === 'grid') for (const cell of layer.cells) delete cell.photoId;
+    if (layer.kind === 'decorative-frame') {
+      for (const frame of Object.values(layer.slots)) frame.crop = defaultCrop();
+    }
   }
   return { id: crypto.randomUUID(), name, ratio, count, background, slides, customRatio, pageHeight, layers };
 }
@@ -320,11 +388,29 @@ export function layerIntersectsSlide(layer: Layer, slide: number, width: number)
 export function editGeometry(composition: Composition, layer: Layer, edits: Partial<Rect>) {
   const width = composition.count * compositionSlideWidth(composition);
   const height = slideHeight(composition);
-  if (edits.w !== undefined) {
-    layer.w = Math.min(width * 2, Math.max(12, edits.w));
+  const { w, h } = edits;
+  const catalogLayer = layer.kind === 'decorative-frame' || layer.kind === 'catalog-sticker';
+  const artwork = catalogLayer ? findAsset(layer.assetId) : layer.kind === 'frame' ? cameraFrame(layer.artworkId) : undefined;
+  if ((catalogLayer || artwork) && (w !== undefined || h !== undefined)) {
+    const ratio = artwork ? artwork.width / artwork.height : layer.w / layer.h;
+    const diagonal = Math.hypot(ratio, 1);
+    const horizontal = ratio / diagonal;
+    const vertical = 1 / diagonal;
+    const requested = w === undefined ? (h ?? layer.h) / vertical : h === undefined ? w / horizontal :
+      w * horizontal + h * vertical;
+    const maximum = Math.min(width * 2 / horizontal, height * 2 / vertical);
+    const minimum = Math.max(12 / horizontal, 12 / vertical);
+    const length = Math.min(maximum, Math.max(minimum, requested));
+    layer.w = length * horizontal;
+    layer.h = length * vertical;
     delete layer.visibleWidth;
+  } else {
+    if (w !== undefined) {
+      layer.w = Math.min(width * 2, Math.max(12, w));
+      delete layer.visibleWidth;
+    }
+    if (h !== undefined) layer.h = Math.min(height * 2, Math.max(12, h));
   }
-  if (edits.h !== undefined) layer.h = Math.min(height * 2, Math.max(12, edits.h));
   if (edits.x !== undefined) layer.x = Math.min(width - 8, Math.max(8 - layerWidth(layer), edits.x));
   if (edits.y !== undefined) layer.y = Math.min(height - 8, Math.max(8 - layer.h, edits.y));
 }
@@ -336,8 +422,8 @@ export function assignPhoto(layer: Frame, photoId: string) {
 export function projectPhotoIds(project: Project): Set<string> {
   const ids = new Set(project.selected);
   const layers = [...project.composition.layers, ...project.previous?.layers ?? []];
-  for (const layer of layers.flatMap(layer => layer.kind === 'grid' ? layer.cells : [layer])) {
-    if (layer.kind === 'frame' && layer.photoId) ids.add(layer.photoId);
+  for (const layer of storedFrames(layers)) {
+    if (layer.photoId) ids.add(layer.photoId);
   }
   return ids;
 }
@@ -352,7 +438,9 @@ const number = (value: unknown): value is number => typeof value === 'number' &&
 const string = (value: unknown): value is string => typeof value === 'string';
 const fill = (value: unknown): value is Fill => isObject(value) && string(value.color) &&
   (value.texture === undefined || (string(value.texture) && Object.hasOwn(textureNames, value.texture))) &&
-  (value.intensity === undefined || number(value.intensity));
+  (value.intensity === undefined || number(value.intensity)) &&
+  (value.imageId === undefined || string(value.imageId)) &&
+  (value.repeat === undefined || typeof value.repeat === 'boolean');
 
 function validComposition(value: unknown): value is Composition {
   return isObject(value) && string(value.template) && projectRatios.some(ratio => ratio === value.ratio) &&
@@ -373,9 +461,13 @@ function validLayer(layer: unknown): layer is Layer {
         number(layer.gap) && layer.gap >= 0 && isObject(layer.dividers) &&
         Object.values(layer.dividers).every(value => number(value) && value > 0 && value < 1) &&
         Array.isArray(layer.cells) && layer.cells.every(cell => isObject(cell) && cell.kind === 'frame' && validLayer(cell));
+      if (layer.kind === 'catalog-sticker') return string(layer.assetId);
+      if (layer.kind === 'decorative-frame') return string(layer.assetId) &&
+        isObject(layer.slots) && !Array.isArray(layer.slots) && Object.entries(layer.slots).every(([slotId, frame]) =>
+          isObject(frame) && frame.kind === 'frame' && frame.id === `${layer.id}:${slotId}` && validLayer(frame));
       if (layer.kind === 'paper-tape') return layer.style === undefined || (string(layer.style) && Object.hasOwn(stickerStyles, layer.style));
       if (layer.kind === 'text') return (layer.paperLabel === undefined || typeof layer.paperLabel === 'boolean') && string(layer.text) && string(layer.color) && number(layer.size) && typeof layer.serif === 'boolean';
-      return layer.kind === 'frame' && isObject(layer.crop) && number(layer.crop.x) && number(layer.crop.y) &&
+      return layer.kind === 'frame' && (layer.artworkId === undefined || string(layer.artworkId)) && isObject(layer.crop) && number(layer.crop.x) && number(layer.crop.y) &&
         number(layer.crop.zoom) && layer.crop.zoom >= 1 &&
         (layer.crop.bounds === undefined || (isObject(layer.crop.bounds) &&
           number(layer.crop.bounds.x) && number(layer.crop.bounds.y) && number(layer.crop.bounds.w) && number(layer.crop.bounds.h) &&
@@ -425,8 +517,8 @@ export function importTransfer(library: Library, value: unknown): Project {
   const imported = transfer.project;
   imported.selected = [...new Set(imported.selected.map((id) => aliases.get(id) ?? id))];
   for (const composition of [imported.composition, imported.previous]) {
-    for (const layer of composition ? composition.layers.flatMap(layer => layer.kind === 'grid' ? layer.cells : [layer]) : []) {
-      if (layer.kind === 'frame' && layer.photoId) layer.photoId = aliases.get(layer.photoId) ?? layer.photoId;
+    for (const layer of composition ? storedFrames(composition.layers) : []) {
+      if (layer.photoId) layer.photoId = aliases.get(layer.photoId) ?? layer.photoId;
     }
   }
 
