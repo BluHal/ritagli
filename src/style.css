@@ -514,6 +514,8 @@ p, .hint { color: var(--muted); line-height: 1.55; }
 .property-field select { width: min(65%, 135px); }
 .property-field input[type=range] { width: min(62%, 120px); }
 .property-fields textarea { min-width: 0; resize: vertical; }
+.grid-selection { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
+.grid-selection button { min-width: 29px; padding-inline: 7px; }
 .text-styles, .adjustment-modes { display: flex; gap: 4px; }
 .text-styles button, .adjustment-modes button { flex: 1; }
 .editing .adjustment-modes button[aria-pressed=true] {
@@ -618,6 +620,7 @@ dialog form button { justify-self: end; }
 
 .batch-picker[open] { display: flex; flex-direction: column; overflow: hidden; }
 .batch-picker .modal-heading, .batch-picker .placement-tools, .batch-picker .modal-actions { flex: none; }
+.batch-notice:not(:empty) { flex: none; margin-bottom: 10px; }
 .batch-body { display: grid; grid-template-columns: minmax(0, 1fr) 172px; gap: 14px; min-height: 0; }
 .batch-body .picker-media { grid-area: 1 / 1; display: flex; flex-direction: column; min-height: 0; }
 .batch-body .picker-import-results:not([hidden]) { display: flex; flex-direction: column; min-height: 0; }

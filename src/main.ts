@@ -1,11 +1,11 @@
 import { mp4Slide } from './motion-export';
 import { disposeVideo, isClip, isVideo, openVideo } from './video';
 import type { Media } from './video';
-import { gridGeometry, presets as gridPresets } from './grid';
+import { presets as gridPresets } from './grid';
 import './style.css';
 import { example, featuredTemplates, loadShowcase } from './showcase';
 import {
-  applyTemplate, assignPhoto, defaultCrop, editGeometry, emptyLibrary, findLayer, gridFrames, mediaFrames, importTransfer, layerIntersectsSlide, layerWidth, makeTransfer, newProject,
+  applyTemplate, assignPhoto, defaultCrop, editGeometry, emptyLibrary, findLayer, gridCells, gridFrames, mediaFrames, importTransfer, layerIntersectsSlide, layerWidth, makeTransfer, newProject,
   palette, projectRatios, restoreComposition, rotatePoint, saveTemplate, setSlideCount, slideHeight, compositionSlideWidth, validCustomRatio, stickerStyles, templates, textureNames,
 } from './project';
 import type { Composition, Fill, Frame, Layer, Photo, Project, Template } from './project';
@@ -930,6 +930,9 @@ function drawPlacementResults(surface?: 'tray' | 'picker') {
   const picker = surface !== 'tray' && modal.open && placementPicker && modal.querySelector<HTMLElement>('#placement-results');
   if (picker && placementPicker) {
     const { batch, layerId } = placementPicker;
+    const focused = document.activeElement;
+    const focusedCard = focused?.closest<HTMLButtonElement>('.picker-card');
+    const search = modal.querySelector<HTMLInputElement>('#placement-picker-query');
     const layer = findLayer(project()!.composition, layerId);
     const command = batch ? 'toggle-batch-photo' : layerId ? 'pick' : 'insert-photo';
     const card = (photo: Photo) =>
@@ -949,13 +952,26 @@ function drawPlacementResults(surface?: 'tray' | 'picker') {
       !library.photos.some(({ id }) => !missing.has(id)));
     if (batch) {
       const availableSelection = batch.selected.filter(id => photoIndex.has(id) && !missing.has(id));
-      if (availableSelection.length !== batch.selected.length) batch.selected = availableSelection;
+      const removed = batch.selected.length - availableSelection.length;
+      if (removed) {
+        batch.selected = availableSelection;
+        const removal = removed === 1 ? '1 unavailable item was removed' : `${removed} unavailable items were removed`;
+        const next = availableSelection.length ? 'Review the updated selection.' : 'Choose available media to fill cells.';
+        modal.querySelector('.batch-notice')!.textContent = `${removal}. ${next}`;
+        if (focused?.matches('[data-action="confirm-batch"]')) search?.focus({ preventScroll: true });
+      }
       drawBatchSelection(batch);
     }
     const scrollKey = batch ? 'batchScroll' : 'pickerScroll';
     picker.scrollTop = state[scrollKey] ?? state.pickerScroll;
     picker.onscroll = () => { if (picker.isConnected && modal.open) state[scrollKey] = picker.scrollTop; };
     mountThumbnails(modal, true);
+    if (focusedCard?.dataset.action && !focusedCard.isConnected) {
+      const replacement = modal.querySelector<HTMLButtonElement>(
+        `.picker-card[data-action="${CSS.escape(focusedCard.dataset.action)}"]:not(:disabled)`);
+      (replacement ?? search)?.focus({ preventScroll: true });
+      replacement?.scrollIntoView({ block: 'nearest' });
+    }
   }
 }
 
@@ -1103,11 +1119,7 @@ function batchFillPlan(composition: Composition, active: Frame) {
   if (active.photoId) return;
   const grid = containingGrid(composition, active);
   if (!grid || grid.kind !== 'grid') return;
-  const visible = new Set(gridFrames(grid));
-  const cells = gridGeometry(grid.layout, grid.dividers).cells.flatMap((rect, index) => {
-    const frame = grid.cells[index];
-    return visible.has(frame) ? [{ ...rect, frame, number: index + 1 }] : [];
-  });
+  const cells = gridCells(grid);
   const readingOrder = [...cells].sort((a, b) => a.y - b.y || a.x - b.x);
   const start = readingOrder.findIndex(({ frame }) => frame === active);
   if (start < 0) return;
@@ -1476,10 +1488,23 @@ function updateInspector(rememberScroll = true) {
   paintLayerSamples();
 }
 
+function gridSelectionControls(layer: Layer) {
+  const grid = layer.kind === 'grid' ? layer
+    : layer.kind === 'frame' ? containingGrid(project()!.composition, layer) : undefined;
+  if (grid?.kind !== 'grid') return '';
+  const choices = [{ layer: grid, label: 'Grid', name: 'Whole grid' }, ...gridCells(grid).map(({ frame, number }) =>
+    ({ layer: frame, label: String(number), name: `Grid cell ${number}` }))];
+  return `<div class="grid-selection" role="group" aria-label="Grid selection">
+    ${choices.map(choice => `<button type="button" data-action="select-layer:${escape(choice.layer.id)}"
+      aria-label="${choice.name}" aria-pressed="${choice.layer === layer}">${choice.label}</button>`).join('')}
+  </div>`;
+}
+
 function propertiesContent(layer?: Layer) {
   if (!layer) return '<p class="hint">Select a layer to edit its properties.</p>';
   return `<h3 class="properties-target">${escape(editingTargetLabel(layer))}</h3>
     ${mediaAdjustment ? adjustmentControls(mediaAdjustment) : `
+      ${gridSelectionControls(layer)}
       <div class="properties-actions" role="group" aria-label="Selection commands">
         ${layer.kind !== 'grid' ? primarySelectionCommand(layer) : ''}${secondarySelectionCommands(layer, false)}
       </div>
@@ -1659,7 +1684,8 @@ function openPicker(layerId?: string, importedIds: string[] = [], opener = picke
   </div>`;
   openModal(`${modalHeading(title, batch ? 'Choose photos and clips in the order you want to place them.' : layer ? editingTarget(layer) : '', !batch)}
     ${placementControls('picker')}
-    ${batch ? `<div class="batch-body">${batchDestinations(batch.plan)}${results}</div>` : results}
+    ${batch ? `<p class="batch-notice warning" role="alert"></p>
+      <div class="batch-body">${batchDestinations(batch.plan)}${results}</div>` : results}
     <div class="modal-actions">
       ${batch ? `<p class="batch-count" role="status">0 of ${batch.plan.targets.length} selected</p>` : ''}
       ${button('import-folder', 'Import folder')}${button('import-photos', 'Import')}
@@ -2452,6 +2478,7 @@ async function act(action: string) {
       if (batch && photoIndex.has(arg) && !missing.has(arg) &&
           (batch.selected.includes(arg) || batch.selected.length < batch.plan.targets.length)) {
         batch.selected = updateChoice(batch.selected, arg);
+        modal.querySelector('.batch-notice')!.textContent = '';
         drawBatchSelection(batch);
       }
       break;
@@ -2613,7 +2640,7 @@ root.addEventListener('click', (event) => {
   }
   if (target?.dataset.action) {
     const action = target.dataset.action;
-    if (['import-photos', 'import-folder', 'adjust-media', 'selection-more', 'edit-text'].includes(action) ||
+    if (['import-photos', 'import-folder', 'adjust-media', 'selection-more', 'edit-text', 'confirm-batch'].includes(action) ||
         (['pick-active', 'batch-active', 'remove-photo'].includes(action) && !fromSelectionMenu)) {
       target.focus({ preventScroll: true });
     }

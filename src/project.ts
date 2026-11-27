@@ -71,7 +71,7 @@ export interface Grid extends Placement {
 
 export type Layer = Frame | Caption | PaperTape | Grid;
 
-export function gridFrames(grid: Grid) {
+export function gridCells(grid: Grid) {
   const { cells } = gridGeometry(grid.layout, grid.dividers);
   return cells.flatMap((cell, index) => {
     const w = cell.width * grid.w / 100;
@@ -86,8 +86,12 @@ export function gridFrames(grid: Grid) {
     if (remaining <= 0) return [];
     if (remaining < frame.w) frame.visibleWidth = remaining;
     else delete frame.visibleWidth;
-    return [frame];
+    return [{ ...cell, frame, number: index + 1 }];
   });
+}
+
+export function gridFrames(grid: Grid) {
+  return gridCells(grid).map(({ frame }) => frame);
 }
 
 export function visibleLayers(composition: Composition) {

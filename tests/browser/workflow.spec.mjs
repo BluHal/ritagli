@@ -106,6 +106,14 @@ async function createCarousel(page, layout, name = 'Untitled carousel') {
   await page.getByRole('button', { name: 'Create', exact: true }).click();
 }
 
+async function swipeToNextSlide(page, swipe) {
+  const bounds = await swipe.boundingBox();
+  await page.mouse.move(bounds.x + bounds.width * 0.7, bounds.y + bounds.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + bounds.width * 0.3, bounds.y + bounds.height / 2, { steps: 6 });
+  await page.mouse.up();
+}
+
 async function chooseEditorInsertion(page, name) {
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   await page.getByRole('group', { name: 'Insert elements' }).getByRole('button', { name, exact: true }).click();
@@ -1579,11 +1587,7 @@ test('the compact catalog opens a full template preview and restores its place',
 
   await monthly.click();
   const swipe = preview.getByLabel('Swipe through slides');
-  const bounds = await swipe.boundingBox();
-  await page.mouse.move(bounds.x + bounds.width * 0.7, bounds.y + bounds.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(bounds.x + bounds.width * 0.3, bounds.y + bounds.height / 2, { steps: 6 });
-  await page.mouse.up();
+  await swipeToNextSlide(page, swipe);
   await expect(preview.getByText('2 / 8', { exact: true })).toBeVisible();
   await preview.getByRole('button', { name: 'Close' }).click();
   await expect(preview).toBeHidden();
@@ -1611,11 +1615,7 @@ test('the compact Change template catalog previews and returns to its place offl
 
   const swipe = preview.getByRole('region', { name: 'Swipe through slides' });
   await expect(swipe).toBeFocused();
-  const bounds = await swipe.boundingBox();
-  await page.mouse.move(bounds.x + bounds.width * 0.7, bounds.y + bounds.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(bounds.x + bounds.width * 0.3, bounds.y + bounds.height / 2, { steps: 6 });
-  await page.mouse.up();
+  await swipeToNextSlide(page, swipe);
   await expect(preview.getByText('2 / 8', { exact: true })).toBeVisible();
   for (let slide = 3; slide <= 8; slide++) {
     await page.keyboard.press('ArrowRight');
@@ -2323,6 +2323,143 @@ test('unavailable JPEG and H.264 Originals leave the composition visible and rel
     const item = page.getByRole('button', { name: `Preview ${name}`, exact: true });
     await expect(item.locator('canvas')).toBeVisible();
   }
+});
+
+async function openCompactBatchProject(page) {
+  await page.setViewportSize({ width: 760, height: 600 });
+  await mockDesktop(page, false);
+  await page.evaluate(() => {
+    localStorage.setItem('synthetic-library', JSON.stringify({
+      photos: window.testDesktop.photos.slice(0, 4), favorites: [], albums: [],
+      projects: [{
+        id: 'keyboard-batch', name: 'Keyboard batch', updated: 100, editorLayer: 'grid',
+        composition: {
+          template: 'blank-portrait', ratio: '4:5', count: 1, background: { color: '#efebe1' }, slides: {},
+          layers: [{ id: 'grid', kind: 'grid', layout: 'offset-vertical', x: 36, y: 60, w: 288, h: 330, gap: 6, dividers: {}, cells: [] }],
+        },
+      }],
+    }));
+  });
+  await page.reload();
+  await page.getByRole('button', { name: 'Resume Keyboard batch' }).press('Enter');
+}
+
+async function tabTo(page, control) {
+  // WebKit on macOS uses Option+Tab to include buttons in sequential focus.
+  const key = process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
+  for (let i = 0; i < 50; i++) {
+    if (await control.evaluate(element => element === document.activeElement)) return;
+    await page.keyboard.press(key);
+  }
+  await expect(control).toBeFocused();
+}
+
+test('keyboard users can start Batch Fill from a specific Grid cell in the compact editor', async ({ page }) => {
+  await openCompactBatchProject(page);
+  await tabTo(page, propertiesToggle(page));
+  await page.keyboard.press('Enter');
+
+  const inspector = page.getByRole('complementary', { name: 'Properties' });
+  const cell = inspector.getByRole('button', { name: 'Grid cell 3', exact: true });
+  await expect(cell).toBeVisible({ timeout: 3000 });
+  await tabTo(page, cell);
+  await page.keyboard.press('Enter');
+  await expect(cell).toBeFocused();
+  await expect(cell).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByLabel('Continuous canvas')).toHaveAccessibleDescription('Grid cell 3');
+
+  const batchFill = inspector.getByRole('button', { name: 'Batch Fill', exact: true });
+  await tabTo(page, batchFill);
+  await page.keyboard.press('Enter');
+
+  const picker = page.getByRole('dialog', { name: 'Photo Library picker' });
+  await expect(picker.getByRole('heading', { name: 'Batch Fill' })).toBeVisible();
+  await expect(picker.getByRole('list', { name: 'Batch destinations' }).getByRole('listitem')).toHaveText([
+    'Grid cell 3', 'Grid cell 4', 'Grid cell 2',
+  ]);
+  await page.keyboard.press('Escape');
+  await expect(batchFill).toBeFocused();
+
+  const wholeGrid = inspector.getByRole('button', { name: 'Whole grid', exact: true });
+  await tabTo(page, wholeGrid);
+  await page.keyboard.press('Enter');
+  await expect(wholeGrid).toBeFocused();
+  await expect(inspector.getByRole('combobox', { name: 'Layout' })).toHaveValue('offset-vertical');
+});
+
+async function openCompactBatchPicker(page) {
+  await openCompactBatchProject(page);
+  const slide = page.getByLabel('Continuous canvas').locator('canvas').first();
+  const bounds = await slide.boundingBox();
+  await slide.click({ position: { x: bounds.width * 0.25, y: bounds.height * 0.3 } });
+  const picker = page.getByRole('dialog', { name: 'Photo Library picker' });
+  await picker.getByRole('button', { name: 'Batch Fill' }).press('Enter');
+  return picker;
+}
+
+test('Batch Fill keeps focus on the current Library result when another original becomes unavailable', async ({ page }) => {
+  const picker = await openCompactBatchPicker(page);
+  const search = picker.getByRole('searchbox');
+  const first = picker.getByRole('button', { name: 'Select Photo 01.png', exact: true });
+  const other = picker.getByRole('button', { name: 'Select Photo 02.png', exact: true });
+  await first.press('Space');
+  await page.evaluate(() => {
+    window.testDesktop.missing = ['photo-2'];
+    window.testDesktop.focus();
+  });
+  await expect(other).toBeHidden();
+  await expect(first).toBeFocused();
+  await expect(first).toHaveAttribute('aria-pressed', 'true');
+
+  await page.evaluate(() => {
+    window.testDesktop.missing.push('photo-1');
+    window.testDesktop.focus();
+  });
+  await expect(first).toBeHidden();
+  await expect(search).toBeFocused();
+});
+
+test('Batch Fill reports originals lost during confirmation and waits for a new confirmation', async ({ page }) => {
+  const picker = await openCompactBatchPicker(page);
+  const first = picker.getByRole('button', { name: 'Select Photo 01.png', exact: true });
+  const second = picker.getByRole('button', { name: 'Select Photo 02.png', exact: true });
+  const third = picker.getByRole('button', { name: 'Select Photo 03.png', exact: true });
+  const count = picker.getByRole('status');
+  const notice = picker.getByRole('alert');
+  const fill = picker.getByRole('button', { name: 'Fill cells' });
+  const search = picker.getByRole('searchbox');
+  const targets = picker.getByRole('list', { name: 'Batch destinations' }).getByRole('listitem');
+
+  await first.press('Space');
+  await second.press('Space');
+  await page.evaluate(() => { window.testDesktop.missing = ['photo-1']; });
+  await fill.press('Enter');
+
+  await expect(picker).toBeVisible();
+  await expect(notice).toContainText('1 unavailable item was removed');
+  await expect(notice).toBeInViewport();
+  await expect(search).toBeFocused();
+  await expect(count).toHaveText('1 of 4 selected');
+  await expect(targets.first()).toHaveText(/Grid cell 1.*Photo 02.png/);
+  await expect(second).toHaveAttribute('aria-pressed', 'true');
+  await expect(fill).toBeEnabled();
+
+  await page.evaluate(() => { window.testDesktop.missing.push('photo-2'); });
+  await fill.press('Enter');
+  await expect(count).toHaveText('0 of 4 selected');
+  await expect(notice).toContainText('1 unavailable item was removed');
+  await expect(fill).toBeDisabled();
+  await expect(search).toBeFocused();
+
+  await third.press('Space');
+  await fill.press('Enter');
+  await expect(picker).toBeHidden();
+  const canvas = page.getByLabel('Continuous canvas');
+  await expect(canvas).toHaveAccessibleDescription('Grid cell 1 · Photo 03.png');
+  const undo = page.getByRole('button', { name: 'Undo', exact: true });
+  await undo.press('Enter');
+  await expect(canvas).toHaveAccessibleDescription('Grid cell 1');
+  await expect(undo).toBeDisabled();
 });
 
 test('Batch Fill maps photos and clips from an empty asymmetric Grid cell in one edit', async ({ page, context }) => {
