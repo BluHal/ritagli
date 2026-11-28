@@ -78,7 +78,14 @@ let collectionSelection: Set<string> | undefined;
 let deletion: { view: 'library' | 'projects'; ids: Set<string>; label: string } | undefined;
 const defaultPhotoBrowseOptions = { query: '', filter: 'all', sort: 'modified-desc' };
 const libraryBrowsers = new Map<string, PhotoBrowseOptions>();
-type PlacementBrowser = PhotoBrowseOptions & { albumId: string; trayScroll: number; pickerScroll: number; pickerZoom: number; batchScroll?: number };
+type PlacementBrowser = PhotoBrowseOptions & {
+  albumId: string;
+  albumView: 'full' | 'shortlist';
+  trayScroll: number;
+  pickerScroll: number;
+  pickerZoom: number;
+  batchScroll?: number;
+};
 const singlePhotoZoom = 200;
 const placementBrowsers = new Map<string, PlacementBrowser>();
 let placementBrowser: PlacementBrowser;
@@ -990,9 +997,13 @@ function drawEditor() {
 
 function placementControls(surface: 'tray' | 'picker') {
   const prefix = `placement-${surface}`;
-  const { query, filter, sort } = placementBrowser;
+  const { albumId, albumView, query, filter, sort } = placementBrowser;
   return `<div class="placement-tools ${surface === 'tray' ? 'tray-tools' : 'picker-tools'}">
-    ${editorSelect(`${prefix}-album`, 'Album', placementAlbumOptions())}
+    <div class="placement-album">
+      ${editorSelect(`${prefix}-album`, 'Album', placementAlbumOptions())}
+      ${editorSelect(`${prefix}-view`, 'Album view', option('full', 'Full album', albumView) +
+        option('shortlist', 'Shortlist', albumView), !albumId)}
+    </div>
     <label class="placement-search">${icon('search')}<span class="sr-only">Search photos</span>
       <input id="${prefix}-query" type="search" placeholder="Search filenames" value="${escape(query)}">
     </label>
@@ -1010,8 +1021,8 @@ function placementThumbnail(photo: Photo, current = false) {
   </span>`;
 }
 
-function editorSelect(id: string, label: string, options: string) {
-  return `<label class="editor-select"><span id="${id}-label">${label}</span>
+function editorSelect(id: string, label: string, options: string, hidden = false) {
+  return `<label class="editor-select"${hidden ? ' hidden' : ''}><span id="${id}-label">${label}</span>
     <span class="editor-select-control"><select id="${id}" aria-labelledby="${id}-label">${options}</select>${icon('down')}</span>
   </label>`;
 }
@@ -1025,12 +1036,16 @@ function drawPlacementResults(surface?: 'tray' | 'picker') {
   const state = placementBrowser;
   const album = library.albums.find((item) => item.id === state.albumId);
   const source = album ? photos(new Set(album.photos)) : library.photos;
-  const available = source.filter(({ id }) => !missing.has(id));
+  const shortlist = album && state.albumView === 'shortlist' ? new Set(album.shortlist) : undefined;
+  const scoped = shortlist ? source.filter((photo) => shortlist.has(photo.id) && !isClip(photo)) : source;
+  const available = scoped.filter(({ id }) => !missing.has(id));
   const shown = browsePhotos(available, state);
   const resultCount = (total: number) => `${total.toLocaleString()} ${total === 1 ? 'item' : 'items'}`;
+  const emptyShortlist = shortlist && !scoped.length;
+  const scope = shortlist ? 'this Shortlist' : album ? 'this album' : 'the Photo Library';
   const empty = !library.photos.length ? 'Import media into the Photo Library to place it here.'
-    : !available.length ? (album ? 'No available media in this album.' : 'No available media in the Photo Library.')
-      : 'No matching photos.';
+    : emptyShortlist ? 'This Shortlist is empty.'
+      : !available.length ? `No available media in ${scope}.` : 'No matching photos.';
   const tray = surface !== 'picker' && workspace.querySelector<HTMLElement>('.tray-photos');
   if (tray) {
     const count = workspace.querySelector('#tray-result-count')!;
@@ -1060,7 +1075,8 @@ function drawPlacementResults(surface?: 'tray' | 'picker') {
     const { batch, layerId } = placementPicker;
     const singlePhoto = state.pickerZoom === singlePhotoZoom;
     const shownIds = new Set(shown.map(({ id }) => id));
-    const extra = photos(placementPicker.importedIds).filter(({ id }) => !missing.has(id) && !shownIds.has(id));
+    const extra = shortlist ? [] : photos(placementPicker.importedIds)
+      .filter(({ id }) => !missing.has(id) && !shownIds.has(id));
     const focused = document.activeElement;
     const focusedCard = focused?.closest<HTMLButtonElement>('.picker-card');
     const search = modal.querySelector<HTMLInputElement>('#placement-picker-query');
@@ -1081,9 +1097,11 @@ function drawPlacementResults(surface?: 'tray' | 'picker') {
         ${batch ? '<span class="batch-order" aria-hidden="true" hidden></span>' : ''}</button></div>`;
     };
     picker.innerHTML = (singlePhoto ? [...extra, ...shown] : shown).map(card).join('') || `<div class="picker-empty">
-      <h3>${!library.photos.length ? 'Your library is empty' : !available.length ? 'No available media' : 'No matching media'}</h3>
+      <h3>${!library.photos.length ? 'Your library is empty'
+        : emptyShortlist ? 'This Shortlist is empty' : !available.length ? 'No available media' : 'No matching media'}</h3>
       <p>${!library.photos.length ? 'Import photos or clips to place them in the carousel.'
-        : !available.length ? (album ? 'Choose another album or import media.' : 'Import media or relink unavailable originals in the Photo Library.')
+        : !available.length ? shortlist ? 'Switch to the full album to see other media.'
+          : album ? 'Choose another album or import media.' : 'Import media or relink unavailable originals in the Photo Library.'
           : 'Try a different search or change the filter.'}</p></div>`;
     const imported = modal.querySelector<HTMLElement>('.picker-import-results')!;
     imported.hidden = singlePhoto || !extra.length;
@@ -1123,8 +1141,16 @@ function rememberPickerScroll() {
 
 function changePlacementScope(input: HTMLInputElement | HTMLSelectElement) {
   const [, surface, field] = input.id.split('-');
-  if (field === 'album') placementBrowser.albumId = input.value;
-  else if (field === 'query' || field === 'filter' || field === 'sort') placementBrowser[field] = input.value;
+  if (field === 'album') {
+    placementBrowser.albumId = input.value;
+    placementBrowser.albumView = 'full';
+    for (const select of root.querySelectorAll<HTMLSelectElement>('#placement-tray-view, #placement-picker-view')) {
+      select.value = placementBrowser.albumView;
+      select.closest('label')!.hidden = !input.value;
+    }
+  } else if (field === 'view') {
+    placementBrowser.albumView = input.value === 'shortlist' ? 'shortlist' : 'full';
+  } else if (field === 'query' || field === 'filter' || field === 'sort') placementBrowser[field] = input.value;
   placementBrowser.trayScroll = 0;
   placementBrowser.pickerScroll = 0;
   placementBrowser.batchScroll = undefined;
@@ -2561,7 +2587,9 @@ function activate(item: Project, destination: View, keepPanels = false) {
     lastEditorPanel = 'photos';
   }
   library.active = item.id;
-  placementBrowser = placementBrowsers.get(item.id) ?? { ...defaultPhotoBrowseOptions, albumId: '', trayScroll: 0, pickerScroll: 0, pickerZoom: 100 };
+  placementBrowser = placementBrowsers.get(item.id) ?? {
+    ...defaultPhotoBrowseOptions, albumId: '', albumView: 'full', trayScroll: 0, pickerScroll: 0, pickerZoom: 100,
+  };
   placementBrowsers.set(item.id, placementBrowser);
   item.updated = Date.now();
   activeSlide = Math.min(item.composition.count - 1, Math.max(0, item.editorSlide ?? 0));
