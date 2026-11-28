@@ -12,6 +12,18 @@ The shared catalog of referenced photos and video clips. It is available indepen
 
 A named collection of media from the **Photo Library**, available to any project. Album membership and placement in a **Composition** are independent.
 
+**Shortlist**
+
+The set of candidate photos selected from an **Album**, available across carousel projects. It can include multiple frames from the same **Burst**.
+
+**Burst**
+
+A sequence of photos captured in quick succession by a camera in continuous shooting mode.
+
+**Photo Stack**
+
+A group of visually similar photos taken close together in time and reviewed together within an **Album** or an incoming import batch. Each photo is independently eligible for the **Shortlist**.
+
 **Original**
 
 The photo or video file on disk that a **Photo Library** entry references. An unavailable original retains its catalog identity and can be relinked.
