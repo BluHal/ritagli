@@ -1,5 +1,6 @@
-import { analyzePhotoStacks, photoImage } from './desktop';
+import { analyzePhotoStacks } from './desktop';
 import { mountPhotoComparison } from './photo-comparison';
+import { loadPhotoReviewPreview } from './photo-review-preview';
 import type { Photo } from './project';
 
 export interface PhotoReviewOptions {
@@ -80,20 +81,8 @@ export function mountPhotoReview(dialog: HTMLDialogElement, options: PhotoReview
     }
     request?.abort();
     const photo = displayed();
-    if (isUnavailable(photo.id)) {
-      imageHost.textContent = 'Original unavailable';
-      return;
-    }
     request = new AbortController();
-    const { signal } = request;
-    imageHost.textContent = 'Opening photo…';
-    void photoImage(photo, 1600, signal).then((image) => {
-      if (signal.aborted) return;
-      image.alt = photo.name;
-      imageHost.replaceChildren(image);
-    }).catch(() => {
-      if (!signal.aborted) imageHost.textContent = 'Could not open this photo.';
-    });
+    loadPhotoReviewPreview(imageHost, photo, isUnavailable(photo.id), request.signal);
   }
 
   function drawControls() {
