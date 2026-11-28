@@ -18,15 +18,16 @@ async function mockDesktop(page, openLibrary = true, photoColors = {}) {
     const image = new Promise((resolve) => synthetic.toBlob(async (blob) => resolve(await blob.arrayBuffer()), 'image/png'));
     const jpeg = new Promise((resolve) => synthetic.toBlob(async (blob) => resolve(await blob.arrayBuffer()), 'image/jpeg'));
 
-    const distinct = new Map(Object.entries(colors).map(([id, color]) => {
+    const distinct = new Map(Object.entries(colors).map(([id, fill]) => {
+      const { color, width = 600, height = 360 } = typeof fill === 'string' ? { color: fill } : fill;
       const photo = document.createElement('canvas');
-      photo.width = 600;
-      photo.height = 360;
+      photo.width = width;
+      photo.height = height;
       const context = photo.getContext('2d');
       context.fillStyle = '#102231';
-      context.fillRect(0, 0, 600, 360);
+      context.fillRect(0, 0, width, height);
       context.fillStyle = color;
-      context.fillRect(0, 55, 600, 260);
+      context.fillRect(0, height * 55 / 360, width, height * 260 / 360);
       return [id, new Promise(resolve => photo.toBlob(async blob => resolve(await blob.arrayBuffer()), 'image/png'))];
     }));
 
@@ -58,6 +59,9 @@ async function mockDesktop(page, openLibrary = true, photoColors = {}) {
             state.imageRequests.push(payload.photo.id);
             if (state.holdImages) await new Promise((resolve) => state.heldImages.push(resolve));
             return distinct.get(payload.photo.id) ?? (payload.photo.name.endsWith('.jpg') ? jpeg : image);
+          case 'analyze_photo_stacks':
+            return state.analyzeStacks ? state.analyzeStacks(payload.photos) : [];
+          case 'cancel_photo_stack_analysis': return;
           case 'missing_photos': return payload.photos.filter((photo) => state.missing.includes(photo.id)).map((photo) => photo.id);
           case 'relink_photos': {
             const linked = payload.photos.filter((photo) => state.missing.includes(photo.id)).map((photo) => ({ ...photo, path: photo.path.replace('/shoot/', '/moved/') }));
@@ -165,6 +169,152 @@ test('registers selected originals and leaves canceled candidates out of the lib
   await expect(page.getByRole('img', { name: 'Candidate 50.png' })).toBeVisible();
 });
 
+test('places photos from an Album’s Shortlist and full Album across projects', async ({ page }) => {
+  await mockDesktop(page);
+  await page.evaluate(() => { window.testDesktop.imported = window.testDesktop.photos.slice(3, 4); });
+  await importAll(page);
+
+  await page.getByRole('button', { name: '+', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Name' }).fill('November');
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await page.evaluate(() => { window.testDesktop.imported = window.testDesktop.photos.slice(0, 3); });
+  await importAll(page);
+  await page.getByRole('button', { name: 'Review album' }).click();
+  const review = page.getByRole('dialog', { name: 'Review November' });
+  await expect(review.getByRole('img', { name: 'Photo 01.png' })).toBeVisible();
+  await page.keyboard.press('s');
+  await expect(review.getByRole('img', { name: 'Photo 02.png' })).toBeVisible();
+  await page.keyboard.press('s');
+  await expect(review.getByText('2 in Shortlist', { exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => {
+    window.testDesktop.missing = ['photo-2'];
+    window.testDesktop.focus();
+  });
+
+  await createCarousel(page, 'Blank 1:1', 'First November carousel');
+  await page.getByRole('button', { name: 'Photos', exact: true }).click();
+  const tray = page.getByRole('complementary', { name: 'Photo Library' });
+  const album = tray.getByRole('combobox', { name: 'Album', exact: true });
+  const albumView = tray.getByRole('combobox', { name: 'Album view' });
+  await expect(albumView).toBeHidden();
+  await album.selectOption({ label: 'November' });
+  await expect(tray.getByRole('button', { name: /^Place Photo/ })).toHaveCount(2);
+  await albumView.selectOption({ label: 'Shortlist' });
+  await expect(tray.getByRole('button', { name: /^Place Photo/ })).toHaveCount(1);
+  await expect(tray.getByRole('button', { name: 'Place Photo 01.png' })).toBeVisible();
+
+  await chooseEditorInsertion(page, 'Media');
+  const picker = page.getByRole('dialog', { name: 'Photo Library picker' });
+  const pickerAlbumView = picker.getByRole('combobox', { name: 'Album view' });
+  await expect(pickerAlbumView).toHaveValue('shortlist');
+  await expect(picker.getByRole('button', { name: /^Use Photo/ })).toHaveCount(1);
+  await picker.getByRole('button', { name: 'Use Photo 01.png' }).click();
+  const selection = selectionActions(page);
+  await expect(selection).toHaveAccessibleDescription(/Photo 01.png/);
+
+  await chooseEditorInsertion(page, 'Media');
+  await expect(pickerAlbumView).toHaveValue('shortlist');
+  await pickerAlbumView.selectOption({ label: 'Full album' });
+  await expect(picker.getByRole('button', { name: /^Use Photo/ })).toHaveCount(2);
+  await picker.getByRole('button', { name: 'Use Photo 03.png' }).click();
+  await expect(selection).toHaveAccessibleDescription(/Photo 03.png/);
+  await expect(albumView).toHaveValue('full');
+
+  await page.getByRole('button', { name: 'Projects', exact: true }).click();
+  await createCarousel(page, 'Blank 1:1', 'Second November carousel');
+  await page.getByRole('button', { name: 'Photos', exact: true }).click();
+  await album.selectOption({ label: 'November' });
+  await albumView.selectOption({ label: 'Shortlist' });
+  await expect(tray.getByRole('button', { name: /^Place Photo/ })).toHaveCount(1);
+  await chooseEditorInsertion(page, 'Media');
+  await picker.getByRole('button', { name: 'Use Photo 01.png' }).click();
+  await expect(selection).toHaveAccessibleDescription(/Photo 01.png/);
+});
+
+test('places an ordinary import without changing the Shortlist scope', async ({ page }) => {
+  await page.setViewportSize({ width: 540, height: 650 });
+  await mockDesktop(page);
+  await page.getByRole('button', { name: '+', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Name' }).fill('November');
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await page.evaluate(() => { window.testDesktop.imported = window.testDesktop.photos.slice(0, 1); });
+  await importAll(page);
+
+  await createCarousel(page, 'Blank 1:1');
+  await chooseEditorInsertion(page, 'Media');
+  const picker = page.getByRole('dialog', { name: 'Photo Library picker' });
+  await picker.getByRole('combobox', { name: 'Album', exact: true }).selectOption({ label: 'November' });
+  const albumView = picker.getByRole('combobox', { name: 'Album view' });
+  await albumView.selectOption({ label: 'Shortlist' });
+  await expect(picker.getByRole('heading', { name: 'This Shortlist is empty' })).toBeVisible();
+
+  await page.evaluate(() => { window.testDesktop.imported = window.testDesktop.photos.slice(1, 2); });
+  await importAll(page);
+  const results = picker.getByRole('region', { name: 'Library results' });
+  const imported = picker.getByRole('region', { name: 'From this import' });
+  const newPhoto = imported.getByRole('button', { name: 'Use Photo 02.png' });
+  await expect(albumView).toHaveValue('shortlist');
+  await expect(results.getByRole('button', { name: /^Use Photo/ })).toHaveCount(0);
+  await expect(picker.getByText('0 items', { exact: true })).toBeVisible();
+  await expect(newPhoto).toBeVisible();
+
+  const zoom = picker.getByRole('slider', { name: 'Thumbnail size' });
+  await zoom.press('End');
+  await expect(zoom).toHaveAttribute('aria-valuetext', 'One at a time');
+  await expect(results.getByRole('button', { name: /^Use Photo/ })).toHaveCount(0);
+  await expect(picker.getByText('0 items', { exact: true })).toBeVisible();
+  await newPhoto.click();
+  await expect(picker).toBeHidden();
+  await expect(selectionActions(page)).toHaveAccessibleDescription(/Photo 02.png/);
+
+  await chooseEditorInsertion(page, 'Media');
+  await expect(albumView).toHaveValue('shortlist');
+  await expect(imported).toBeHidden();
+});
+
+test('suggests the chosen photos and ordinary clips when a staged review returns to placement', async ({ page }) => {
+  await mockDesktop(page);
+  await page.getByRole('button', { name: '+', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Name' }).fill('October');
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await createCarousel(page, 'Blank 1:1');
+  await chooseEditorInsertion(page, 'Media');
+  const picker = page.getByRole('dialog', { name: 'Photo Library picker' });
+  const album = picker.getByRole('combobox', { name: 'Album', exact: true });
+  await album.selectOption({ label: 'October' });
+  await page.evaluate(() => {
+    const state = window.testDesktop;
+    state.imported = [...state.photos.slice(0, 2), {
+      id: 'clip', name: 'Synthetic.mp4', path: '/shoot/Synthetic.mp4', modified: 950,
+    }];
+  });
+
+  await picker.getByRole('button', { name: 'Import folder' }).click();
+  const importReview = page.getByRole('dialog', { name: 'Review import' });
+  await importReview.getByRole('combobox', { name: 'Destination' }).selectOption({ label: 'New album' });
+  await importReview.getByRole('textbox', { name: 'Album name' }).fill('November');
+  await importReview.getByRole('button', { name: 'Review photos' }).click();
+  const review = page.getByRole('dialog', { name: 'Review photos for November' });
+  await expect(review.getByRole('img', { name: 'Photo 01.png' })).toBeVisible();
+  await page.keyboard.press('s');
+  await expect(review.getByRole('img', { name: 'Photo 02.png' })).toBeVisible();
+  await review.getByRole('button', { name: 'Finish import' }).click();
+
+  await expect(album).toHaveValue(await album.getByRole('option', { name: 'October' }).getAttribute('value'));
+  const imported = picker.getByRole('region', { name: 'From this import' });
+  await expect(imported.getByRole('button', { name: 'Use Photo 01.png' })).toBeVisible();
+  await expect(imported.getByRole('button', { name: 'Use Synthetic.mp4' })).toBeVisible();
+  await expect(imported.getByRole('button')).toHaveCount(2);
+  await imported.getByRole('button', { name: 'Use Photo 01.png' }).click();
+  await expect(selectionActions(page)).toHaveAccessibleDescription(/Photo 01.png/);
+
+  await page.getByRole('button', { name: 'Projects', exact: true }).click();
+  await page.getByRole('button', { name: 'Library', exact: true }).click();
+  await page.getByRole('button', { name: 'All photos', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Preview Photo 02.png' })).toBeVisible();
+});
+
 test('imports a shoot into albums and browses the resulting collection without a project', async ({ page }) => {
   await page.setViewportSize({ width: 760, height: 600 });
   await mockDesktop(page);
@@ -250,6 +400,277 @@ test('imports a shoot into albums and browses the resulting collection without a
   await page.getByRole('button', { name: 'Print candidates', exact: true }).click();
   await expect(tiles).toHaveCount(1);
   await expect(page.getByRole('button', { name: 'Favorite Shot 09.png' })).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('reviews the photos in an album and advances with a keyboard choice', async ({ page }) => {
+  await mockDesktop(page);
+  await page.evaluate(() => { window.testDesktop.imported = window.testDesktop.photos.slice(3, 4); });
+  await importAll(page);
+
+  await page.getByRole('button', { name: '+', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Name' }).fill('Kyoto');
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await page.evaluate(() => { window.testDesktop.imported = window.testDesktop.photos.slice(0, 2); });
+  await importAll(page);
+  await page.evaluate(() => { window.testDesktop.imported = window.testDesktop.photos.slice(2, 3); });
+  await importAll(page);
+
+  const opener = page.getByRole('button', { name: 'Review album' });
+  await opener.click();
+  const review = page.getByRole('dialog', { name: 'Review Kyoto' });
+  await expect(review.getByRole('img', { name: 'Photo 01.png' })).toBeVisible();
+  await page.keyboard.press('s');
+  await expect(review.getByRole('img', { name: 'Photo 02.png' })).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  await expect(review.getByRole('img', { name: 'Photo 03.png' })).toBeVisible();
+  await expect(review.getByRole('button', { name: 'Skip', exact: true })).toBeDisabled();
+  await page.keyboard.press('ArrowLeft');
+  await expect(review.getByRole('img', { name: 'Photo 02.png' })).toBeVisible();
+  await expect(review.getByRole('button', { name: 'Add to Shortlist' })).toBeVisible();
+  await page.keyboard.press('ArrowLeft');
+  await expect(review.getByRole('button', { name: 'Remove from Shortlist' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(opener).toBeFocused();
+});
+
+test('reviews a Photo Stack without losing the current frame or an earlier choice', async ({ page }) => {
+  await mockDesktop(page);
+  await page.getByRole('button', { name: '+', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Name' }).fill('Kyoto');
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await page.evaluate(() => {
+    const state = window.testDesktop;
+    state.imported = state.photos.slice(0, 4);
+    state.analyzeStacks = photos => new Promise(resolve => {
+      state.finishAnalysis = () => resolve([photos.slice(0, 3).map(({ id }) => id)]);
+    });
+  });
+  await importAll(page);
+  const opener = page.getByRole('button', { name: 'Review album' });
+  await opener.click();
+
+  const review = page.getByRole('dialog', { name: 'Review Kyoto' });
+  await expect(review.getByRole('img', { name: 'Photo 01.png' })).toBeVisible();
+  await expect(review.getByText('Looking for similar photos…')).toBeVisible();
+  await page.keyboard.press('s');
+  await expect(review.getByRole('img', { name: 'Photo 02.png' })).toBeVisible();
+  await page.evaluate(() => window.testDesktop.finishAnalysis());
+
+  await expect(review.getByText('Frame 2 of 3', { exact: true })).toBeVisible();
+  await expect(review.getByText('Looking for similar photos…')).toBeHidden();
+  await expect(review.getByRole('img', { name: 'Photo 02.png' })).toBeVisible();
+  await expect(review.getByText('1 in Shortlist', { exact: true })).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  await expect(review.getByRole('img', { name: 'Photo 03.png' })).toBeVisible();
+  await review.getByRole('button', { name: 'Back to stack', exact: true }).click();
+  await expect(review.getByRole('img', { name: 'Photo 01.png' })).toBeVisible();
+  await expect(review.getByText('3 frames', { exact: true })).toBeVisible();
+  await expect(review.getByText('1 of 2', { exact: true })).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  await expect(review.getByRole('img', { name: 'Photo 04.png' })).toBeVisible();
+  await page.keyboard.press('ArrowLeft');
+  const compare = review.getByRole('button', { name: 'Open stack', exact: true });
+  await compare.click();
+  const reference = review.getByRole('group', { name: 'Reference frame', exact: true });
+  const alternative = review.getByRole('group', { name: 'Comparison frame', exact: true });
+  const strip = review.getByRole('group', { name: 'Stack frames' });
+  await expect(reference.getByRole('img', { name: 'Photo 01.png' })).toBeVisible();
+  await expect(alternative.getByRole('img', { name: 'Photo 02.png' })).toBeVisible();
+  await expect(strip.getByRole('button')).toHaveCount(3);
+  await expect(reference.getByRole('button', { name: 'Remove Photo 01.png from Shortlist' })).toBeVisible();
+
+  await strip.getByRole('button', { name: 'Photo 01.png', exact: true }).click();
+  await expect(reference.getByRole('img', { name: 'Photo 01.png' })).toBeVisible();
+  await expect(alternative.getByRole('img', { name: 'Photo 02.png' })).toBeVisible();
+
+  await strip.getByRole('button', { name: 'Photo 03.png', exact: true }).click();
+  await expect(reference.getByRole('img', { name: 'Photo 01.png' })).toBeVisible();
+  await expect(alternative.getByRole('img', { name: 'Photo 03.png' })).toBeVisible();
+  await reference.getByRole('button', { name: 'Replace reference frame' }).click();
+  await strip.getByRole('button', { name: 'Photo 02.png', exact: true }).click();
+  await expect(reference.getByRole('img', { name: 'Photo 02.png' })).toBeVisible();
+  await expect(alternative.getByRole('img', { name: 'Photo 03.png' })).toBeVisible();
+  await reference.getByRole('button', { name: 'Add Photo 02.png to Shortlist' }).click();
+  await expect(review.getByText('2 in Shortlist', { exact: true })).toBeVisible();
+
+  await review.getByRole('button', { name: 'Back to review' }).click();
+  await expect(compare).toBeFocused();
+  await expect(review.getByText('2 in Shortlist', { exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await opener.click();
+  await expect(review.getByRole('img', { name: 'Photo 02.png' })).toBeVisible();
+  await page.evaluate(() => window.testDesktop.finishAnalysis());
+  await expect(review.getByText('Frame 2 of 3', { exact: true })).toBeVisible();
+  await expect(review.getByText('2 in Shortlist', { exact: true })).toBeVisible();
+  await expect(reference).toBeHidden();
+  await compare.click();
+  await expect(reference.getByRole('img', { name: 'Photo 02.png' })).toBeVisible();
+});
+
+test('inspects the same normalized detail in both comparison frames and their replacements', async ({ page }) => {
+  await page.setViewportSize({ width: 760, height: 600 });
+  await mockDesktop(page, true, {
+    'photo-2': { color: '#628858', width: 600, height: 600 },
+    'photo-3': { color: '#604a80', width: 360, height: 600 },
+  });
+  await page.getByRole('button', { name: '+', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Name' }).fill('Kyoto');
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await page.evaluate(() => {
+    window.testDesktop.analyzeStacks = photos => [photos.map(({ id }) => id)];
+  });
+  await importAll(page);
+  await page.getByRole('button', { name: 'Review album' }).click();
+
+  const review = page.getByRole('dialog', { name: 'Review Kyoto' });
+  await review.getByRole('button', { name: 'Open stack', exact: true }).click();
+  const reference = review.getByRole('group', { name: 'Reference photo inspection' });
+  const alternative = review.getByRole('group', { name: 'Comparison photo inspection' });
+  const leftImage = reference.getByRole('img', { name: 'Photo 01.png' });
+  const rightImage = alternative.getByRole('img', { name: 'Photo 02.png' });
+  await expect(leftImage).toBeVisible();
+  await expect(rightImage).toBeVisible();
+  const stripImages = review.getByRole('group', { name: 'Stack frames' }).locator('img');
+  await expect(stripImages).toHaveCount(3);
+  for (const thumbnail of await stripImages.all()) await expect(thumbnail).toBeInViewport({ ratio: 1 });
+  const leftFit = await leftImage.boundingBox();
+  const rightFit = await rightImage.boundingBox();
+  await review.getByRole('button', { name: 'Zoom in' }).click();
+  await expect.poll(async () => (await leftImage.boundingBox()).width / leftFit.width).toBeCloseTo(1.5, 1);
+  await expect.poll(async () => (await rightImage.boundingBox()).width / rightFit.width).toBeCloseTo(1.5, 1);
+
+  const bounds = await reference.boundingBox();
+  await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + bounds.width / 2 + 35, bounds.y + bounds.height / 2 - 22, { steps: 3 });
+  await page.mouse.up();
+
+  async function center(viewport, image) {
+    const stage = await viewport.boundingBox();
+    const frame = await image.boundingBox();
+    return [(stage.x + stage.width / 2 - frame.x) / frame.width, (stage.y + stage.height / 2 - frame.y) / frame.height];
+  }
+  const [x, y] = await center(reference, leftImage);
+  expect(x).toBeLessThan(0.45);
+  expect(y).toBeGreaterThan(0.55);
+  const [otherX, otherY] = await center(alternative, rightImage);
+  expect(otherX).toBeCloseTo(x, 2);
+  expect(otherY).toBeCloseTo(y, 2);
+
+  await review.getByRole('group', { name: 'Stack frames' }).getByRole('button', { name: 'Photo 03.png' }).click();
+  const replacement = alternative.getByRole('img', { name: 'Photo 03.png' });
+  await expect(replacement).toBeVisible();
+  const [replacementX, replacementY] = await center(alternative, replacement);
+  expect(replacementX).toBeCloseTo(x, 2);
+  expect(replacementY).toBeCloseTo(y, 2);
+  const back = review.getByRole('button', { name: 'Back to review' });
+  await expect(back).toBeInViewport({ ratio: 1 });
+  await review.getByRole('button', { name: 'Fit', exact: true }).click();
+  const [centerX, centerY] = await center(alternative, replacement);
+  expect(centerX).toBeCloseTo(0.5, 2);
+  expect(centerY).toBeCloseTo(0.5, 2);
+});
+
+test('keeps reviewing individual photos after analysis fails and an earlier result arrives', async ({ page }) => {
+  await mockDesktop(page);
+  await page.getByRole('button', { name: '+', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Name' }).fill('Kyoto');
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await importAll(page);
+  await page.evaluate(() => {
+    const state = window.testDesktop;
+    state.analyzeStacks = photos => {
+      if (state.completeEarlierAnalysis) return Promise.reject(new Error('Analysis unavailable'));
+      return new Promise(resolve => {
+        state.completeEarlierAnalysis = () => resolve([photos.map(({ id }) => id)]);
+      });
+    };
+  });
+
+  const opener = page.getByRole('button', { name: 'Review album' });
+  await opener.click();
+  const review = page.getByRole('dialog', { name: 'Review Kyoto' });
+  await expect(review.getByRole('img', { name: 'Photo 01.png' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await opener.click();
+  await page.evaluate(() => window.testDesktop.completeEarlierAnalysis());
+
+  await expect(review.getByRole('img', { name: 'Photo 01.png' })).toBeVisible();
+  await page.keyboard.press('s');
+  await expect(review.getByText('2 of 3', { exact: true })).toBeVisible();
+  await expect(review.getByText('Looking for similar photos…')).toBeHidden();
+  await expect(review.getByRole('img', { name: 'Photo 02.png' })).toBeVisible();
+  await expect(review.getByText('1 in Shortlist', { exact: true })).toBeVisible();
+});
+
+test('resumes an album review after reopening Ritagli and identifies a newly imported photo', async ({ page }) => {
+  await page.setViewportSize({ width: 760, height: 600 });
+  await mockDesktop(page);
+  await page.getByRole('button', { name: '+', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Name' }).fill('Kyoto');
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await page.evaluate(() => { window.testDesktop.imported = window.testDesktop.photos.slice(0, 2); });
+  await importAll(page);
+
+  const opener = page.getByRole('button', { name: 'Review album' });
+  const review = page.getByRole('dialog', { name: 'Review Kyoto' });
+  await opener.click();
+  await page.keyboard.press('s');
+  await expect(review.getByRole('img', { name: 'Photo 02.png' })).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  await page.reload();
+  await page.getByRole('button', { name: 'Library', exact: true }).click();
+  await page.getByRole('button', { name: 'Kyoto' }).click();
+  await page.evaluate(() => { window.testDesktop.imported = window.testDesktop.photos.slice(2, 3); });
+  await importAll(page);
+
+  await opener.click();
+  await expect(review.getByRole('img', { name: 'Photo 02.png' })).toBeVisible();
+  await expect(review.getByText('1 in Shortlist', { exact: true })).toBeVisible();
+  await expect(review.getByText('1 new photo', { exact: true })).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  await expect(review.getByRole('img', { name: 'Photo 03.png' })).toBeVisible();
+  await expect(review.getByText('New', { exact: true })).toBeVisible();
+  await page.keyboard.press('s');
+  await expect(review.getByText('2 in Shortlist', { exact: true })).toBeVisible();
+  await expect(review.getByText('New', { exact: true })).toBeHidden();
+});
+
+test('keeps the same photo’s Shortlist choices independent in two albums and in Favorites', async ({ page }) => {
+  await mockDesktop(page);
+  await page.evaluate(() => { window.testDesktop.imported = window.testDesktop.photos.slice(0, 1); });
+  for (const name of ['Kyoto', 'Print candidates']) {
+    await page.getByRole('button', { name: '+', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Name' }).fill(name);
+    await page.getByRole('button', { name: 'Create', exact: true }).click();
+    await importAll(page);
+  }
+
+  const opener = page.getByRole('button', { name: 'Review album' });
+  const favorite = page.getByRole('button', { name: 'Favorite Photo 01.png' });
+  await favorite.click();
+  await page.getByRole('button', { name: 'Kyoto' }).click();
+  await opener.click();
+  const kyoto = page.getByRole('dialog', { name: 'Review Kyoto' });
+  await page.keyboard.press('s');
+  await expect(kyoto.getByText('1 in Shortlist', { exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('button', { name: 'Print candidates' }).click();
+  await opener.click();
+  const prints = page.getByRole('dialog', { name: 'Review Print candidates' });
+  await expect(prints.getByRole('img', { name: 'Photo 01.png' })).toBeVisible();
+  await expect(prints.getByText('0 in Shortlist', { exact: true })).toBeVisible();
+  await prints.getByRole('button', { name: 'Add to Shortlist', exact: true }).click();
+  await prints.getByRole('button', { name: 'Remove from Shortlist', exact: true }).click();
+  await expect(prints.getByText('0 in Shortlist', { exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(favorite).toHaveAttribute('aria-pressed', 'true');
+
+  await page.getByRole('button', { name: 'Kyoto' }).click();
+  await opener.click();
+  await expect(kyoto.getByRole('button', { name: 'Remove from Shortlist', exact: true })).toBeVisible();
 });
 
 test('scrolling a large import drops queued thumbnails outside the visible grid', async ({ page }) => {
@@ -851,7 +1272,7 @@ test('favorites and album membership stay independent of placements', async ({ p
   await createCarousel(page, /^Portrait/);
   await page.getByRole('button', { name: 'Photos', exact: true }).click();
   const browser = page.getByRole('complementary', { name: 'Photo Library' });
-  await browser.getByRole('combobox', { name: 'Album' }).selectOption({ label: 'October shoot' });
+  await browser.getByRole('combobox', { name: 'Album', exact: true }).selectOption({ label: 'October shoot' });
   await expect(browser.getByRole('button', { name: 'Place Photo 02.png' })).toBeVisible();
   await expect(browser.getByRole('button', { name: 'Place Photo 03.png' })).toBeVisible();
   await expect(browser.getByRole('button', { name: 'Place Photo 01.png' })).toHaveCount(0);
@@ -939,7 +1360,7 @@ for (const viewport of [{ width: 760, height: 600 }, { width: 1340, height: 850 
     await expect(add).toBeFocused();
 
     await photos.click();
-    await library.getByRole('combobox', { name: 'Album' }).selectOption({ label: 'Panel shoot' });
+    await library.getByRole('combobox', { name: 'Album', exact: true }).selectOption({ label: 'Panel shoot' });
     await library.getByRole('searchbox').fill('Photo');
     const results = library.locator('.tray-photos');
     const thumbnails = results.locator('.thumbnail');
@@ -981,7 +1402,7 @@ for (const viewport of [{ width: 760, height: 600 }, { width: 1340, height: 850 
 
     await photos.click();
     if (!compact) await photos.click();
-    await expect(library.getByRole('combobox', { name: 'Album' }).locator('option:checked')).toHaveText('Panel shoot');
+    await expect(library.getByRole('combobox', { name: 'Album', exact: true }).locator('option:checked')).toHaveText('Panel shoot');
     await expect(library.getByRole('searchbox')).toHaveValue('Photo');
     await expect.poll(() => results.evaluate((list) => list.scrollTop)).toBe(browsePosition);
     const libraryBounds = await boundsInWindow(library);
@@ -1271,7 +1692,7 @@ test('auditions three Originals across a cut and places different subsets from t
   const offset = await canvasHost.evaluate((element) => element.scrollLeft);
   expect(offset).toBe(76);
 
-  const album = picker.getByRole('combobox', { name: 'Album' });
+  const album = picker.getByRole('combobox', { name: 'Album', exact: true });
   const filter = picker.getByRole('combobox', { name: 'Filter' });
   const sort = picker.getByRole('combobox', { name: 'Sort' });
   const search = picker.getByRole('searchbox');
@@ -1395,7 +1816,7 @@ test('auditions three Originals across a cut and places different subsets from t
   await picker.getByRole('button', { name: 'Close', exact: true }).click();
 
   await page.getByRole('button', { name: 'Photos', exact: true }).click();
-  await expect(browser.getByRole('combobox', { name: 'Album' })).toHaveValue('shoot');
+  await expect(browser.getByRole('combobox', { name: 'Album', exact: true })).toHaveValue('shoot');
   await expect(browser.getByRole('button', { name: /^Place Photo/ })).toHaveCount(40);
   const browseList = browser.locator('.tray-photos');
   const trayPosition = await browseList.evaluate((list) => { list.scrollTop = 225; return list.scrollTop; });
@@ -1419,7 +1840,7 @@ test('auditions three Originals across a cut and places different subsets from t
   await chooseEditorInsertion(page, 'Grid');
   await page.getByRole('button', { name: 'Two columns', exact: true }).click();
   await canvas.click({ position: { x: 155, y: 180 } });
-  await picker.getByRole('combobox', { name: 'Album' }).selectOption({ label: 'October shoot' });
+  await picker.getByRole('combobox', { name: 'Album', exact: true }).selectOption({ label: 'October shoot' });
   await picker.getByRole('button', { name: 'Use Photo 02.png', exact: true }).click();
   await expect.poll(async () => (await savedLibrary()).projects[1].composition.layers[0].cells[0].photoId).toBe('photo-2');
   expect((await savedLibrary()).albums[0].photos).toHaveLength(50);
@@ -1541,7 +1962,7 @@ test('import and both cancellations return to the same empty Grid cell', async (
   expect(offset).toBeGreaterThan(0);
 
   const picker = page.getByRole('dialog', { name: 'Photo Library picker' });
-  const album = picker.getByRole('combobox', { name: 'Album' });
+  const album = picker.getByRole('combobox', { name: 'Album', exact: true });
   const review = page.getByRole('dialog', { name: 'Review import' });
   const importFiles = picker.getByRole('button', { name: 'Import', exact: true });
   const importFolder = picker.getByRole('button', { name: 'Import folder', exact: true });
@@ -1587,7 +2008,11 @@ test('import and both cancellations return to the same empty Grid cell', async (
   await expect(picker.getByRole('searchbox')).toHaveValue('October');
   expect(await canvas.evaluate((element) => element.scrollLeft)).toBe(offset);
   expect(await cells()).toEqual(original);
-  await picker.getByRole('button', { name: 'Use Photo 02.png' }).click();
+  await picker.getByRole('slider', { name: 'Thumbnail size' }).press('End');
+  const results = picker.getByRole('region', { name: 'Library results' });
+  await expect(results.getByText('From this import', { exact: true })).toBeVisible();
+  await expect(picker.getByText('1 item', { exact: true })).toBeVisible();
+  await results.getByRole('button', { name: 'Use Photo 02.png' }).click();
   await expect(picker).toBeHidden();
   await expect(canvas).toHaveAccessibleDescription('Grid cell 2 · Photo 02.png');
   expect(await canvas.evaluate((element) => element.scrollLeft)).toBe(offset);
@@ -2773,7 +3198,7 @@ test('Batch Fill maps photos and clips from an empty asymmetric Grid cell in one
   await expect(picker.getByRole('status')).toHaveText('0 of 2 selected');
   const fill = picker.getByRole('button', { name: 'Fill cells' });
   const count = picker.getByRole('status');
-  const album = picker.getByRole('combobox', { name: 'Album' });
+  const album = picker.getByRole('combobox', { name: 'Album', exact: true });
   const search = picker.getByRole('searchbox');
   const clip = picker.getByRole('button', { name: 'Select Synthetic.mp4', exact: true });
   const photo = picker.getByRole('button', { name: 'Select Photo 01.png', exact: true });
@@ -3112,4 +3537,185 @@ test('deletes single and filtered photo selections from the Library, albums, fav
   await dialog.getByRole('button', { name: 'Delete from Library' }).click();
   await expect(page.getByRole('status')).toHaveText('Deleted 1 photo.');
   await expect(page.getByRole('heading', { name: 'Bring in a shoot' })).toBeVisible();
+});
+
+test('finishes an incoming photo review and extends an existing album and Shortlist', async ({ page }) => {
+  await mockDesktop(page);
+  await page.evaluate(() => { window.testDesktop.imported = window.testDesktop.photos.slice(1, 2); });
+  await importAll(page);
+  await page.getByRole('button', { name: '+', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Name' }).fill('November');
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await page.evaluate(() => { window.testDesktop.imported = window.testDesktop.photos.slice(0, 1); });
+  await importAll(page);
+  const reviewAlbum = page.getByRole('button', { name: 'Review album' });
+  await reviewAlbum.click();
+  await page.keyboard.press('s');
+  await page.keyboard.press('Escape');
+
+  await page.evaluate(() => {
+    const { photos } = window.testDesktop;
+    window.testDesktop.imported = [{ ...photos[1], id: 'rescanned-photo-2' }, photos[2]];
+  });
+  await page.getByRole('button', { name: 'Import folder' }).click();
+  const importReview = page.getByRole('dialog', { name: 'Review import' });
+  await importReview.getByRole('button', { name: 'Review photos', exact: true }).click();
+  const review = page.getByRole('dialog', { name: 'Review photos for November' });
+  await expect(review.getByRole('img', { name: 'Photo 02.png' })).toBeVisible();
+  await page.keyboard.press('s');
+  await expect(review.getByRole('img', { name: 'Photo 03.png' })).toBeVisible();
+  await review.getByRole('button', { name: 'Finish import' }).click();
+
+  const preview = (name) => page.getByRole('button', { name: `Preview ${name}`, exact: true });
+  await expect(preview('Photo 01.png')).toBeVisible();
+  await expect(preview('Photo 02.png')).toBeVisible();
+  await expect(preview('Photo 03.png')).toHaveCount(0);
+  await page.getByRole('button', { name: 'All photos', exact: true }).click();
+  await expect(preview('Photo 02.png')).toHaveCount(1);
+  await expect(preview('Photo 03.png')).toBeVisible();
+
+  await page.reload();
+  await page.getByRole('button', { name: 'Library', exact: true }).click();
+  await page.getByRole('button', { name: 'November', exact: true }).click();
+  await reviewAlbum.click();
+  const albumReview = page.getByRole('dialog', { name: 'Review November' });
+  await expect(albumReview.getByText('2 in Shortlist', { exact: true })).toBeVisible();
+  await expect(albumReview.getByRole('button', { name: 'Remove from Shortlist' })).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  await expect(albumReview.getByRole('img', { name: 'Photo 02.png' })).toBeVisible();
+  await expect(albumReview.getByRole('button', { name: 'Remove from Shortlist' })).toBeVisible();
+});
+
+test('imports every incoming photo and only adds the comparison choices to the Album and Shortlist', async ({ page }) => {
+  await page.setViewportSize({ width: 760, height: 600 });
+  await mockDesktop(page);
+  await page.evaluate(() => {
+    const state = window.testDesktop;
+    state.imported = state.photos.slice(0, 4);
+    state.analyzeStacks = (photos) => [photos.slice(0, 3).map(({ id }) => id)];
+  });
+  await page.getByRole('button', { name: 'Import folder' }).click();
+  const importReview = page.getByRole('dialog', { name: 'Review import' });
+  await importReview.getByRole('combobox', { name: 'Destination' }).selectOption({ label: 'New album' });
+  await importReview.getByRole('textbox', { name: 'Album name' }).fill('November');
+  await importReview.getByRole('button', { name: 'Review photos' }).click();
+
+  const review = page.getByRole('dialog', { name: 'Review photos for November' });
+  const open = review.getByRole('button', { name: 'Open stack', exact: true });
+  const back = review.getByRole('button', { name: 'Back to review', exact: true });
+  await open.click();
+  await expect(review.getByText('0 in Shortlist', { exact: true })).toBeVisible();
+  await back.click();
+  await expect(review.getByText('0 in Shortlist', { exact: true })).toBeVisible();
+  await open.click();
+
+  const strip = review.getByRole('group', { name: 'Stack frames' });
+  const reference = review.getByRole('group', { name: 'Reference frame', exact: true });
+  const alternative = review.getByRole('group', { name: 'Comparison frame', exact: true });
+  await expect(reference.getByRole('img', { name: 'Photo 01.png' })).toBeVisible();
+  const stripImages = strip.locator('img');
+  await expect(stripImages).toHaveCount(3);
+  for (const thumbnail of await stripImages.all()) await expect(thumbnail).toBeInViewport({ ratio: 1 });
+  await alternative.getByRole('button', { name: 'Add Photo 02.png to Shortlist' }).click();
+  await expect(review.getByText('1 in Shortlist', { exact: true })).toBeVisible();
+  await alternative.getByRole('button', { name: 'Remove Photo 02.png from Shortlist' }).click();
+  await expect(review.getByText('0 in Shortlist', { exact: true })).toBeVisible();
+  await strip.getByRole('button', { name: 'Photo 03.png', exact: true }).click();
+  await alternative.getByRole('button', { name: 'Add Photo 03.png to Shortlist' }).click();
+  await reference.getByRole('button', { name: 'Add Photo 01.png to Shortlist' }).click();
+  await expect(review.getByText('2 in Shortlist', { exact: true })).toBeVisible();
+  await back.click();
+  await page.keyboard.press('ArrowRight');
+  await expect(review.getByRole('img', { name: 'Photo 04.png' })).toBeVisible();
+  await expect(review.getByText('2 in Shortlist', { exact: true })).toBeVisible();
+  const finish = review.getByRole('button', { name: 'Finish import' });
+  await expect(finish).toBeInViewport({ ratio: 1 });
+  await finish.click();
+
+  const tiles = page.getByRole('button', { name: /^Preview Photo/ });
+  await expect(tiles).toHaveCount(2);
+  await expect(page.getByRole('button', { name: 'Preview Photo 01.png' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Preview Photo 03.png' })).toBeVisible();
+  await page.getByRole('button', { name: 'All photos', exact: true }).click();
+  await expect(tiles).toHaveCount(4);
+  await page.getByRole('button', { name: 'November', exact: true }).click();
+  await page.getByRole('button', { name: 'Review album' }).click();
+  const albumReview = page.getByRole('dialog', { name: 'Review November' });
+  await expect(albumReview.getByText('2 in Shortlist', { exact: true })).toBeVisible();
+  await albumReview.getByRole('button', { name: 'Open stack' }).click();
+  await expect(albumReview.getByRole('button', { name: 'Remove Photo 01.png from Shortlist' })).toBeVisible();
+  await expect(albumReview.getByRole('button', { name: 'Remove Photo 03.png from Shortlist' })).toBeVisible();
+});
+
+test('finishes a mixed import with zero shortlisted photos and keeps its selected video in the album', async ({ page }) => {
+  await page.setViewportSize({ width: 760, height: 600 });
+  await mockDesktop(page);
+  await page.evaluate(() => {
+    const { photos } = window.testDesktop;
+    window.testDesktop.imported = [...photos.slice(0, 2), {
+      id: 'clip', name: 'Synthetic.mp4', path: '/shoot/Synthetic.mp4', modified: 950,
+    }];
+  });
+  await page.getByRole('button', { name: 'Import folder' }).click();
+  const importReview = page.getByRole('dialog', { name: 'Review import' });
+  const startReview = importReview.getByRole('button', { name: 'Review photos', exact: true });
+  await expect(startReview).toBeHidden();
+  await importReview.getByRole('combobox', { name: 'Destination' }).selectOption({ label: 'New album' });
+  await expect(startReview).toBeDisabled();
+  await importReview.getByRole('textbox', { name: 'Album name' }).fill('November');
+  await importReview.getByRole('checkbox', { name: 'Synthetic.mp4' }).check();
+  await expect(startReview).toBeHidden();
+  await importReview.getByRole('checkbox', { name: 'Photo 02.png' }).check();
+  await startReview.click();
+
+  const review = page.getByRole('dialog', { name: 'Review photos for November' });
+  await expect(review.getByRole('img', { name: 'Photo 02.png' })).toBeVisible();
+  await expect(review.getByText('1 of 1', { exact: true })).toBeVisible();
+  const finish = review.getByRole('button', { name: 'Finish import' });
+  await expect(finish).toBeInViewport({ ratio: 1 });
+  await finish.click();
+
+  await expect(page.getByRole('heading', { name: 'November', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Preview Synthetic.mp4' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Preview Photo/ })).toHaveCount(0);
+  await page.getByRole('button', { name: 'All photos', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Preview Photo 02.png' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Preview Photo 01.png' })).toHaveCount(0);
+});
+
+test('discards staged import Shortlist choices on Cancel and Escape', async ({ page }) => {
+  await mockDesktop(page);
+  await page.getByRole('button', { name: '+', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Name' }).fill('November');
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await page.evaluate(() => { window.testDesktop.imported = window.testDesktop.photos.slice(0, 1); });
+  await importAll(page);
+  const reviewAlbum = page.getByRole('button', { name: 'Review album' });
+  await reviewAlbum.click();
+  await page.keyboard.press('s');
+  await page.keyboard.press('Escape');
+
+  const importFolder = page.getByRole('button', { name: 'Import folder' });
+  await page.evaluate(() => { window.testDesktop.imported = window.testDesktop.photos.slice(1, 3); });
+  const importReview = page.getByRole('dialog', { name: 'Review import' });
+  const review = page.getByRole('dialog', { name: 'Review photos for November' });
+  for (const cancel of [() => review.getByRole('button', { name: 'Cancel' }).click(), () => page.keyboard.press('Escape')]) {
+    await importFolder.click();
+    await importReview.getByRole('button', { name: 'Review photos', exact: true }).click();
+    await expect(review.getByText('0 in Shortlist', { exact: true })).toBeVisible();
+    await page.keyboard.press('s');
+    await expect(review.getByText('1 in Shortlist', { exact: true })).toBeVisible();
+    await cancel();
+    await expect(importFolder).toBeFocused();
+    await expect(page.getByRole('button', { name: /^Preview Photo/ })).toHaveCount(1);
+  }
+
+  await page.reload();
+  await page.getByRole('button', { name: 'Library', exact: true }).click();
+  await expect(page.getByRole('button', { name: /^Preview Photo/ })).toHaveCount(1);
+  await page.getByRole('button', { name: 'November', exact: true }).click();
+  await reviewAlbum.click();
+  const albumReview = page.getByRole('dialog', { name: 'Review November' });
+  await expect(albumReview.getByRole('img', { name: 'Photo 01.png' })).toBeVisible();
+  await expect(albumReview.getByText('1 in Shortlist', { exact: true })).toBeVisible();
 });

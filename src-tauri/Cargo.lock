@@ -422,6 +422,7 @@ dependencies = [
  "blake3",
  "cc",
  "image",
+ "libc",
  "mp4parse",
  "open",
  "serde",

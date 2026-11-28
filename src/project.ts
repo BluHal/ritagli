@@ -208,12 +208,20 @@ export interface Project {
   editorLayer?: string;
 }
 
+export interface Album {
+  id: string;
+  name: string;
+  photos: string[];
+  shortlist?: string[];
+  review?: { currentPhotoId?: string; knownPhotoIds: string[] };
+}
+
 export interface Library {
   version: 1;
   photos: Photo[];
   projects: Project[];
   favorites: string[];
-  albums: { id: string; name: string; photos: string[] }[];
+  albums: Album[];
   active?: string;
   zoom: number;
   customTemplates?: Template[];
@@ -468,10 +476,19 @@ export function removePhotoReferences(project: Pick<Project, 'selected' | 'compo
   }
 }
 
+export function setAlbumPhotos(album: Album, photoIds: string[]) {
+  album.photos = photoIds;
+  const members = new Set(photoIds);
+  if (album.shortlist) album.shortlist = album.shortlist.filter(id => members.has(id));
+  if (!album.review) return;
+  album.review.knownPhotoIds = album.review.knownPhotoIds.filter(id => members.has(id));
+  if (album.review.currentPhotoId && !members.has(album.review.currentPhotoId)) delete album.review.currentPhotoId;
+}
+
 export function removeLibraryPhotos(library: Library, ids: ReadonlySet<string>) {
   library.photos = library.photos.filter(photo => !ids.has(photo.id));
   library.favorites = library.favorites.filter(id => !ids.has(id));
-  for (const album of library.albums) album.photos = album.photos.filter(id => !ids.has(id));
+  for (const album of library.albums) setAlbumPhotos(album, album.photos.filter(id => !ids.has(id)));
   for (const project of library.projects) removePhotoReferences(project, ids);
 }
 
