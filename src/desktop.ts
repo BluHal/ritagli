@@ -52,6 +52,9 @@ export async function analyzePhotoStacks(photos: readonly Photo[], signal: Abort
 
 const cache = new Map<string, Promise<HTMLImageElement>>();
 const queue = new Set<() => void>();
+const interactiveQueue = new Set<() => void>();
+const thumbnailSize = 320;
+const editorPhotoSize = 1250;
 let running = 0;
 
 async function loadImage(photo: Photo, size?: number) {
@@ -77,7 +80,17 @@ function cachedImage(key: string) {
   return previous;
 }
 
+function imageKey(photo: Photo, size: number) {
+  return JSON.stringify([photo.path, photo.modified, size]);
+}
+
 function startQueuedImages() {
+  for (const start of interactiveQueue) {
+    // Leave an extra slot for an explicit placement or the current picker image.
+    if (running >= 5) break;
+    interactiveQueue.delete(start);
+    start();
+  }
   for (const start of queue) {
     if (running >= 4) break;
     queue.delete(start);
@@ -85,15 +98,16 @@ function startQueuedImages() {
   }
 }
 
-export function photoImage(photo: Photo, size?: number, signal?: AbortSignal): Promise<HTMLImageElement> {
+export function photoImage(photo: Photo, size?: number, signal?: AbortSignal, interactive = false): Promise<HTMLImageElement> {
   if (signal?.aborted) return Promise.reject(signal.reason);
-  const key = size ? JSON.stringify([photo.path, size]) : undefined;
+  const key = size ? imageKey(photo, size) : undefined;
   const cached = key && cachedImage(key);
   if (cached) return cached;
+  const requests = interactive ? interactiveQueue : queue;
 
   return new Promise((resolve, reject) => {
     const cancel = () => {
-      queue.delete(start);
+      requests.delete(start);
       reject(signal?.reason);
     };
     const start = () => {
@@ -120,8 +134,34 @@ export function photoImage(photo: Photo, size?: number, signal?: AbortSignal): P
         startQueuedImages();
       });
     };
-    queue.add(start);
+    requests.add(start);
     signal?.addEventListener('abort', cancel, { once: true });
     startQueuedImages();
   });
+}
+
+export async function displayPhoto(
+  photo: Photo, showThumbnail: (image: HTMLImageElement) => void, signal: AbortSignal, keepThumbnail = false,
+) {
+  const primary = photoImage(photo, editorPhotoSize, signal, true);
+  const fallback = new AbortController();
+  const cancelFallback = () => fallback.abort();
+  signal.addEventListener('abort', cancelFallback, { once: true });
+  const show = (thumbnail: Promise<HTMLImageElement>) => {
+    void thumbnail.then(image => {
+      if (!signal.aborted && !fallback.signal.aborted) showThumbnail(image);
+    }).catch(() => {});
+  };
+  const cached = cachedImage(imageKey(photo, thumbnailSize));
+  let delay: ReturnType<typeof setTimeout> | undefined;
+  if (cached && keepThumbnail) show(cached);
+  else delay = setTimeout(() => show(photoImage(photo, thumbnailSize, fallback.signal, true)), 120);
+
+  try {
+    return await primary;
+  } finally {
+    clearTimeout(delay);
+    cancelFallback();
+    signal.removeEventListener('abort', cancelFallback);
+  }
 }

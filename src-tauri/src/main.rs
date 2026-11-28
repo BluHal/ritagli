@@ -2,7 +2,7 @@
 
 mod files;
 #[cfg(target_os = "macos")]
-mod jpeg_thumbnail;
+mod image_thumbnail;
 mod photo_stacks;
 
 use files::{Photo, RelinkResult};

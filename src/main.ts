@@ -15,7 +15,7 @@ import {
   palette, paperEdgeStyles, projectRatios, removeLibraryPhotos, removePhotoReferences, restoreComposition, rotatePoint, saveTemplate, setAlbumPhotos, setSlideCount, slideHeight, compositionSlideWidth, validCustomRatio, stickerStyles, templates, textureNames,
 } from './project';
 import type { Album, Composition, Fill, Frame, Layer, Photo, Project, Ratio, Template } from './project';
-import { files, photoImage } from './desktop';
+import { displayPhoto, files, photoImage } from './desktop';
 import { drawFrame, drawFill, frameArtworkUrl, jpegSlide, loadFrameArtwork, renderSlide, rotationHandle } from './render';
 import type { MediaAdjustment } from './render';
 import { addLayer, fillStyle, gallery, preview, studio } from './studio';
@@ -136,7 +136,7 @@ let saving: Promise<void> | undefined;
 let photoIndex = new Map<string, Photo>();
 const missing = new Set<string>();
 const images = new Map<string, Media>();
-const pendingImages = new Map<string, symbol>();
+const pendingImages = new Map<string, AbortController>();
 let playback = 0;
 let playbackStarted = 0;
 
@@ -144,6 +144,7 @@ function removeMedia(id: string) {
   const source = images.get(id);
   if (source && isVideo(source)) disposeVideo(source);
   images.delete(id);
+  pendingImages.get(id)?.abort();
   pendingImages.delete(id);
 }
 
@@ -336,24 +337,27 @@ function loadEditorImages() {
     paintTextureSample();
   });
   const used = new Set(mediaFrames(current.composition).flatMap((layer) => layer.photoId ? [layer.photoId] : []));
-  for (const id of images.keys()) if (!used.has(id)) removeMedia(id);
+  for (const id of new Set([...images.keys(), ...pendingImages.keys()])) if (!used.has(id)) removeMedia(id);
   for (const photo of photos(used)) {
     if (missing.has(photo.id) || images.has(photo.id) || pendingImages.has(photo.id)) continue;
-    const request = Symbol();
+    const request = new AbortController();
     pendingImages.set(photo.id, request);
-    void (isClip(photo) ? openVideo(photo) : photoImage(photo, 1250)).then((image) => {
-      const stillUsed = project() && mediaFrames(project()!.composition).some(layer => layer.photoId === photo.id);
-      if (view === 'editor' && stillUsed && pendingImages.get(photo.id) === request && photoIndex.get(photo.id)?.path === photo.path) {
+    const paint = (image: Media) => {
+      const current = project();
+      const stillUsed = current && mediaFrames(current.composition).some(layer => layer.photoId === photo.id);
+      if (view === 'editor' && stillUsed && !request.signal.aborted && photoIndex.get(photo.id)?.path === photo.path) {
         images.set(photo.id, image);
         if (isVideo(image) && !playback) playback = requestAnimationFrame(updatePlayback);
         editor?.redraw();
         swiping?.redraw();
         paintLayerSamples();
       } else if (isVideo(image)) disposeVideo(image);
-    }).catch(async (error) => {
-      if (pendingImages.get(photo.id) !== request) return;
+    };
+    const image = isClip(photo) ? openVideo(photo) : displayPhoto(photo, paint, request.signal);
+    void image.then(paint).catch(async (error) => {
+      if (request.signal.aborted) return;
       await refreshMissing();
-      if (pendingImages.get(photo.id) === request) report(error);
+      if (!request.signal.aborted) report(error);
     }).finally(() => {
       if (pendingImages.get(photo.id) === request) pendingImages.delete(photo.id);
     }).catch(report);
@@ -396,7 +400,7 @@ function show(viewName: View) {
   if (view !== 'editor') {
     restoreAdjustmentPanels();
     mediaAdjustment = undefined;
-    for (const id of images.keys()) removeMedia(id);
+    for (const id of new Set([...images.keys(), ...pendingImages.keys()])) removeMedia(id);
   }
   root.classList.toggle('editing', view === 'editor' || view === 'change-template');
   drawHeader();
@@ -411,7 +415,7 @@ function show(viewName: View) {
   else workspace.scrollTop = 0;
 }
 
-function mountThumbnails(container: Element, inModal = false, resolvePhoto = (key: string) => photoIndex.get(key), size = 320) {
+function mountThumbnails(container: Element, inModal = false, resolvePhoto = (key: string) => photoIndex.get(key), large = false) {
   const visible = new Map<Element, AbortController>();
   const observer = new IntersectionObserver((entries) => {
     for (const entry of entries) {
@@ -422,20 +426,24 @@ function mountThumbnails(container: Element, inModal = false, resolvePhoto = (ke
         if (element.firstElementChild) element.replaceChildren();
         continue;
       }
-      if (visible.has(element) || element.firstElementChild) continue;
+      if (visible.has(element)) continue;
       const photo = resolvePhoto(element.dataset.thumbnail ?? '');
       if (!photo || element.classList.contains('unavailable')) continue;
       const controller = new AbortController();
       visible.set(element, controller);
-      void photoImage(photo, size, controller.signal).then((image) => {
+      const paint = (image: HTMLImageElement) => {
         if (controller.signal.aborted || !element.isConnected) return;
         const canvas = document.createElement('canvas');
         canvas.width = image.naturalWidth;
         canvas.height = image.naturalHeight;
         canvas.getContext('2d')?.drawImage(image, 0, 0);
         element.replaceChildren(canvas);
-      }).catch(() => {
-        if (!controller.signal.aborted && element.isConnected) element.textContent = 'Unavailable';
+      };
+      const image = large && !isClip(photo)
+        ? displayPhoto(photo, paint, controller.signal, true)
+        : photoImage(photo, large ? 1200 : 320, controller.signal);
+      void image.then(paint).catch(() => {
+        if (!controller.signal.aborted && element.isConnected && !element.firstElementChild) element.textContent = 'Unavailable';
       });
     }
   });
@@ -1033,7 +1041,7 @@ function placementAlbumOptions() {
     ? `<optgroup label="Albums">${library.albums.map(({ id, name }) => option(id, name, placementBrowser.albumId)).join('')}</optgroup>` : '');
 }
 
-function drawPlacementResults(surface?: 'tray' | 'picker') {
+function drawPlacementResults(surface?: 'tray' | 'picker', preserveThumbnails = false) {
   const state = placementBrowser;
   const album = library.albums.find((item) => item.id === state.albumId);
   const source = album ? photos(new Set(album.photos)) : library.photos;
@@ -1074,6 +1082,11 @@ function drawPlacementResults(surface?: 'tray' | 'picker') {
   const picker = surface !== 'tray' && modal.open && placementPicker && modal.querySelector<HTMLElement>('#placement-results');
   if (picker && placementPicker) {
     const { batch, layerId } = placementPicker;
+    const thumbnails = preserveThumbnails
+      ? Array.from(modal.querySelectorAll<HTMLCanvasElement>('[data-thumbnail] > canvas'), canvas => ({
+        id: canvas.parentElement!.dataset.thumbnail!, canvas,
+      }))
+      : [];
     const singlePhoto = state.pickerZoom === singlePhotoZoom;
     const inlineImports = singlePhoto && !shortlist;
     const shownIds = new Set(shown.map(({ id }) => id));
@@ -1125,7 +1138,10 @@ function drawPlacementResults(surface?: 'tray' | 'picker') {
     const scrollKey = batch ? 'batchScroll' : 'pickerScroll';
     picker.scrollTop = state[scrollKey] ?? state.pickerScroll;
     picker.onscroll = () => { if (picker.isConnected && modal.open) state[scrollKey] = picker.scrollTop; };
-    mountThumbnails(modal, true, undefined, singlePhoto ? 1200 : 320);
+    for (const { id, canvas } of thumbnails) {
+      modal.querySelector(`[data-thumbnail="${CSS.escape(id)}"]`)?.append(canvas);
+    }
+    mountThumbnails(modal, true, undefined, singlePhoto);
     if (focusedCard?.dataset.action && !focusedCard.isConnected) {
       const replacement = modal.querySelector<HTMLButtonElement>(
         `.picker-card[data-action="${CSS.escape(focusedCard.dataset.action)}"]:not(:disabled)`);
@@ -2138,7 +2154,7 @@ function resizePickerThumbnails(input: HTMLInputElement) {
   media.style.setProperty('--picker-thumbnail-scale', String(zoom / 100));
   media.classList.toggle('single-photo', singlePhoto);
   input.setAttribute('aria-valuetext', singlePhoto ? 'One at a time' : `${zoom}%`);
-  if (changedMode) drawPlacementResults('picker');
+  if (changedMode) drawPlacementResults('picker', true);
   for (const { tile, action, inset } of anchors) {
     const current = tile.isConnected ? tile : action && media.querySelector(
       `[data-action="${CSS.escape(action)}"]`)?.closest<HTMLElement>('.placement-tile');
