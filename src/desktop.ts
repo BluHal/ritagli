@@ -37,6 +37,19 @@ export const files = {
   writeProject: (path: string, project: unknown) => invoke<void>('write_project', { path, project }),
 };
 
+let lastAnalysisId = 0;
+
+export async function analyzePhotoStacks(photos: readonly Photo[], signal: AbortSignal): Promise<string[][]> {
+  const jobId = lastAnalysisId = Math.max(Date.now(), lastAnalysisId + 1);
+  const cancel = () => void invoke('cancel_photo_stack_analysis', { jobId }).catch(() => {});
+  signal.addEventListener('abort', cancel, { once: true });
+  try {
+    return await invoke('analyze_photo_stacks', { photos, jobId });
+  } finally {
+    signal.removeEventListener('abort', cancel);
+  }
+}
+
 const cache = new Map<string, Promise<HTMLImageElement>>();
 const queue = new Set<() => void>();
 let running = 0;

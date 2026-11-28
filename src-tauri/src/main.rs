@@ -3,6 +3,7 @@
 mod files;
 #[cfg(target_os = "macos")]
 mod jpeg_thumbnail;
+mod photo_stacks;
 
 use files::{Photo, RelinkResult};
 use serde_json::Value;
@@ -61,6 +62,25 @@ async fn relink_photos(folder: PathBuf, photos: Vec<Photo>) -> Result<RelinkResu
 }
 
 #[tauri::command]
+async fn analyze_photo_stacks(
+    app: AppHandle,
+    photos: Vec<Photo>,
+    job_id: u64,
+) -> Result<Vec<Vec<String>>> {
+    background(move || {
+        Ok(app
+            .state::<photo_stacks::Analysis>()
+            .analyze(job_id, &photos))
+    })
+    .await
+}
+
+#[tauri::command]
+fn cancel_photo_stack_analysis(state: State<'_, photo_stacks::Analysis>, job_id: u64) {
+    state.cancel(job_id);
+}
+
+#[tauri::command]
 async fn photo_image(app: AppHandle, photo: Photo, size: Option<u32>) -> Result<Response> {
     let cache = app
         .path()
@@ -103,6 +123,7 @@ async fn write_project(path: PathBuf, project: Value) -> Result<()> {
 fn main() {
     tauri::Builder::default()
         .manage(Disk::default())
+        .manage(photo_stacks::Analysis::default())
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             load_library,
@@ -111,6 +132,8 @@ fn main() {
             missing_photos,
             relink_photos,
             photo_image,
+            analyze_photo_stacks,
+            cancel_photo_stack_analysis,
             video_bytes,
             export_slides,
             reveal_export_folder,
