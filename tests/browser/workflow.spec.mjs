@@ -252,6 +252,107 @@ test('imports a shoot into albums and browses the resulting collection without a
   await expect(page.getByRole('button', { name: 'Favorite Shot 09.png' })).toHaveAttribute('aria-pressed', 'true');
 });
 
+test('reviews the photos in an album and advances with a keyboard choice', async ({ page }) => {
+  await mockDesktop(page);
+  await page.evaluate(() => { window.testDesktop.imported = window.testDesktop.photos.slice(3, 4); });
+  await importAll(page);
+
+  await page.getByRole('button', { name: '+', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Name' }).fill('Kyoto');
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await page.evaluate(() => { window.testDesktop.imported = window.testDesktop.photos.slice(0, 2); });
+  await importAll(page);
+  await page.evaluate(() => { window.testDesktop.imported = window.testDesktop.photos.slice(2, 3); });
+  await importAll(page);
+
+  const opener = page.getByRole('button', { name: 'Review album' });
+  await opener.click();
+  const review = page.getByRole('dialog', { name: 'Review Kyoto' });
+  await expect(review.getByRole('img', { name: 'Photo 01.png' })).toBeVisible();
+  await page.keyboard.press('s');
+  await expect(review.getByRole('img', { name: 'Photo 02.png' })).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  await expect(review.getByRole('img', { name: 'Photo 03.png' })).toBeVisible();
+  await expect(review.getByRole('button', { name: 'Skip', exact: true })).toBeDisabled();
+  await page.keyboard.press('ArrowLeft');
+  await expect(review.getByRole('img', { name: 'Photo 02.png' })).toBeVisible();
+  await expect(review.getByRole('button', { name: 'Add to Shortlist' })).toBeVisible();
+  await page.keyboard.press('ArrowLeft');
+  await expect(review.getByRole('button', { name: 'Remove from Shortlist' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(opener).toBeFocused();
+});
+
+test('resumes an album review after reopening Ritagli and identifies a newly imported photo', async ({ page }) => {
+  await page.setViewportSize({ width: 760, height: 600 });
+  await mockDesktop(page);
+  await page.getByRole('button', { name: '+', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Name' }).fill('Kyoto');
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await page.evaluate(() => { window.testDesktop.imported = window.testDesktop.photos.slice(0, 2); });
+  await importAll(page);
+
+  const opener = page.getByRole('button', { name: 'Review album' });
+  const review = page.getByRole('dialog', { name: 'Review Kyoto' });
+  await opener.click();
+  await page.keyboard.press('s');
+  await expect(review.getByRole('img', { name: 'Photo 02.png' })).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  await page.reload();
+  await page.getByRole('button', { name: 'Library', exact: true }).click();
+  await page.getByRole('button', { name: 'Kyoto' }).click();
+  await page.evaluate(() => { window.testDesktop.imported = window.testDesktop.photos.slice(2, 3); });
+  await importAll(page);
+
+  await opener.click();
+  await expect(review.getByRole('img', { name: 'Photo 02.png' })).toBeVisible();
+  await expect(review.getByText('1 in Shortlist', { exact: true })).toBeVisible();
+  await expect(review.getByText('1 new photo', { exact: true })).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  await expect(review.getByRole('img', { name: 'Photo 03.png' })).toBeVisible();
+  await expect(review.getByText('New', { exact: true })).toBeVisible();
+  await page.keyboard.press('s');
+  await expect(review.getByText('2 in Shortlist', { exact: true })).toBeVisible();
+  await expect(review.getByText('New', { exact: true })).toBeHidden();
+});
+
+test('keeps the same photo’s Shortlist choices independent in two albums and in Favorites', async ({ page }) => {
+  await mockDesktop(page);
+  await page.evaluate(() => { window.testDesktop.imported = window.testDesktop.photos.slice(0, 1); });
+  for (const name of ['Kyoto', 'Print candidates']) {
+    await page.getByRole('button', { name: '+', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Name' }).fill(name);
+    await page.getByRole('button', { name: 'Create', exact: true }).click();
+    await importAll(page);
+  }
+
+  const opener = page.getByRole('button', { name: 'Review album' });
+  const favorite = page.getByRole('button', { name: 'Favorite Photo 01.png' });
+  await favorite.click();
+  await page.getByRole('button', { name: 'Kyoto' }).click();
+  await opener.click();
+  const kyoto = page.getByRole('dialog', { name: 'Review Kyoto' });
+  await page.keyboard.press('s');
+  await expect(kyoto.getByText('1 in Shortlist', { exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('button', { name: 'Print candidates' }).click();
+  await opener.click();
+  const prints = page.getByRole('dialog', { name: 'Review Print candidates' });
+  await expect(prints.getByRole('img', { name: 'Photo 01.png' })).toBeVisible();
+  await expect(prints.getByText('0 in Shortlist', { exact: true })).toBeVisible();
+  await prints.getByRole('button', { name: 'Add to Shortlist', exact: true }).click();
+  await prints.getByRole('button', { name: 'Remove from Shortlist', exact: true }).click();
+  await expect(prints.getByText('0 in Shortlist', { exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(favorite).toHaveAttribute('aria-pressed', 'true');
+
+  await page.getByRole('button', { name: 'Kyoto' }).click();
+  await opener.click();
+  await expect(kyoto.getByRole('button', { name: 'Remove from Shortlist', exact: true })).toBeVisible();
+});
+
 test('scrolling a large import drops queued thumbnails outside the visible grid', async ({ page }) => {
   await mockDesktop(page);
   await page.evaluate(() => {
