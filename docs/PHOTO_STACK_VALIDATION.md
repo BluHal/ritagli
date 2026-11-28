@@ -27,6 +27,19 @@ The first worker reproduced all 14 stack memberships from the Base prototype in 
 
 Peak resident memory is the worker process high-water mark. MPS memory is the highest driver allocation recorded after an inference. The two measurements describe different aspects of memory use.
 
+## Packaged macOS review
+
+Two instrumented release builds opened the same 325-photo Album in WKWebView. The first run used an empty app thumbnail cache and the second reused that cache after relaunch. Both used the offline checkpoint and dependencies already installed on the validation Mac.
+
+| Packaged review measurement | Cold thumbnails | Warm thumbnails |
+| --- | ---: | ---: |
+| Review click to actionable controls | 12 ms | 11 ms |
+| Review click to first decoded preview | 252 ms | 48 ms |
+| Native analysis invocation to stack response | 20.48 s | 19.93 s |
+| Navigation input to next frame, p95 over 20 actions during analysis | 17 ms | 17 ms |
+
+Each run advanced through 20 distinct photos while analysis was pending. The app returned 10 stacks covering 152 photos and opened one of the returned stacks.
+
 ## Automated checks
 
 The synthetic worker tests use the cached checkpoint on MPS. They verify fractional timestamps across a second boundary, identical photos taken hours apart, absent or invalid capture times, a visually different scene captured 100 ms later, an unreadable frame inside a run, and a continuous pan whose last frame differs from the first. The WebKit desktop workflow checks that navigation and Shortlist choices work while analysis is pending, that grouping preserves the current frame, and that unavailable and superseded analyses leave individual review usable.
