@@ -2,7 +2,8 @@ import { cameraFrame, cameraFrames } from './camera-frames';
 import { assetFileUrl, catalog as artworkCatalog, findAsset } from './asset-library/catalog';
 import type { AssetType } from './asset-library/catalog';
 import { loadPilotCatalog } from './asset-library/pilot-loader';
-import { mp4Slide } from './motion-export';
+import { mp4Slide, mp4Story } from './motion-export';
+import { storyPreview } from './stories';
 import { mountPhotoReview } from './photo-review';
 import type { PhotoReviewOptions } from './photo-review';
 import { disposeVideo, isClip, isVideo, openVideo } from './video';
@@ -12,7 +13,7 @@ import './style.css';
 import { example, featuredTemplates, loadShowcase } from './showcase';
 import {
   applyTemplate, assignPhoto, containingGrid, decorativeParent, decorativeSlots, defaultCrop, editGeometry, emptyLibrary, findLayer, gridCells, gridFrames, mediaFrames, importTransfer, loadCompositionAssets, mediaIntersectsSlide, layerWidth, makeTransfer, newProject,
-  palette, paperEdgeStyles, projectRatios, removeLibraryPhotos, removePhotoReferences, restoreComposition, rotatePoint, saveTemplate, setAlbumPhotos, setSlideCount, slideHeight, compositionSlideWidth, validCustomRatio, stickerStyles, templates, textureNames,
+  palette, paperEdgeStyles, projectRatios, removeLibraryPhotos, removePhotoReferences, restoreComposition, rotatePoint, saveTemplate, setAlbumPhotos, setSlideCount, slideHeight, slideSize, compositionSlideWidth, validCustomRatio, stickerStyles, templates, textureNames,
 } from './project';
 import type { Album, Composition, Fill, Frame, Layer, Photo, Project, Ratio, Template } from './project';
 import { displayPhoto, files, photoImage } from './desktop';
@@ -118,6 +119,8 @@ let lastEditorPanel: 'photos' | 'inspector' = 'photos';
 const compactEditor = matchMedia('(max-width: 960px)');
 const inspectorScroll = new Map<InspectorMode, { list: number; content: number }>();
 let previewReturnFocus: HTMLButtonElement | undefined;
+let storiesPreview: ReturnType<typeof storyPreview> | undefined;
+let storiesComposition: Composition | undefined;
 let ready = false;
 type ImportReview = {
   candidates: Photo[];
@@ -382,6 +385,21 @@ function drawHeader() {
   const format = workspace.querySelector('.project-format span');
   const ratio = project()?.composition.ratio;
   if (format && ratio) format.textContent = ratio === 'custom' ? 'Custom' : ratio;
+  const storyOptions = workspace.querySelector<HTMLElement>('.export-options');
+  if (storyOptions) {
+    storyOptions.hidden = ratio !== '9:16';
+    storyOptions.querySelector('button')!.disabled = exporting;
+    if (storyOptions.hidden || exporting) setExportOptions(false);
+  }
+}
+
+function setExportOptions(open: boolean, restoreFocus = false) {
+  const trigger = workspace.querySelector<HTMLButtonElement>('[data-action="export-options"]');
+  const options = workspace.querySelector<HTMLElement>('#export-options');
+  if (!trigger || !options) return;
+  trigger.setAttribute('aria-expanded', String(open));
+  options.hidden = !open;
+  if (restoreFocus) trigger.focus({ preventScroll: true });
 }
 
 function show(viewName: View) {
@@ -944,7 +962,15 @@ function drawEditor() {
         </div>
         <div class="editor-command-group">
           ${editorButton('preview', 'Preview', 'play')}
-          ${editorButton('export', 'Export', 'export', { primary: true })}
+          <div class="export-control">
+            ${editorButton('export', 'Export', 'export', { primary: true })}
+            <div class="export-options" ${current.composition.ratio === '9:16' ? '' : 'hidden'}>
+              ${editorButton('export-options', 'Export options', 'down', { compact: true, controls: 'export-options' })}
+              <div id="export-options" class="header-popover" role="group" aria-label="Export options" hidden>
+                ${button('stories-preview', 'Export for Stories')}
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </header>
@@ -2350,6 +2376,81 @@ function showPreview(template?: Template, opener = 'preview') {
   host.focus({ preventScroll: true });
 }
 
+function showStoriesPreview(composition: Composition) {
+  if (composition.ratio !== '9:16' || exporting || modal.open) return;
+  const snapshot = storiesComposition = structuredClone(composition);
+  const count = snapshot.count;
+  const hasClips = mediaFrames(snapshot).some(frame => {
+    const source = frame.photoId && photoIndex.get(frame.photoId);
+    return source && isClip(source) && !missing.has(source.id);
+  });
+  const summary = `${count} ${count === 1 ? 'MP4' : 'MP4s'} · 1080 × 1920 · 4 s each`;
+  previewReturnFocus = workspace.querySelector<HTMLButtonElement>('[data-action="export-options"]') ?? undefined;
+  const title = 'Export for Stories';
+  openModal(`${modalHeading(title, summary)}
+    <div class="stories-stage">
+      <canvas width="540" height="960" aria-label="Story composition"></canvas>
+      <p class="stories-status" role="status" hidden></p>
+    </div>
+    <div class="stories-transport" role="group" aria-label="Story playback">
+      ${editorButton('story-previous', 'Previous story', 'back', { compact: true })}
+      ${editorButton('story-playback', 'Play', 'play')}
+      ${editorButton('story-next', 'Next story', 'forward', { compact: true })}
+      <span class="stories-counter" aria-live="polite"></span>
+    </div>
+    <div class="modal-actions stories-actions">
+      ${hasClips ? '<p>Uses the first frame of placed videos.</p>' : ''}
+      ${button('story-export', 'Choose folder…', 'primary', true)}
+    </div>`, title, 'stories-dialog');
+  const canvas = modal.querySelector('canvas')!;
+  const previous = modal.querySelector<HTMLButtonElement>('[data-action="story-previous"]')!;
+  const playbackButton = modal.querySelector<HTMLButtonElement>('[data-action="story-playback"]')!;
+  const next = modal.querySelector<HTMLButtonElement>('[data-action="story-next"]')!;
+  const exportButton = modal.querySelector<HTMLButtonElement>('[data-action="story-export"]')!;
+  const counter = modal.querySelector('.stories-counter')!;
+  const status = modal.querySelector<HTMLElement>('.stories-status')!;
+  modal.querySelector<HTMLButtonElement>('[data-action="close"]')?.focus({ preventScroll: true });
+  const assets = loadCompositionAssets(snapshot);
+  let readyToExport = false;
+  storiesPreview = storyPreview(canvas, count, async slide => {
+    const originals = new Map<string, Media>();
+    try {
+      await assets;
+      await loadSlideOriginals(snapshot, slide, originals);
+      return renderStillSlide(snapshot, slide, originals, canvas.width, canvas.height);
+    } finally {
+      for (const source of originals.values()) if (isVideo(source)) disposeVideo(source);
+    }
+  }, ({ index, playing, loading, error }) => {
+    const position = `${index + 1} / ${count}`;
+    if (counter.textContent !== position) counter.textContent = position;
+    previous.disabled = index === 0;
+    next.disabled = index === count - 1;
+    playbackButton.disabled = Boolean(error) || (!readyToExport && loading);
+    playbackButton.querySelector('span')!.textContent = playing ? 'Pause' : 'Play';
+    playbackButton.querySelector('svg')!.innerHTML = playing ? '<path d="M9 5v14m6-14v14"/>' : icons.play;
+    if (!loading && !error) readyToExport = true;
+    exportButton.disabled = exporting || loading || !readyToExport || Boolean(error);
+    status.hidden = !error && !(loading && !readyToExport);
+    if (!status.hidden) status.textContent = error ? `Could not load the story. ${errorText(error)}` : 'Loading preview…';
+    if ((previous.disabled && document.activeElement === previous) || (next.disabled && document.activeElement === next)) {
+      playbackButton.focus({ preventScroll: true });
+    }
+  });
+  canvas.addEventListener('click', event => {
+    const bounds = canvas.getBoundingClientRect();
+    storiesPreview?.step(event.clientX < bounds.left + bounds.width / 2 ? -1 : 1);
+  });
+}
+
+function renderStillSlide(composition: Composition, slide: number, originals: Map<string, Media>, width: number, height: number) {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  renderSlide(canvas, composition, slide, id => originals.get(id));
+  return canvas;
+}
+
 function placePhoto(id: string, layer = selectedLayer()) {
   const current = project();
   if (!current || !photoIndex.has(id) || missing.has(id)) return;
@@ -2607,49 +2708,70 @@ async function relink() {
   announce(`Relinked ${result.photos.length} ${result.photos.length === 1 ? 'photo' : 'photos'}.${result.ambiguous ? ` ${result.ambiguous} could not be matched uniquely.` : ''}`);
 }
 
-async function exportProject() {
+async function loadSlideOriginals(composition: Composition, slide: number, originals: Map<string, Media>) {
+  const used = new Set(mediaFrames(composition).flatMap(layer => layer.photoId &&
+    mediaIntersectsSlide(composition, layer, slide, compositionSlideWidth(composition)) ? [layer.photoId] : []));
+  for (const [id, source] of originals) {
+    if (used.has(id)) continue;
+    if (isVideo(source)) disposeVideo(source);
+    originals.delete(id);
+  }
+  for (const photo of photos(used)) {
+    if (missing.has(photo.id) || originals.has(photo.id)) continue;
+    try {
+      originals.set(photo.id, await (isClip(photo) ? openVideo(photo) : photoImage(photo)));
+    } catch (error) {
+      await refreshMissing();
+      if (!missing.has(photo.id)) throw new Error(`Could not read ${photo.name}. ${errorText(error)}`);
+    }
+  }
+}
+
+async function exportProject(stories?: Composition) {
   const current = project();
   if (!current || exporting) return;
-  const composition = structuredClone(current.composition);
+  const composition = stories ?? structuredClone(current.composition);
+  const previewOpener = stories ? previewReturnFocus : undefined;
   exporting = true;
   drawHeader();
+  storiesPreview?.pause();
   const originals = new Map<string, Media>();
   try {
     const folder = await files.pickFolder();
     if (typeof folder !== 'string') return;
+    if (stories && modal.classList.contains('stories-dialog')) modal.close();
     await Promise.all([refreshMissing(), loadCompositionAssets(composition)]);
 
     const slides: number[][] = [];
+    const item = stories ? 'story' : 'slide';
+    const { width, height } = slideSize(composition);
+    let previous: HTMLCanvasElement | undefined;
     for (let i = 0; i < composition.count; i++) {
-      announce(`Rendering slide ${i + 1} of ${composition.count}…`);
-      const used = new Set(mediaFrames(composition).flatMap((layer) => layer.photoId &&
-        mediaIntersectsSlide(composition, layer, i, compositionSlideWidth(composition)) ? [layer.photoId] : []));
-      for (const [id, source] of originals) {
-        if (used.has(id)) continue;
-        if (isVideo(source)) disposeVideo(source);
-        originals.delete(id);
+      announce(`Rendering ${item} ${i + 1} of ${composition.count}…`);
+      await loadSlideOriginals(composition, i, originals);
+      let media: Blob;
+      if (stories) {
+        const still = renderStillSlide(composition, i, originals, width, height);
+        media = await mp4Story(still, previous);
+        previous = still;
+      } else {
+        const motion = [...originals.values()].some(isVideo);
+        media = motion ? await mp4Slide(composition, i, originals) : await jpegSlide(composition, i, originals);
       }
-      for (const photo of photos(used)) {
-        if (missing.has(photo.id) || originals.has(photo.id)) continue;
-        try {
-          originals.set(photo.id, await (isClip(photo) ? openVideo(photo) : photoImage(photo)));
-        } catch (error) {
-          await refreshMissing();
-          if (!missing.has(photo.id)) throw new Error(`Could not read ${photo.name}. ${errorText(error)}`);
-        }
-      }
-      const motion = [...originals.values()].some(isVideo);
-      const media = motion ? await mp4Slide(composition, i, originals) : await jpegSlide(composition, i, originals);
       slides.push(Array.from(new Uint8Array(await media.arrayBuffer())));
     }
     await files.export(folder, slides);
-    announce(`Exported ${slides.length} ${slides.length === 1 ? 'slide' : 'slides'} to ${folder}`, { folder });
+    const label = slides.length === 1 ? item : stories ? 'stories' : 'slides';
+    announce(`Exported ${slides.length} ${label} to ${folder}`, { folder });
   } catch (error) {
+    if (stories && modal.classList.contains('stories-dialog')) modal.close();
     announce(`Could not export. ${errorText(error)}`, { warning: true });
   } finally {
     for (const source of originals.values()) if (isVideo(source)) disposeVideo(source);
     exporting = false;
     drawHeader();
+    if (storiesPreview) storiesPreview.pause();
+    else if (!modal.open && document.activeElement === document.body) previewOpener?.focus({ preventScroll: true });
   }
 }
 
@@ -3148,6 +3270,18 @@ async function act(action: string) {
       break;
     case 'preview-prev': swiping?.step(-1); break;
     case 'preview-next': swiping?.step(1); break;
+    case 'export-options':
+      setExportOptions(Boolean(workspace.querySelector('#export-options[hidden]')));
+      break;
+    case 'stories-preview':
+      if (current) showStoriesPreview(current.composition);
+      break;
+    case 'story-previous': storiesPreview?.step(-1); break;
+    case 'story-next': storiesPreview?.step(1); break;
+    case 'story-playback': storiesPreview?.toggle(); break;
+    case 'story-export':
+      if (storiesComposition) await exportProject(storiesComposition);
+      break;
     case 'prev-slide': editor?.go(activeSlide - 1); break;
     case 'next-slide': editor?.go(activeSlide + 1); break;
     case 'export': await exportProject(); break;
@@ -3288,6 +3422,10 @@ async function act(action: string) {
 
 root.addEventListener('click', (event) => {
   const target = (event.target as Element).closest<HTMLButtonElement>('button[data-action]');
+  const exportOptions = workspace.querySelector('#export-options:not([hidden])');
+  if (exportOptions && target?.dataset.action !== 'export-options') {
+    setExportOptions(false, exportOptions.contains(target));
+  }
   for (const menu of workspace.querySelectorAll<HTMLDetailsElement>('.project-menu[open]')) {
     if (target || !menu.contains(event.target as Node)) {
       menu.open = false;
@@ -3645,6 +3783,9 @@ document.addEventListener('keydown', (event) => {
     if (workspace.querySelector('#add-menu:not([hidden])')) {
       event.preventDefault();
       setAddMenu(false, true);
+    } else if (workspace.querySelector('#export-options:not([hidden])')) {
+      event.preventDefault();
+      setExportOptions(false, true);
     } else if (workspace.querySelector('#selection-menu:not([hidden])')) {
       event.preventDefault();
       setSelectionMenu(false, true);
@@ -3698,6 +3839,7 @@ document.addEventListener('keydown', (event) => {
   if (!next && event.key !== 'ArrowLeft') return;
   const direction = next ? 1 : -1;
   if (modal.open && swiping) swiping.step(direction);
+  else if (modal.open && storiesPreview) storiesPreview.step(direction);
   else if (modal.open && modal.classList.contains('photo-dialog')) void act(next ? 'photo-next' : 'photo-prev');
   else if (!modal.open && view === 'editor') editor?.go(activeSlide + direction);
   else return;
@@ -3721,6 +3863,9 @@ modal.addEventListener('close', () => {
   disposePickerThumbnails?.();
   swiping?.dispose();
   swiping = undefined;
+  storiesPreview?.dispose();
+  storiesPreview = undefined;
+  storiesComposition = undefined;
   previewReturnFocus?.focus({ preventScroll: true });
   previewReturnFocus = undefined;
   if (review?.onClose) review.onClose(review.placementEntries);

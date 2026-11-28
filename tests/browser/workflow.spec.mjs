@@ -3780,3 +3780,87 @@ test('discards staged import Shortlist choices on Cancel and Escape', async ({ p
   await expect(albumReview.getByRole('img', { name: 'Photo 01.png' })).toBeVisible();
   await expect(albumReview.getByText('1 in Shortlist', { exact: true })).toBeVisible();
 });
+
+test('a 9:16 composition previews and exports matching Story pans', async ({ page }) => {
+  await mockDesktop(page, false);
+  await createCarousel(page, 'Blank 4:5', 'Story sequence');
+  const options = page.getByRole('button', { name: 'Export options', exact: true });
+  await expect(options).toBeHidden();
+  await page.locator('.project-format').click();
+  const format = page.locator('#format-panel');
+  await format.getByText('9:16', { exact: true }).click();
+  await format.getByRole('button', { name: 'Apply format' }).click();
+  await page.getByRole('button', { name: 'Add slide' }).click();
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('synthetic-library')).projects[0].composition.count)).toBe(2);
+  await page.evaluate(() => {
+    const library = JSON.parse(localStorage.getItem('synthetic-library'));
+    library.projects[0].composition.slides = [{ color: '#b84854' }, { color: '#348dad' }];
+    localStorage.setItem('synthetic-library', JSON.stringify(library));
+  });
+  await page.reload();
+  await page.getByRole('button', { name: 'Resume Story sequence' }).click();
+  await options.click();
+  await options.press('Escape');
+  await expect(options).toHaveAttribute('aria-expanded', 'false');
+  await expect(options).toBeFocused();
+  await options.click();
+  await page.getByRole('button', { name: 'Export for Stories' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Export for Stories' });
+  const chooser = dialog.getByRole('button', { name: 'Choose folder…' });
+  await expect(chooser).toBeEnabled();
+  await expect(dialog).toContainText('2 MP4s · 1080 × 1920 · 4 s each');
+  const centerPixel = () => dialog.locator('canvas').evaluate(canvas =>
+    [...canvas.getContext('2d').getImageData(canvas.width / 2, canvas.height / 2, 1, 1).data].slice(0, 3));
+  expect(await centerPixel()).toEqual([184, 72, 84]);
+  await dialog.getByRole('button', { name: 'Next story' }).click();
+  await expect(dialog).toContainText('2 / 2');
+  await expect.poll(centerPixel).toEqual([52, 141, 173]);
+  await page.keyboard.press('ArrowLeft');
+  await expect.poll(centerPixel).toEqual([184, 72, 84]);
+  await dialog.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(dialog).toContainText('2 / 2', { timeout: 6_000 });
+  await dialog.getByRole('button', { name: 'Pause', exact: true }).click();
+  await page.setViewportSize({ width: 760, height: 600 });
+  await expect(chooser).toBeInViewport();
+
+  await page.evaluate(() => { window.testDesktop.cancelFileDialog = true; });
+  await chooser.click();
+  await expect(chooser).toBeEnabled();
+  await expect(dialog).toBeVisible();
+  await page.evaluate(() => { window.testDesktop.cancelFileDialog = false; });
+  await chooser.click();
+  await expect(page.getByRole('status')).toHaveText('Exported 2 stories to /chosen-folder', { timeout: 12_000 });
+  await expect(options).toBeFocused();
+
+  const clips = await page.evaluate(async () => {
+    const sample = video => {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 1;
+      const context = canvas.getContext('2d');
+      context.drawImage(video, video.videoWidth / 2, video.videoHeight / 2, 1, 1, 0, 0, 1, 1);
+      return [...context.getImageData(0, 0, 1, 1).data].slice(0, 3);
+    };
+    return Promise.all(window.testDesktop.exports.map(async ({ filename, bytes }) => {
+      const video = document.createElement('video');
+      const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: 'video/mp4' }));
+      try {
+        await new Promise((resolve, reject) => { video.onloadeddata = resolve; video.onerror = reject; video.src = url; });
+        const start = sample(video);
+        await new Promise(resolve => { video.onseeked = resolve; video.currentTime = 2; });
+        return { filename, size: [video.videoWidth, video.videoHeight], duration: video.duration,
+          audio: video.audioTracks.length, start, end: sample(video) };
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    }));
+  });
+  expect(clips.map(clip => clip.filename)).toEqual(['01.mp4', '02.mp4']);
+  for (const clip of clips) {
+    expect(clip.size).toEqual([1080, 1920]);
+    expect(clip.audio).toBe(0);
+    expect(clip.duration).toBeGreaterThan(3.8);
+    expect(clip.duration).toBeLessThan(4.3);
+  }
+  expect(clips[0].end.every((channel, index) => Math.abs(channel - clips[1].start[index]) <= 5)).toBe(true);
+  expect(clips[1].end[2] - clips[1].start[2]).toBeGreaterThan(70);
+});
