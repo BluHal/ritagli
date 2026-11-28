@@ -1,4 +1,5 @@
 import { analyzePhotoStacks, photoImage } from './desktop';
+import { mountPhotoComparison } from './photo-comparison';
 import type { Photo } from './project';
 
 export interface PhotoReviewOptions {
@@ -30,14 +31,16 @@ export function mountPhotoReview(dialog: HTMLDialogElement, options: PhotoReview
   let items = reviewItems(photos, []);
   let index = Math.max(0, photos.findIndex(({ id }) => id === options.initialPhotoId));
   let frameIndex = 0;
-  let stackOpen = false;
+  let singleFrame = false;
+  let comparison: ReturnType<typeof mountPhotoComparison> | undefined;
   let request: AbortController | undefined;
   const activeItem = () => items[index];
   const current = () => activeItem()[frameIndex];
-  const displayed = () => stackOpen ? current() : activeItem()[0];
+  const displayed = () => singleFrame ? current() : activeItem()[0];
   const review = dialog.querySelector<HTMLElement>('.photo-review')!;
   review.innerHTML = `
     <div class="photo-large"></div>
+    <div class="photo-compare" hidden></div>
     <div class="photo-review-caption" aria-live="polite">
       <span data-photo-review-name></span>
       <span data-photo-review-frames hidden></span>
@@ -57,6 +60,9 @@ export function mountPhotoReview(dialog: HTMLDialogElement, options: PhotoReview
     </div>`;
 
   const imageHost = review.querySelector<HTMLElement>('.photo-large')!;
+  const compareHost = review.querySelector<HTMLElement>('.photo-compare')!;
+  const actions = review.querySelector<HTMLElement>('.photo-review-actions')!;
+  const name = review.querySelector<HTMLElement>('[data-photo-review-name]')!;
   const newLabel = review.querySelector<HTMLElement>('.photo-review-new')!;
   const newCount = review.querySelector<HTMLElement>('[data-photo-review-new-count]')!;
   const framesCount = review.querySelector<HTMLElement>('[data-photo-review-frames]')!;
@@ -68,6 +74,10 @@ export function mountPhotoReview(dialog: HTMLDialogElement, options: PhotoReview
   const closeStack = review.querySelector<HTMLButtonElement>('[data-review-action="close-stack"]')!;
 
   function drawPhoto() {
+    if (comparison) {
+      comparison.draw();
+      return;
+    }
     request?.abort();
     const photo = displayed();
     if (isUnavailable(photo.id)) {
@@ -89,44 +99,90 @@ export function mountPhotoReview(dialog: HTMLDialogElement, options: PhotoReview
   function drawControls() {
     const frames = activeItem();
     const photo = displayed();
-    const stackCover = !stackOpen && frames.length > 1;
+    const stackCover = !singleFrame && frames.length > 1;
     const selected = shortlist.has(photo.id);
     const focused = document.activeElement;
-    review.querySelector('[data-photo-review-name]')!.textContent = photo.name;
+    name.textContent = photo.name;
+    name.hidden = !!comparison;
+    imageHost.hidden = !!comparison;
+    compareHost.hidden = !comparison;
+    actions.hidden = !!comparison;
+    dialog.classList.toggle('photo-review-comparing', !!comparison);
     review.querySelector('[data-photo-review-position]')!.textContent = `${index + 1} of ${items.length}`;
     review.querySelector('[data-photo-review-count]')!.textContent = `${shortlist.size} in Shortlist`;
     framesCount.hidden = frames.length === 1;
-    framesCount.textContent = stackOpen ? `Frame ${frameIndex + 1} of ${frames.length}` : `${frames.length} frames`;
+    framesCount.textContent = singleFrame && !comparison ? `Frame ${frameIndex + 1} of ${frames.length}` : `${frames.length} frames`;
     newLabel.hidden = stackCover ? !frames.some(({ id }) => newPhotos.has(id)) : !newPhotos.has(photo.id);
     newCount.hidden = newPhotos.size === 0;
     newCount.textContent = `${newPhotos.size} new ${newPhotos.size === 1 ? 'photo' : 'photos'}`;
-    previous.disabled = stackOpen ? frameIndex === 0 : index === 0;
-    previous.firstChild!.textContent = stackOpen ? 'Previous frame ' : 'Previous ';
-    skip.disabled = stackOpen ? frameIndex === frames.length - 1 : index === items.length - 1;
-    skip.firstChild!.textContent = stackOpen ? 'Next frame ' : 'Skip ';
+    previous.disabled = singleFrame ? frameIndex === 0 : index === 0;
+    previous.firstChild!.textContent = singleFrame ? 'Previous frame ' : 'Previous ';
+    skip.disabled = singleFrame ? frameIndex === frames.length - 1 : index === items.length - 1;
+    skip.firstChild!.textContent = singleFrame ? 'Next frame ' : 'Skip ';
     toggle.textContent = selected ? 'Remove from Shortlist' : 'Add to Shortlist';
     choose.firstChild!.textContent = selected ? 'Advance ' : skip.disabled ? 'Add to Shortlist ' : 'Add and advance ';
     choose.disabled = skip.disabled && selected;
     choose.hidden = stackCover;
     toggle.hidden = stackCover || (skip.disabled && !selected);
-    openStack.hidden = !stackCover;
-    closeStack.hidden = !stackOpen;
-    if (focused instanceof HTMLButtonElement && review.contains(focused) && focused.matches(':disabled, [hidden]')) {
+    openStack.hidden = frames.length < 2;
+    closeStack.hidden = !singleFrame;
+    if (focused instanceof HTMLButtonElement && actions.contains(focused) && focused.matches(':disabled, [hidden]')) {
       focusReviewAction();
     }
   }
 
   function focusReviewAction() {
-    const button = !openStack.hidden ? openStack : choose.disabled ? toggle : choose;
+    const button = !openStack.hidden && !singleFrame ? openStack : choose.disabled ? toggle : choose;
     button.focus({ preventScroll: true });
+  }
+
+  function change(reviewedPhotoIds: string[]) {
+    reviewedPhotoIds.forEach((id) => newPhotos.delete(id));
+    drawControls();
+    onChange({ currentPhotoId: current().id, shortlisted: [...shortlist], reviewedPhotoIds });
+  }
+
+  function openComparison() {
+    request?.abort();
+    const initialFrame = singleFrame ? frameIndex : 0;
+    compareHost.hidden = false;
+    comparison = mountPhotoComparison(compareHost, activeItem(), initialFrame, {
+      isUnavailable,
+      isShortlisted: (id) => shortlist.has(id),
+      onInspect(frame) {
+        frameIndex = frame;
+        change([]);
+      },
+      onChoose(frame) {
+        frameIndex = frame;
+        const { id } = current();
+        if (!shortlist.delete(id)) shortlist.add(id);
+        change([id]);
+      },
+      onClose() {
+        comparison?.dispose();
+        comparison = undefined;
+        singleFrame = false;
+        drawControls();
+        drawPhoto();
+        focusReviewAction();
+        dialog.scrollTop = 0;
+      },
+    });
+    drawControls();
+    dialog.scrollTop = 0;
   }
 
   function act(action: string) {
     const frames = activeItem();
     const photo = displayed();
-    const atCover = !stackOpen && frames.length > 1;
-    if (action === 'open-stack' || action === 'close-stack') {
-      stackOpen = action === 'open-stack';
+    const atCover = !singleFrame && frames.length > 1;
+    if (action === 'open-stack') {
+      openComparison();
+      return;
+    }
+    if (action === 'close-stack') {
+      singleFrame = false;
       if (photo !== displayed()) drawPhoto();
       drawControls();
       return;
@@ -138,19 +194,17 @@ export function mountPhotoReview(dialog: HTMLDialogElement, options: PhotoReview
 
     const reviewedPhotoIds = (atCover ? frames : [photo]).map(({ id }) => id);
     const direction = action === 'previous' ? -1 : action === 'toggle' ? 0 : 1;
-    const position = stackOpen ? frameIndex : index;
-    const length = stackOpen ? frames.length : items.length;
+    const position = singleFrame ? frameIndex : index;
+    const length = singleFrame ? frames.length : items.length;
     const next = Math.max(0, Math.min(position + direction, length - 1));
     if (position === next && (action === 'skip' || action === 'previous')) return;
-    if (stackOpen) frameIndex = next;
+    if (singleFrame) frameIndex = next;
     else if (index !== next) {
       index = next;
       frameIndex = 0;
     }
-    reviewedPhotoIds.forEach((id) => newPhotos.delete(id));
     if (photo !== displayed()) drawPhoto();
-    drawControls();
-    onChange({ currentPhotoId: current().id, shortlisted: [...shortlist], reviewedPhotoIds });
+    change(reviewedPhotoIds);
   }
 
   const click = (event: MouseEvent) => {
@@ -159,7 +213,7 @@ export function mountPhotoReview(dialog: HTMLDialogElement, options: PhotoReview
   };
 
   const keydown = (event: KeyboardEvent) => {
-    if (!dialog.open || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (!dialog.open || comparison || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     if ((event.target as HTMLElement).matches('input, textarea, select, [contenteditable]')) return;
     const action = event.key === 'ArrowLeft' ? 'previous'
       : event.key === 'ArrowRight' ? 'skip'
@@ -184,7 +238,7 @@ export function mountPhotoReview(dialog: HTMLDialogElement, options: PhotoReview
       items = reviewItems(photos, stacks);
       index = items.findIndex((item) => item.includes(anchor));
       frameIndex = activeItem().indexOf(anchor);
-      stackOpen = frameIndex > 0;
+      singleFrame = frameIndex > 0;
       drawControls();
     }).catch(() => {}).finally(() => {
       status.hidden = true;
@@ -195,6 +249,7 @@ export function mountPhotoReview(dialog: HTMLDialogElement, options: PhotoReview
     dispose() {
       analysis.abort();
       request?.abort();
+      comparison?.dispose();
       review.removeEventListener('click', click);
       dialog.removeEventListener('keydown', keydown);
     },
