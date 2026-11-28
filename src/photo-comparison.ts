@@ -1,4 +1,5 @@
 import { photoImage } from './desktop';
+import { loadPhotoReviewPreview } from './photo-review-preview';
 import type { Photo } from './project';
 
 const zoomLevels = [1, 1.5, 2, 3, 4];
@@ -126,26 +127,6 @@ export function mountPhotoComparison(
     });
   }
 
-  function loadPhoto(target: HTMLElement, photo: Photo, signal: AbortSignal) {
-    if (options.isUnavailable(photo.id)) {
-      target.textContent = 'Original unavailable';
-      return;
-    }
-    target.textContent = 'Opening photo…';
-    void photoImage(photo, 1600, signal).then((image) => {
-      if (signal.aborted) return;
-      image.alt = photo.name;
-      image.draggable = false;
-      const mat = document.createElement('div');
-      mat.className = 'photo-compare-mat';
-      mat.append(image);
-      target.replaceChildren(mat);
-      drawInspection();
-    }).catch(() => {
-      if (!signal.aborted) target.textContent = 'Could not open this photo.';
-    });
-  }
-
   const thumbnails = frames.map((photo, index) => {
     const tile = document.createElement('button');
     tile.type = 'button';
@@ -190,7 +171,14 @@ export function mountPhotoComparison(
         pane.request = new AbortController();
         pane.photo = photo;
         pane.unavailable = unavailable;
-        loadPhoto(pane.viewport, photo, pane.request.signal);
+        loadPhotoReviewPreview(pane.viewport, photo, unavailable, pane.request.signal, (image) => {
+          image.draggable = false;
+          const mat = document.createElement('div');
+          mat.className = 'photo-compare-mat';
+          mat.append(image);
+          pane.viewport.replaceChildren(mat);
+          drawInspection();
+        });
       }
       pane.filename.textContent = photo.name;
       pane.filename.title = photo.name;
@@ -231,9 +219,7 @@ export function mountPhotoComparison(
       options.onChoose(displayed[Number(button.dataset.compareShortlist)]);
     } else if (button.dataset.compareFrame !== undefined) {
       const next = Number(button.dataset.compareFrame);
-      if (displayed[activeSide] === next) return;
-      const other = 1 - activeSide;
-      if (displayed[other] === next) displayed[other] = displayed[activeSide];
+      if (displayed.includes(next)) return;
       displayed[activeSide] = next;
       options.onInspect(next);
     }
