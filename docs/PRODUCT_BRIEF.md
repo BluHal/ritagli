@@ -34,6 +34,9 @@ Use a dark editorial workspace with a neutral editor. Apply common action, selec
 - Offer Library only, an existing album, or a new named album as the destination. Show which candidates are already in the Library or the destination album. Reuse existing entries when an original is already registered and add its album membership when requested.
 - Store file references and generated thumbnails. Originals stay at their existing paths, and Ritagli uses available originals for rendering.
 - Provide filename search, favorites, sorting by file modification date or name, zoomable thumbnails, albums, and a large preview with arrow-key navigation. An item can belong to more than one album. Removing it from an album leaves its Library entry and placements intact.
+- Review the photos in an Album and build a reusable Shortlist. Save the current photo and choices, mark new arrivals, and offer keyboard actions to add, skip, or revisit a photo. The editor can browse either the Shortlist or the full Album.
+- Offer review of incoming photos when importing to an Album. Completing the review registers every reviewed photo in the Photo Library and adds the chosen photos to the Album and its Shortlist. Canceling leaves the staged import unapplied. Clips use the regular import flow.
+- Group nearby, visually similar photos into Photo Stacks when local analysis is available. Keep individual review available while analysis runs. Compare two frames with synchronized zoom and pan, and choose any number of photos from the stack.
 - Show unavailable originals in a recovery context and exclude them from normal placement choices. Retain their Library entries, album memberships, and placements through an unavailable-file check. Offer folder relinking. If the original becomes available again, the existing placement can render with its saved geometry and crop.
 
 ## Projects and editing
