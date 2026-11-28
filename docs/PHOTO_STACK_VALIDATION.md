@@ -29,7 +29,7 @@ Peak resident memory is the worker process high-water mark. MPS memory is the hi
 
 ## Packaged macOS review
 
-Two instrumented release builds opened the same 325-photo Album in WKWebView. The first run used an empty app thumbnail cache and the second reused that cache after relaunch. Both used the offline checkpoint and dependencies already installed on the validation Mac.
+An instrumented release build opened the same 325-photo Album in WKWebView across two runs. The first run used an empty app thumbnail cache and the second reused that cache after relaunch. Both used the offline checkpoint and dependencies already installed on the validation Mac.
 
 | Packaged review measurement | Cold thumbnails | Warm thumbnails |
 | --- | ---: | ---: |
@@ -39,6 +39,8 @@ Two instrumented release builds opened the same 325-photo Album in WKWebView. Th
 | Navigation input to next frame, p95 over 20 actions during analysis | 17 ms | 17 ms |
 
 Each run advanced through 20 distinct photos while analysis was pending. The app returned 10 stacks covering 152 photos and opened one of the returned stacks.
+
+A separate release smoke check opened a 16-frame stack from that Album. Both comparison previews loaded in 894 ms. Both panes zoomed together, and both chosen frames remained in the Shortlist on return to Album review.
 
 ## Automated checks
 
