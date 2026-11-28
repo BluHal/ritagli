@@ -3,6 +3,8 @@ import { assetFileUrl, catalog as artworkCatalog, findAsset } from './asset-libr
 import type { AssetType } from './asset-library/catalog';
 import { loadPilotCatalog } from './asset-library/pilot-loader';
 import { mp4Slide } from './motion-export';
+import { mountPhotoReview } from './photo-review';
+import type { PhotoReviewOptions } from './photo-review';
 import { disposeVideo, isClip, isVideo, openVideo } from './video';
 import type { Media } from './video';
 import { presets as gridPresets } from './grid';
@@ -10,9 +12,9 @@ import './style.css';
 import { example, featuredTemplates, loadShowcase } from './showcase';
 import {
   applyTemplate, assignPhoto, containingGrid, decorativeParent, decorativeSlots, defaultCrop, editGeometry, emptyLibrary, findLayer, gridCells, gridFrames, mediaFrames, importTransfer, loadCompositionAssets, mediaIntersectsSlide, layerWidth, makeTransfer, newProject,
-  palette, paperEdgeStyles, projectRatios, removeLibraryPhotos, removePhotoReferences, restoreComposition, rotatePoint, saveTemplate, setSlideCount, slideHeight, compositionSlideWidth, validCustomRatio, stickerStyles, templates, textureNames,
+  palette, paperEdgeStyles, projectRatios, removeLibraryPhotos, removePhotoReferences, restoreComposition, rotatePoint, saveTemplate, setAlbumPhotos, setSlideCount, slideHeight, compositionSlideWidth, validCustomRatio, stickerStyles, templates, textureNames,
 } from './project';
-import type { Composition, Fill, Frame, Layer, Photo, Project, Ratio, Template } from './project';
+import type { Album, Composition, Fill, Frame, Layer, Photo, Project, Ratio, Template } from './project';
 import { files, photoImage } from './desktop';
 import { drawFrame, drawFill, frameArtworkUrl, jpegSlide, loadFrameArtwork, renderSlide, rotationHandle } from './render';
 import type { MediaAdjustment } from './render';
@@ -118,6 +120,7 @@ type ImportReview = {
   opener?: HTMLElement;
 };
 let importReview: ImportReview | undefined;
+let photoReview: (ReturnType<typeof mountPhotoReview> & { onClose?: () => void }) | undefined;
 let exporting = false;
 let exportDestination: string | undefined;
 let dirty = false;
@@ -301,6 +304,7 @@ function refreshMissing() {
     } else if (view === 'library') {
       drawLibrary();
       if (inspectedChanged && modal.open && modal.classList.contains('photo-dialog')) drawPhotoPreview();
+      photoReview?.drawPhoto();
     } else if (view === 'home' || view === 'projects') {
       mountProjectArtwork();
     }
@@ -555,6 +559,7 @@ function drawLibrary() {
           ${!collectionSelection && library.photos.length ? button('start-item-selection', 'Select') : ''}
           ${button('import-folder', 'Import folder')}
           ${button('import-photos', 'Import photos', 'light')}
+          ${album && photos(album.photos).some((photo) => !isClip(photo)) ? button('review-album', 'Review album', 'primary') : ''}
         </div>
       </div>
       <div class="library-tools">
@@ -1791,6 +1796,8 @@ function paintTextureSample() {
 }
 
 function openModal(contents: string, name: string, className = '', descriptionId?: string) {
+  photoReview?.dispose();
+  photoReview = undefined;
   rememberPickerScroll();
   placementPicker = undefined;
   disposePickerThumbnails?.();
@@ -1931,6 +1938,42 @@ function askName(title: string, action: string, value: string) {
     <button class="primary" type="submit">Create</button>
   </form>`, title);
   modal.querySelector('input')?.select();
+}
+
+function openPhotoReview(title: string, options: PhotoReviewOptions, onClose?: () => void) {
+  if (!options.photos.length) return;
+  openModal(`${modalHeading(title)}<div class="photo-review"></div>`, title, 'photo-review-dialog');
+  photoReview = { ...mountPhotoReview(modal, options), onClose };
+}
+
+function reviewAlbum() {
+  const album = library.albums.find((item) => item.id === filter);
+  if (!album) return;
+  const candidates = photos(new Set(album.photos)).filter((photo) => !isClip(photo));
+  if (!candidates.length) return;
+  const ids = candidates.map(({ id }) => id);
+  if (!album.review) {
+    album.review = { currentPhotoId: ids[0], knownPhotoIds: ids };
+    void persist();
+  }
+  const known = new Set(album.review.knownPhotoIds);
+  openPhotoReview(`Review ${album.name}`, {
+    photos: candidates,
+    shortlisted: album.shortlist ?? [],
+    initialPhotoId: album.review.currentPhotoId,
+    newPhotoIds: ids.filter((id) => !known.has(id)),
+    isUnavailable: (id) => missing.has(id),
+    onChange: ({ currentPhotoId, shortlisted, reviewedPhotoId }) => {
+      known.add(reviewedPhotoId);
+      album.review = { currentPhotoId, knownPhotoIds: [...known] };
+      album.shortlist = shortlisted;
+      void persist();
+    },
+  }, () => {
+    if (view === 'library' && filter === album.id) {
+      workspace.querySelector<HTMLElement>('[data-action="review-album"]')?.focus({ preventScroll: true });
+    }
+  });
 }
 
 let previewIndex = 0;
@@ -2540,7 +2583,7 @@ function updateChoice(ids: string[], id: string) {
 }
 
 function createAlbum(name: string) {
-  const album = { id: crypto.randomUUID(), name, photos: [] as string[] };
+  const album: Album = { id: crypto.randomUUID(), name, photos: [] };
   library.albums.push(album);
   return album;
 }
@@ -2697,6 +2740,7 @@ async function act(action: string) {
     }
     case 'new-album': askName('New album', 'album', ''); break;
     case 'album-photos': albumPhotos(); break;
+    case 'review-album': reviewAlbum(); break;
     case 'open': {
       const item = library.projects.find((item) => item.id === arg);
       if (item) activate(item, 'editor');
@@ -3190,7 +3234,7 @@ root.addEventListener('submit', (event) => {
     drawLibrary();
   } else if (form.dataset.form === 'album-photos') {
     const album = library.albums.find((item) => item.id === filter);
-    if (album) album.photos = values.getAll('photo').map(String);
+    if (album) setAlbumPhotos(album, values.getAll('photo').map(String));
     persist();
     modal.close();
     drawLibrary();
@@ -3556,6 +3600,9 @@ modal.addEventListener('close', () => {
   const picker = placementPicker;
   deletion = undefined;
   importReview = undefined;
+  const closedPhotoReview = photoReview;
+  photoReview = undefined;
+  closedPhotoReview?.dispose();
   if (libraryVideo) disposeVideo(libraryVideo);
   libraryVideo = undefined;
   placementPicker = undefined;
@@ -3578,6 +3625,7 @@ modal.addEventListener('close', () => {
       : action && workspace.querySelector<HTMLElement>(`[data-action="${CSS.escape(action)}"]`);
     if (opener) opener.focus({ preventScroll: true });
   }
+  closedPhotoReview?.onClose?.();
 });
 
 async function start() {

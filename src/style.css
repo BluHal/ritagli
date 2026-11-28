@@ -986,3 +986,15 @@ button.subtle { background: transparent; border-color: transparent; }
   object-fit: contain;
 }
 .frame-picker .picker-filename { white-space: normal; }
+
+.photo-review-dialog { width: min(1000px, calc(100% - 32px)); }
+.photo-review .photo-large { grid-template-rows: minmax(0, 1fr); height: clamp(200px, calc(100dvh - 210px), 650px); }
+.photo-review .photo-large img { max-height: 100%; min-height: 0; }
+.photo-review-caption { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 14px; padding-block: 12px; color: var(--muted); }
+.photo-review-caption [data-photo-review-name] { color: var(--ink); overflow-wrap: anywhere; }
+.photo-review-caption [data-photo-review-position] { font-variant-numeric: tabular-nums; }
+.photo-review-caption [data-photo-review-count] { margin-inline-start: auto; }
+.photo-review-actions { border-top: 1px solid var(--line); margin: 0; padding-top: 12px; }
+.photo-review-actions [data-review-action="skip"] { margin-inline-end: auto; }
+.photo-review-actions kbd { margin-inline-start: 5px; font-size: 0.9em; opacity: 0.8; }
+.photo-review-new { color: var(--accent); font-size: 12px; font-weight: 600; }
