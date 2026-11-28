@@ -1,5 +1,56 @@
 import { expect, test } from '@playwright/test';
 
+test('paper edges clip media across cuts and render in JPEG with no empty border', async ({ page }) => {
+  await page.goto('/');
+  const samples = await page.evaluate(async () => {
+    const { renderSlide, jpegSlide } = await import('/src/render.ts');
+    const fixture = document.createElement('canvas');
+    fixture.width = fixture.height = 2;
+    const photoContext = fixture.getContext('2d');
+    photoContext.fillStyle = '#a03045';
+    photoContext.fillRect(0, 0, 2, 2);
+    const photo = new Image();
+    photo.src = fixture.toDataURL();
+    await photo.decode();
+    const frame = { id: 'paper', kind: 'frame', x: 310, y: 20, w: 160, h: 180,
+      crop: { x: 0.5, y: 0.5, zoom: 1 }, paperEdge: 'torn', borderWidth: 12, border: '#f9f4e8', photoId: 'photo' };
+    const composition = { ratio: '4:5', count: 2, background: { color: '#20405e' }, slides: {}, layers: [frame] };
+    const canvas = document.createElement('canvas');
+    canvas.width = 1080;
+    canvas.height = 1350;
+    const ctx = canvas.getContext('2d');
+    const pixel = (x, y) => [...ctx.getImageData(x * 3, y * 3, 1, 1).data].slice(0, 3);
+    const images = new Map([['photo', photo]]);
+    renderSlide(canvas, composition, 0, id => images.get(id));
+    const beforeCut = pixel(359, 28);
+    renderSlide(canvas, composition, 1, id => images.get(id));
+    const afterCut = pixel(0, 28);
+    const media = pixel(32, 90);
+    const jagged = Array.from({ length: 90 }, (_, index) => pixel(index, 21)[0]);
+    const output = await createImageBitmap(await jpegSlide(composition, 1, images));
+    ctx.resetTransform();
+    ctx.drawImage(output, 0, 0);
+    const jpeg = pixel(0, 28);
+    frame.paperEdge = 'stamp';
+    renderSlide(canvas, composition, 1, id => images.get(id));
+    const stamp = Array.from({ length: 90 }, (_, index) => pixel(index, 21)[0]);
+    delete frame.photoId;
+    renderSlide(canvas, composition, 1, id => images.get(id));
+    return { beforeCut, afterCut, media, jagged, jpeg, stamp, empty: pixel(0, 28) };
+  });
+  expect(samples.beforeCut[0]).toBeGreaterThan(225);
+  expect(samples.afterCut[0]).toBeGreaterThan(225);
+  expect(samples.media).toEqual([160, 48, 69]);
+  for (const edge of [samples.jagged, samples.stamp]) {
+    expect(edge.some(value => value < 45)).toBe(true);
+    expect(edge.some(value => value > 220)).toBe(true);
+  }
+  for (const [channel, value] of samples.jpeg.entries()) {
+    expect(Math.abs(value - samples.afterCut[channel])).toBeLessThan(12);
+  }
+  expect(samples.empty).toEqual([32, 64, 94]);
+});
+
 test('preview and JPEG share a continuous background, retired irregular window and translucent foreground', async ({ page }) => {
   await page.goto('/');
   const pixels = await page.evaluate(async () => {
@@ -66,13 +117,16 @@ test('the editor marks missing Decorative Frame media with a shape and keeps it 
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = 100;
     const guides = { active: slot.id, missing: new Set(['unavailable']) };
-    const sample = (editorGuides) => {
+    const sample = (editorGuides, x = 55, y = 50) => {
       renderSlide(canvas, composition, 0, () => undefined, editorGuides);
-      return [...canvas.getContext('2d').getImageData(55, 50, 1, 1).data].slice(0, 3);
+      return [...canvas.getContext('2d').getImageData(x, y, 1, 1).data].slice(0, 3);
     };
     const empty = sample(guides);
     slot.photoId = 'unavailable';
-    return { empty, missing: sample(guides), output: sample() };
+    return { empty, missing: sample(guides), outside: sample(guides, 15, 15), output: sample() };
   });
-  expect(samples).toEqual({ empty: [255, 255, 255], missing: [56, 52, 71], output: [255, 255, 255] });
+  expect(samples.missing).toEqual([73, 54, 46]);
+  expect(samples.empty).not.toEqual(samples.missing);
+  expect(samples.outside).toEqual([255, 255, 255]);
+  expect(samples.output).toEqual([255, 255, 255]);
 });

@@ -74,6 +74,10 @@ Build nine original layouts. Start the art direction review with Paper Album and
 
 Monthly shows an editable month title on the first slide and editable week labels. The standard slide controls let users extend a month when needed.
 
+The bundled catalog also includes Travel Collage, a 14-slide layout with 19 photo slots, and 12 single-slide layouts. These use editable frames with empty photo slots.
+
+Torn Postcards is an original 4:5 layout with four slides and six photo slots. It combines full-height photos that overlap across slide cuts with two inset photos. Use the Border style control to apply torn paper to selected sides or a perforated stamp edge to all four sides of a plain frame. Border color and width also apply to these styles.
+
 ## Colors and textures
 
 Offer a built-in color palette, a custom color picker, and eight textures with adjustable intensity. A user can fill the whole carousel, one slide, or an empty photo slot. A carousel-wide background should continue across slide boundaries. A color or texture applied inside a slot is part of the composition and appears in preview and export.

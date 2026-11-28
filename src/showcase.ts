@@ -12,6 +12,7 @@ const sources = Object.values(import.meta.glob<string>('./showcase/*.jpg', { eag
 const sequences: Record<string, string[]> = {
   portrait: [earthrise, ...sources.filter(source => source !== earthrise)],
   wide: [earthrise, fieldwork, spacesuit, descent, flag, spacesuit, boot],
+  'torn-postcards': [fieldwork, earthrise, descent, boot, spacesuit, flag],
 };
 const images = new Map<string, HTMLImageElement>();
 let loading: Promise<void> | undefined;

@@ -36,8 +36,23 @@ test('the catalog has the documented ratios, slide counts, and empty photo slots
     ['Wide to Detail', '4:5', 5, 7],
     ['Photo Dump', '4:5', 7, 14],
     ['Monthly', '4:5', 8, 20],
+    ['Torn Postcards', '4:5', 4, 6],
+    ['Travel Collage', '4:5', 14, 19],
+    ['Single Portrait', '4:5', 1, 1],
+    ['Diagonal Portraits', '4:5', 1, 2],
+    ['Side-by-Side Portraits', '4:5', 1, 2],
+    ['Stacked Landscapes', '4:5', 1, 2],
+    ['Single Landscape', '4:5', 1, 1],
+    ['Single Square', '4:5', 1, 1],
+    ['Bordered Portrait', '4:5', 1, 1],
+    ['Bordered Stacked Landscapes', '4:5', 1, 2],
+    ['Bordered Landscape', '4:5', 1, 1],
+    ['Bordered Square', '4:5', 1, 1],
+    ['Inset Snapshot', '4:5', 1, 1],
+    ['Stacked Film Windows', '4:5', 1, 2],
   ]);
-  const monthly = templates.at(-1);
+  assert.ok(templates.every(({ layers }) => layers.every(layer => !layer.photoId)));
+  const monthly = templates.find(({ id }) => id === 'monthly');
   assert.equal(monthly.layers.filter((layer) => layer.kind === 'text').length, 5);
   assert.deepEqual(slideSize(newProject(templates[2]).composition), { width: 1080, height: 1080 });
 });

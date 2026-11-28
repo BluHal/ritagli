@@ -1,5 +1,6 @@
 import { cameraFrame } from './camera-frames.ts';
 import { findAsset, loadAsset } from './asset-library/catalog.ts';
+import { convertedLayouts } from './converted-layouts.ts';
 import { gridGeometry, presets } from './grid.ts';
 
 export const projectRatios = ['4:5', '3:4', '9:16', '1:1', 'custom'] as const;
@@ -33,6 +34,15 @@ interface Placement extends Rect {
   rotation?: number;
 }
 
+export const paperEdgeStyles = {
+  torn: 'Torn paper',
+  'torn-left': 'Torn left edge',
+  'torn-right': 'Torn right edge',
+  'torn-sides': 'Torn side edges',
+  stamp: 'Postage stamp',
+} as const;
+export type PaperEdge = keyof typeof paperEdgeStyles;
+
 export interface Frame extends Placement {
   id: string;
   kind: 'frame';
@@ -41,6 +51,7 @@ export interface Frame extends Placement {
   fill?: Fill;
   border?: string;
   borderWidth?: number;
+  paperEdge?: PaperEdge;
   crop: { x: number; y: number; zoom: number; ratio?: number; bounds?: Rect };
 }
 
@@ -107,9 +118,13 @@ export function decorativeParent(composition: Composition, frameId?: string) {
     layer.kind === 'decorative-frame' && Object.values(layer.slots).some(frame => frame.id === frameId));
 }
 
+export function containingGrid(composition: Composition, cell: Frame) {
+  return composition.layers.find((layer): layer is Grid => layer.kind === 'grid' && layer.cells.includes(cell));
+}
+
 export function mediaIntersectsSlide(composition: Composition, frame: Frame, slide: number, width: number) {
   const parent = decorativeParent(composition, frame.id);
-  if (!parent) return layerIntersectsSlide(frame, slide, width);
+  if (!parent) return layerIntersectsSlide(frame, slide, width, containingGrid(composition, frame));
   if (!layerIntersectsSlide(parent, slide, width)) return false;
   const right = Math.min(frame.x + frame.w, parent.x + layerWidth(parent));
   if (right <= frame.x) return false;
@@ -313,6 +328,21 @@ export const templates: Template[] = [
       frame(first + 1, 184, 227, 154, 201),
     ];
   }), { color: '#eae7e0', texture: 'cotton', intensity: 0.5 }),
+  template('torn-postcards', 'Torn Postcards', 4, [
+    frame(0, 266, 0, 574, 450),
+    frame(2, 342, 0, 378, 450),
+    { ...frame(0, 0, 0, 284, 450, 7), paperEdge: 'torn-right' },
+    { ...frame(1, 102, 38, 180, 154, 5), paperEdge: 'torn', rotation: -0.045 },
+    { ...frame(2, 72, 0, 331, 450, 8), paperEdge: 'torn-sides' },
+    { ...frame(3, 109, 230, 151, 181, 10), paperEdge: 'stamp', rotation: 0.055 },
+  ], { color: '#eee9df', texture: 'cotton', intensity: 0.55 }),
+  ...convertedLayouts.map(([id, name, count, slots]) => template(id, name, count,
+    slots.map(([x, y, w, h, borderWidth]) => {
+      const slot = frame(0, x, y, w, h, borderWidth);
+      if (borderWidth) slot.border = '#000000';
+      return slot;
+    }),
+    { color: '#ffffff' })),
 ];
 
 export function emptyLibrary(): Library {
@@ -368,7 +398,7 @@ export function setSlideCount(composition: Composition, count: number) {
 
 export const layerWidth = (layer: Layer) => Math.min(layer.w, layer.visibleWidth ?? layer.w);
 
-export function rotatePoint(layer: Layer, x: number, y: number, angle: number) {
+export function rotatePoint(layer: Rect, x: number, y: number, angle: number) {
   const cx = layer.x + layer.w / 2;
   const cy = layer.y + layer.h / 2;
   const dx = x - cx;
@@ -376,12 +406,15 @@ export function rotatePoint(layer: Layer, x: number, y: number, angle: number) {
   return { x: cx + dx * Math.cos(angle) - dy * Math.sin(angle), y: cy + dx * Math.sin(angle) + dy * Math.cos(angle) };
 }
 
-export function layerIntersectsSlide(layer: Layer, slide: number, width: number) {
+export function layerIntersectsSlide(layer: Layer, slide: number, width: number, parent?: Grid) {
   const edge = layer.x + layerWidth(layer);
   const bottom = layer.y + layer.h;
   const angle = layer.rotation ?? 0;
   const corners = [[layer.x, layer.y], [edge, layer.y], [layer.x, bottom], [edge, bottom]];
-  const horizontal = corners.map(([x, y]) => rotatePoint(layer, x, y, angle).x);
+  const horizontal = corners.map(([x, y]) => {
+    const point = rotatePoint(layer, x, y, angle);
+    return parent?.rotation ? rotatePoint(parent, point.x, point.y, parent.rotation).x : point.x;
+  });
   return Math.max(...horizontal) > slide * width && Math.min(...horizontal) < (slide + 1) * width;
 }
 
@@ -489,7 +522,8 @@ function validLayer(layer: unknown): layer is Layer {
           layer.crop.bounds.x + layer.crop.bounds.w <= 1.000001 && layer.crop.bounds.y + layer.crop.bounds.h <= 1.000001)) &&
         (layer.crop.ratio === undefined || (number(layer.crop.ratio) && layer.crop.ratio > 0)) && (layer.photoId === undefined || string(layer.photoId)) &&
         (layer.fill === undefined || fill(layer.fill)) && (layer.border === undefined || string(layer.border)) &&
-        (layer.borderWidth === undefined || number(layer.borderWidth));
+        (layer.borderWidth === undefined || number(layer.borderWidth)) &&
+        (layer.paperEdge === undefined || (string(layer.paperEdge) && Object.hasOwn(paperEdgeStyles, layer.paperEdge)));
 }
 
 export function readTransfer(value: unknown): ReturnType<typeof makeTransfer> {

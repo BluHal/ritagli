@@ -3,8 +3,8 @@ import { assetImage, findAsset } from './asset-library/catalog';
 import type { MediaSlot } from './asset-library/catalog';
 import { mediaDimensions } from './video';
 import type { Media } from './video';
-import { decorativeSlots, layerIntersectsSlide, layerWidth, loadCompositionAssets, rotatePoint, slideHeight, slideSize, compositionSlideWidth, visibleLayers } from './project';
-import type { Composition, DecorativeFrame, Fill, Frame, Rect, Texture } from './project';
+import { decorativeSlots, layerIntersectsSlide, layerWidth, loadCompositionAssets, rotatePoint, slideHeight, slideSize, compositionSlideWidth, gridFrames } from './project';
+import type { Composition, DecorativeFrame, Fill, Frame, Grid, Layer, PaperEdge, Rect, Texture } from './project';
 
 const artworkUrls = import.meta.glob<string>('../assets/frames/*.webp', { eager: true, import: 'default', query: '?url' });
 const cameraArtwork = new Map<string, HTMLImageElement>();
@@ -94,7 +94,7 @@ function drawFrameImage(ctx: CanvasRenderingContext2D, frame: Frame, image: Medi
   ctx.restore();
 }
 
-export function cropHandles(frame: Rect) {
+export function rectHandles(frame: Rect) {
   return [[0, 0], [0.5, 0], [1, 0], [0, 0.5], [1, 0.5], [0, 1], [0.5, 1], [1, 1]]
     .map(([x, y]) => ({ x: frame.x + frame.w * x, y: frame.y + frame.h * y, dx: x - 0.5, dy: y - 0.5 }));
 }
@@ -211,6 +211,80 @@ export interface Guides {
   missing: ReadonlySet<string>;
   gallery?: boolean;
   adjustment?: MediaAdjustment;
+  scale?: number;
+}
+
+const guideInk = '#373b34';
+const guideLight = '#d9e9df';
+
+function traceCorners(ctx: CanvasRenderingContext2D, { x, y, w, h }: Rect, length: number) {
+  for (const dx of [0, 1]) {
+    for (const dy of [0, 1]) {
+      const cx = x + dx * w;
+      const cy = y + dy * h;
+      ctx.moveTo(cx + (1 - 2 * dx) * length, cy);
+      ctx.lineTo(cx, cy);
+      ctx.lineTo(cx, cy + (1 - 2 * dy) * length);
+    }
+  }
+}
+
+export function rotationHandle(box: Rect, unit: number) {
+  return { x: box.x + box.w / 2, y: box.y + box.h + 12 * unit };
+}
+
+export function drawEditorSelection(ctx: CanvasRenderingContext2D, box: Rect, unit: number, transform = false) {
+  const outline = new Path2D();
+  outline.rect(box.x, box.y, box.w, box.h);
+  if (transform) {
+    const rotation = rotationHandle(box, unit);
+    outline.moveTo(rotation.x, box.y + box.h);
+    outline.lineTo(rotation.x, rotation.y);
+  }
+  ctx.strokeStyle = guideInk;
+  ctx.lineWidth = 2.5 * unit;
+  ctx.stroke(outline);
+  ctx.strokeStyle = guideLight;
+  ctx.lineWidth = unit;
+  ctx.stroke(outline);
+  if (!transform) return;
+
+  const handles = new Path2D();
+  const radius = Math.min(3.5 * unit, box.w / 5, box.h / 5);
+  for (const { x, y } of rectHandles(box)) {
+    handles.rect(x - radius, y - radius, 2 * radius, 2 * radius);
+  }
+  const rotation = rotationHandle(box, unit);
+  handles.moveTo(rotation.x + 4 * unit, rotation.y);
+  handles.arc(rotation.x, rotation.y, 4 * unit, 0, 2 * Math.PI);
+  ctx.fillStyle = guideLight;
+  ctx.fill(handles);
+  ctx.strokeStyle = guideInk;
+  ctx.lineWidth = unit;
+  ctx.stroke(handles);
+}
+
+function drawEmptyFrame(ctx: CanvasRenderingContext2D, box: Rect, unit: number) {
+  const { x, y, w, h } = box;
+  const size = Math.min(w, h);
+  ctx.strokeStyle = '#777a6f';
+  ctx.lineWidth = unit;
+  const inset = Math.min(5 * unit, size / 8);
+  ctx.beginPath();
+  traceCorners(ctx, { x: x + inset, y: y + inset, w: w - 2 * inset, h: h - 2 * inset }, Math.min(10 * unit, size / 6));
+  ctx.stroke();
+
+  const arm = Math.min(6 * unit, size / 4);
+  const cx = x + w / 2;
+  const cy = y + h / 2;
+  ctx.strokeStyle = guideInk;
+  ctx.lineWidth = 1.5 * unit;
+  ctx.beginPath();
+  ctx.moveTo(cx - arm, cy);
+  ctx.lineTo(cx + arm, cy);
+  ctx.moveTo(cx, cy - arm);
+  ctx.lineTo(cx, cy + arm);
+  ctx.stroke();
 }
 
 export function mediaSlotPath(slot: MediaSlot, frame: Rect): Path2D {
@@ -261,21 +335,34 @@ function drawDecorativeFrame(
     const missing = Boolean(frame.photoId && guides.missing.has(frame.photoId));
     if (!active && frame.photoId && !missing) continue;
     ctx.save();
-    ctx.strokeStyle = active ? '#e4d5ff' : (missing ? '#f5a18f' : '#8b859e');
-    ctx.lineWidth = (active || missing) ? 2 : 1;
-    if (!frame.photoId) ctx.setLineDash([4, 3]);
+    const unit = 1 / (guides.scale ?? 1);
     const path = mediaSlotPath(slot, frame);
+    if (!frame.photoId) {
+      ctx.save();
+      ctx.clip(path);
+      ctx.fillStyle = 'rgba(224, 222, 212, .84)';
+      ctx.fillRect(frame.x, frame.y, frame.w, frame.h);
+      drawEmptyFrame(ctx, frame, unit);
+      ctx.restore();
+    }
+    ctx.strokeStyle = missing ? '#f5a18f' : guideInk;
+    ctx.lineWidth = (active ? 2.5 : 1) * unit;
     ctx.stroke(path);
+    if (active) {
+      ctx.strokeStyle = guideLight;
+      ctx.lineWidth = unit;
+      ctx.stroke(path);
+    }
     if (missing) {
       ctx.clip(path);
       const x = frame.x + frame.w / 2;
       const y = frame.y + frame.h / 2;
       const radius = Math.min(9, frame.w / 4, frame.h / 4);
-      ctx.fillStyle = '#383447';
+      ctx.fillStyle = '#49362e';
       ctx.beginPath();
       ctx.arc(x, y, radius, 0, 2 * Math.PI);
       ctx.fill();
-      ctx.fillStyle = '#f5f1ff';
+      ctx.fillStyle = '#fff3e8';
       ctx.fillRect(x - radius * .09, y - radius * .49, radius * .18, radius * .59);
       ctx.beginPath();
       ctx.arc(x, y + radius * .37, radius * .11, 0, 2 * Math.PI);
@@ -284,39 +371,106 @@ function drawDecorativeFrame(
     ctx.restore();
     if (active && guides.adjustment?.id === frame.id && guides.adjustment.mode === 'crop') {
       const image = frame.photoId && imageFor(frame.photoId);
-      if (image) drawCropSelection(ctx, { ...frame, crop: guides.adjustment.crop }, image);
+      if (image) drawCropSelection(ctx, { ...frame, crop: guides.adjustment.crop }, image, unit);
     }
   }
 }
 
-function drawCropSelection(ctx: CanvasRenderingContext2D, frame: Frame, media: Media) {
+function drawCropSelection(ctx: CanvasRenderingContext2D, frame: Frame, media: Media, unit: number) {
   const { image, selection } = cropEditor(frame, media);
-  ctx.fillStyle = '#24212b';
+  ctx.fillStyle = '#202420';
   ctx.fillRect(frame.x, frame.y, layerWidth(frame), frame.h);
   ctx.drawImage(media, image.x, image.y, image.w, image.h);
-  ctx.strokeStyle = '#fffaf0';
-  ctx.strokeRect(selection.x, selection.y, selection.w, selection.h);
-  for (const handle of cropHandles(selection)) {
-    ctx.fillStyle = '#fffaf0';
+  drawEditorSelection(ctx, selection, unit, false);
+  for (const handle of rectHandles(selection)) {
+    ctx.fillStyle = guideLight;
     ctx.fillRect(handle.x - 4, handle.y - 4, 8, 8);
-    ctx.strokeStyle = '#645299';
+    ctx.strokeStyle = guideInk;
     ctx.strokeRect(handle.x - 4, handle.y - 4, 8, 8);
   }
+}
+
+const paperSides: Record<PaperEdge, readonly number[]> = {
+  torn: [0, 1, 2, 3], 'torn-left': [3], 'torn-right': [1], 'torn-sides': [1, 3], stamp: [0, 1, 2, 3],
+};
+
+function paperOutline(box: Rect, style: PaperEdge, width: number, opening: boolean) {
+  const sides = paperSides[style];
+  const bounds = [
+    sides.includes(0) ? width : 0, sides.includes(1) ? width : 0,
+    sides.includes(2) ? width : 0, sides.includes(3) ? width : 0,
+  ];
+  const [top, right, bottom, left] = bounds.map(value => opening ? value : 0);
+  const corners = [[box.x + left, box.y + top], [box.x + box.w - right, box.y + top],
+    [box.x + box.w - right, box.y + box.h - bottom], [box.x + left, box.y + box.h - bottom]];
+  const path = new Path2D();
+  path.moveTo(corners[0][0], corners[0][1]);
+  for (const [side, [x, y]] of corners.entries()) {
+    const [endX, endY] = corners[(side + 1) % corners.length];
+    const length = Math.hypot(endX - x, endY - y);
+    const dx = (endX - x) / length;
+    const dy = (endY - y) / length;
+    if (sides.includes(side)) {
+      if (style === 'stamp' && !opening) {
+        const count = Math.max(1, Math.min(512, Math.round(length / 7)));
+        const pitch = length / count;
+        const depth = Math.min(width * 0.65, pitch * 0.72);
+        for (let index = 0; index < count; index++) {
+          const middle = (index + 0.5) * pitch;
+          const end = (index + 1) * pitch;
+          path.quadraticCurveTo(x + dx * middle - dy * depth, y + dy * middle + dx * depth,
+            x + dx * end, y + dy * end);
+        }
+      } else if (style !== 'stamp') {
+        const steps = Math.min(768, Math.ceil(length / 0.9));
+        let seed = (side + 1) * 1297;
+        for (let index = 1; index < steps; index++) {
+          seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+          const distance = length * index / steps;
+          const wave = Math.sin(distance * 0.17 + side) + 0.55 * Math.sin(distance * 0.53);
+          const grain = (seed / 4294967296 - 0.5) * 0.2;
+          const offset = width * ((opening ? 0.05 : 0.26) + wave * (opening ? 0.09 : 0.11) + grain);
+          const depth = Math.max(opening ? -width * 0.2 : 0, offset) *
+            Math.min(1, distance / 2, (length - distance) / 2);
+          path.lineTo(x + dx * distance - dy * depth, y + dy * distance + dx * depth);
+        }
+      }
+    }
+    path.lineTo(endX, endY);
+  }
+  path.closePath();
+  return path;
 }
 
 export function drawFrame(ctx: CanvasRenderingContext2D, layer: Frame, image?: Media, guides?: Guides, tone = '#84939c') {
   const box = frameMediaBox(layer, 0);
   const { x, y, w, h } = box;
   const aperture = frameAperture(layer);
+  const paperWidth = Math.min(layer.borderWidth ?? 0, w / 4, h / 4);
+  const paper = !aperture && paperWidth > 0 ? layer.paperEdge : undefined;
   ctx.save();
-  ctx.beginPath();
-  if (aperture) {
-    for (const [vertexX, vertexY] of aperture) ctx.lineTo(vertexX, vertexY);
-    ctx.closePath();
+  if (paper) {
+    const opening = paperOutline(box, paper, paperWidth, true);
+    if (image || layer.fill || guides) {
+      const border = paperOutline(box, paper, paperWidth, false);
+      border.addPath(opening);
+      ctx.save();
+      ctx.clip(border, 'evenodd');
+      ctx.translate(x, y);
+      drawFill(ctx, { color: layer.border ?? '#f9f4e8', texture: 'cotton', intensity: 0.85 }, { x: 0, y: 0, w, h });
+      ctx.restore();
+    }
+    ctx.clip(opening);
   } else {
-    ctx.rect(x, y, w, h);
+    ctx.beginPath();
+    if (aperture) {
+      for (const [vertexX, vertexY] of aperture) ctx.lineTo(vertexX, vertexY);
+      ctx.closePath();
+    } else {
+      ctx.rect(x, y, w, h);
+    }
+    ctx.clip();
   }
-  ctx.clip();
   if (layer.fill) drawFill(ctx, layer.fill, box);
   if (image) {
     drawFrameImage(ctx, layer, image);
@@ -328,45 +482,28 @@ export function drawFrame(ctx: CanvasRenderingContext2D, layer: Frame, image?: M
       gradient.addColorStop(1, '#3f4a53');
       ctx.fillStyle = gradient;
     } else {
-      ctx.fillStyle = missing ? '#e6b7aa' : '#d5d3df';
+      ctx.fillStyle = missing ? '#e4c3b2' : '#dedbd1';
     }
     ctx.fillRect(x, y, w, h);
     const visible = Math.min(w, layer.x + layerWidth(layer) - x);
     if (!guides.gallery && visible > 0) {
-      const centerX = x + visible / 2;
-      const centerY = y + h / 2;
-      ctx.strokeStyle = missing ? '#985e50' : '#8b859e';
-      ctx.lineWidth = 1;
-      ctx.strokeRect(x + 0.5, y + 0.5, Math.max(0, visible - 1), Math.max(0, h - 1));
+      const unit = 1 / (guides.scale ?? 1);
       if (!layer.photoId) {
-        const radius = Math.min(16, visible / 4, h / 4);
-        ctx.fillStyle = '#383447';
-        ctx.beginPath();
-        ctx.arc(centerX, centerY, radius, 0, 2 * Math.PI);
-        ctx.fill();
-        const arm = radius * 0.42;
-        ctx.strokeStyle = '#f5f1ff';
-        ctx.lineWidth = Math.min(1.8, radius / 4);
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(centerX - arm, centerY);
-        ctx.lineTo(centerX + arm, centerY);
-        ctx.moveTo(centerX, centerY - arm);
-        ctx.lineTo(centerX, centerY + arm);
-        ctx.stroke();
-      } else if (visible > 54 && h > 34) {
-        ctx.fillStyle = '#383447';
-        ctx.font = '11px Arial, sans-serif';
+        const inset = aperture ? 0 : Math.min(layer.borderWidth ?? 0, visible / 4, h / 4);
+        drawEmptyFrame(ctx, { x: x + inset, y: y + inset, w: visible - 2 * inset, h: h - 2 * inset }, unit);
+      } else if (visible > 54 * unit && h > 34 * unit) {
+        ctx.fillStyle = missing ? '#49362e' : guideInk;
+        ctx.font = `${12 * unit}px -apple-system, "Segoe UI", sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(missing ? 'Missing original' : 'Loading…', centerX, centerY, visible - 12);
+        ctx.fillText(missing ? 'Missing original' : 'Loading…', x + visible / 2, y + h / 2, visible - 12);
       }
     }
   }
   ctx.restore();
   const artwork = layer.artworkId ? cameraArtwork.get(layer.artworkId) : undefined;
   if (artwork) ctx.drawImage(artwork, layer.x, layer.y, layer.w, layer.h);
-  if (layer.borderWidth && layer.border) {
+  if (!paper && layer.borderWidth && layer.border) {
     const inset = Math.min(layer.borderWidth, layer.w / 2, layer.h / 2);
     ctx.strokeStyle = layer.border;
     ctx.lineWidth = inset;
@@ -390,18 +527,25 @@ export function renderSlide(
   if (fill) drawFill(ctx, fill, slideBox);
 
   const galleryColors = ['#84939c', '#ac8776', '#7c8b80', '#b6a491', '#646f7b', '#a9afb2'];
-  for (const [index, original] of visibleLayers(composition).entries()) {
+  const placements = composition.layers.flatMap<{ layer: Exclude<Layer, Grid>; grid?: Grid }>(layer => layer.kind === 'grid'
+    ? gridFrames(layer).map(frame => ({ layer: frame, grid: layer }))
+    : [{ layer }]);
+  for (const [index, { layer: original, grid }] of placements.entries()) {
     const adjustment = guides?.adjustment;
     const layer = original.kind === 'frame' && adjustment?.id === original.id
       ? { ...original, crop: adjustment.crop }
       : original;
-    const rotation = layer.rotation ?? 0;
-    if (!layerIntersectsSlide(layer, slide, slideWidth)) continue;
+    if (!layerIntersectsSlide(layer, slide, slideWidth, grid)) continue;
     const { x, y, w, h } = layer;
     ctx.save();
-    if (rotation) {
+    if (grid?.rotation) {
+      ctx.translate(grid.x + grid.w / 2, grid.y + grid.h / 2);
+      ctx.rotate(grid.rotation);
+      ctx.translate(-grid.x - grid.w / 2, -grid.y - grid.h / 2);
+    }
+    if (layer.rotation) {
       ctx.translate(x + w / 2, y + h / 2);
-      ctx.rotate(rotation);
+      ctx.rotate(layer.rotation);
       ctx.translate(-x - w / 2, -y - h / 2);
     }
     if (layer.visibleWidth !== undefined) {
@@ -471,25 +615,14 @@ export function renderSlide(
       const image = layer.photoId ? imageFor(layer.photoId) : undefined;
       drawFrame(ctx, layer, image, guides, galleryColors[index % galleryColors.length]);
     }
-    if (guides?.active === layer.id) {
-      ctx.strokeStyle = '#645299';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(x, y, layerWidth(layer), h);
-      ctx.fillStyle = '#645299';
+    if (guides && guides.active === layer.id) {
+      const unit = 1 / (guides.scale ?? 1);
       const media = layer.kind === 'frame' && layer.photoId ? imageFor(layer.photoId) : undefined;
       if (adjustment?.mode === 'crop' && layer.kind === 'frame' && media) {
-        drawCropSelection(ctx, layer, media);
-      } else if (!adjustment) ctx.fillRect(x + layerWidth(layer) - 10, y + h - 10, 10, 10);
+        drawCropSelection(ctx, layer, media, unit);
+      } else if (adjustment) drawEditorSelection(ctx, { x, y, w: layerWidth(layer), h }, unit);
     }
     ctx.restore();
-  }
-  const grid = composition.layers.find(layer => layer.id === guides?.active && layer.kind === 'grid');
-  if (grid?.kind === 'grid') {
-    ctx.strokeStyle = '#645299';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(grid.x, grid.y, grid.w, grid.h);
-    ctx.fillStyle = '#645299';
-    ctx.fillRect(grid.x + grid.w - 10, grid.y + grid.h - 10, 10, 10);
   }
 }
 

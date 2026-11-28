@@ -731,7 +731,7 @@ test('fill all 20 Monthly slots, preserve a seam, relink, restore and export squ
   await page.getByRole('button', { name: 'Photos', exact: true }).click();
   await page.getByLabel('Project options').click();
   await page.getByRole('button', { name: 'Change template' }).click();
-  await expect(page.locator('.template-card')).toHaveCount(9);
+  await expect(page.locator('.template-card')).toHaveCount(23);
   await page.getByRole('button', { name: /^Monthly/ }).click();
   await page.getByRole('dialog', { name: 'Monthly' }).getByRole('button', { name: 'Use this template' }).click();
   await page.getByRole('button', { name: 'Apply template' }).click();
@@ -942,6 +942,11 @@ for (const viewport of [{ width: 760, height: 600 }, { width: 1340, height: 850 
     await library.getByRole('combobox', { name: 'Album' }).selectOption({ label: 'Panel shoot' });
     await library.getByRole('searchbox').fill('Photo');
     const results = library.locator('.tray-photos');
+    const thumbnails = results.locator('.thumbnail');
+    const firstThumbnail = await boundsInWindow(thumbnails.nth(0));
+    const secondRow = await boundsInWindow(thumbnails.nth(2));
+    expect(firstThumbnail.height).toBeGreaterThanOrEqual(85);
+    expect(secondRow.y).toBeGreaterThanOrEqual(firstThumbnail.bottom + 20);
     await results.evaluate((list) => { list.scrollTop = 180; });
     const browsePosition = await results.evaluate((list) => list.scrollTop);
     expect(browsePosition).toBeGreaterThan(0);
@@ -1270,6 +1275,7 @@ test('auditions three Originals across a cut and places different subsets from t
   const filter = picker.getByRole('combobox', { name: 'Filter' });
   const sort = picker.getByRole('combobox', { name: 'Sort' });
   const search = picker.getByRole('searchbox');
+  const zoom = picker.getByRole('slider', { name: 'Thumbnail size' });
   const scroll = () => results.evaluate((grid) => grid.scrollTop);
   const savedComposition = async () => (await savedLibrary()).projects[0].composition;
   const assertAlbumContext = async (position, selected) => {
@@ -1278,20 +1284,47 @@ test('auditions three Originals across a cut and places different subsets from t
     await expect(sort).toHaveValue('name-asc');
     await expect(search).toHaveValue('Photo');
     await expect(picker.getByRole('button', { name: `Use Photo ${selected}.png`, exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(zoom).toHaveValue('130');
     await expect.poll(scroll).toBe(position);
   };
 
   await openReplacement(page);
   await expect(album).toHaveValue('');
   await expect(picker.getByRole('button', { name: /^Use Photo/ })).toHaveCount(51);
-  await expect(picker.getByRole('button', { name: 'Use Photo 01.png', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  const currentChoice = picker.getByRole('button', { name: 'Use Photo 01.png', exact: true });
+  await expect(currentChoice).toHaveAttribute('aria-pressed', 'true');
+  await expect(currentChoice).toHaveAccessibleDescription('Currently placed');
+  await expect(search).toBeFocused();
+  const firstThumbnail = await results.locator('.thumbnail').first().boundingBox();
+  const nextRow = await results.locator('.thumbnail').nth(4).boundingBox();
+  expect(firstThumbnail.height).toBeGreaterThan(110);
+  expect(nextRow.y - firstThumbnail.y).toBeGreaterThan(firstThumbnail.height);
   await album.selectOption({ label: 'October shoot' });
   await expect(picker.getByRole('button', { name: /^Use Photo/ })).toHaveCount(50);
   await filter.selectOption('favorites');
   await sort.selectOption('name-asc');
   await search.fill('Photo');
   await expect(picker.getByRole('button', { name: /^Use Photo/ })).toHaveCount(40);
+  await expect(picker.getByText('40 items', { exact: true })).toBeVisible();
   expect((await savedComposition()).count).toBe(5);
+
+  const thumbnailWidth = () => results.locator('.thumbnail').first().evaluate((thumbnail) => thumbnail.clientWidth);
+  const defaultWidth = await thumbnailWidth();
+  await zoom.press('End');
+  await expect(zoom).toHaveAttribute('aria-valuetext', 'One at a time');
+  const singleWidth = await thumbnailWidth();
+  const viewport = await results.boundingBox();
+  const secondPhoto = results.getByRole('button', { name: 'Use Photo 02.png', exact: true });
+  expect((await secondPhoto.boundingBox()).y).toBeGreaterThanOrEqual(viewport.y + viewport.height);
+  await secondPhoto.scrollIntoViewIfNeeded();
+  await expect.poll(async () => Math.abs((await secondPhoto.boundingBox()).y - viewport.y)).toBeLessThan(5);
+  await zoom.press('ArrowLeft');
+  await expect(zoom).toHaveAttribute('aria-valuetext', '190%');
+  expect(await thumbnailWidth()).toBeGreaterThan(defaultWidth);
+  expect(await thumbnailWidth()).toBeLessThan(singleWidth);
+  await zoom.press('Home');
+  expect(await thumbnailWidth()).toBeLessThan(defaultWidth);
+  await zoom.fill('130');
 
   let position;
   for (const number of [30, 31, 32]) {
@@ -1672,6 +1705,26 @@ test('the compact catalog opens a full template preview and restores its place',
   await expect(monthly).toBeFocused();
 });
 
+test('Torn Postcards starts empty and its paper edges are editable and undoable', async ({ page }) => {
+  await mockDesktop(page, false);
+  await createCarousel(page, /^Torn Postcards.*4:5.*4 slides.*6 photo slots/, 'Paper study');
+  const layers = page.getByRole('group', { name: 'Select layer' });
+  await page.getByRole('button', { name: 'Layers', exact: true }).click();
+  const frames = layers.getByRole('button', { name: /^Frame / });
+  await expect(frames).toHaveCount(6);
+  await frames.first().click();
+  await propertiesToggle(page).click();
+  const style = page.getByRole('combobox', { name: 'Border style' });
+  await expect(style).toHaveValue('stamp');
+  await style.selectOption('torn');
+  const savedFrames = () => page.evaluate(() => JSON.parse(localStorage.getItem('synthetic-library')).projects[0]
+    .composition.layers.filter(layer => layer.kind === 'frame'));
+  await expect.poll(async () => (await savedFrames()).at(-1).paperEdge).toBe('torn');
+  expect((await savedFrames()).every(layer => !layer.photoId)).toBe(true);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(style).toHaveValue('stamp');
+});
+
 test('the compact Change template catalog previews and returns to its place offline', async ({ page, context }) => {
   await page.setViewportSize({ width: 760, height: 600 });
   await mockDesktop(page, false);
@@ -1682,7 +1735,7 @@ test('the compact Change template catalog previews and returns to its place offl
   await page.getByRole('button', { name: 'Change template' }).click();
 
   const catalog = page.getByRole('region', { name: 'Built-in templates' });
-  await expect(catalog.getByRole('button').getByText('Preview', { exact: true })).toHaveCount(9);
+  await expect(catalog.getByRole('button').getByText('Preview', { exact: true })).toHaveCount(23);
   const monthly = catalog.getByRole('button', { name: /^Monthly / });
   const preview = page.getByRole('dialog', { name: 'Monthly' });
   await monthly.focus();
@@ -1778,7 +1831,8 @@ test('a compact offline replacement can be canceled, applied empty, and restored
   await expect(zoom).toHaveValue('1.75');
 });
 
-test('all nine built-in templates have artwork on every slide while offline', async ({ page, context }) => {
+test('all built-in templates have artwork on every slide while offline', async ({ page, context }) => {
+  test.setTimeout(90_000);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await mockDesktop(page, false);
   await expect(page.getByRole('button', { name: 'Preview Paper Album' }).locator('canvas')).toHaveCount(2);
@@ -1789,12 +1843,19 @@ test('all nine built-in templates have artwork on every slide while offline', as
     ['Paper Album', '4:5', 5, 9], ['Wide to Detail', '4:5', 5, 7],
     ['Portrait', '4:5', 4, 4], ['Magazine', '4:5', 5, 6], ['Diptychs', '1:1', 4, 8],
     ['Travel Journal', '4:5', 6, 8], ['Contact Sheet', '4:5', 5, 10],
-    ['Photo Dump', '4:5', 7, 14], ['Monthly', '4:5', 8, 20],
+    ['Photo Dump', '4:5', 7, 14], ['Monthly', '4:5', 8, 20], ['Torn Postcards', '4:5', 4, 6],
+    ['Travel Collage', '4:5', 14, 19], ['Single Portrait', '4:5', 1, 1],
+    ['Diagonal Portraits', '4:5', 1, 2], ['Side-by-Side Portraits', '4:5', 1, 2],
+    ['Stacked Landscapes', '4:5', 1, 2], ['Single Landscape', '4:5', 1, 1],
+    ['Single Square', '4:5', 1, 1], ['Bordered Portrait', '4:5', 1, 1],
+    ['Bordered Stacked Landscapes', '4:5', 1, 2], ['Bordered Landscape', '4:5', 1, 1],
+    ['Bordered Square', '4:5', 1, 1], ['Inset Snapshot', '4:5', 1, 1],
+    ['Stacked Film Windows', '4:5', 1, 2],
   ];
   const catalog = page.getByRole('region', { name: 'Built-in templates' });
   await expect(catalog.getByRole('button')).toHaveCount(layouts.length);
   for (const [name, ratio, slides, slots] of layouts) {
-    const metadata = `${ratio} · ${slides} slides · ${slots} photo slots`;
+    const metadata = `${ratio} · ${slides} ${slides === 1 ? 'slide' : 'slides'} · ${slots} photo ${slots === 1 ? 'slot' : 'slots'}`;
     const card = catalog.getByRole('button', { name: new RegExp(`^${name} `) });
     await expect(card.getByText(metadata, { exact: true })).toBeVisible();
     await card.click();
@@ -2103,6 +2164,106 @@ test('dragging a frame is one undoable edit and redo survives reopening', async 
   await expect(x).toHaveValue(moved);
 });
 
+
+test('canvas selection resizes from all eight handles and rotates from the circle', async ({ page }) => {
+  await mockDesktop(page);
+  await importAll(page);
+  await createCarousel(page, /^Portrait/);
+
+  const host = page.getByLabel('Continuous canvas');
+  const artboard = host.locator('canvas').first();
+  const savedFrame = () => page.evaluate(() => JSON.parse(localStorage.getItem('synthetic-library')).projects[0].composition.layers[0]);
+  const original = await savedFrame();
+  const bounds = await artboard.boundingBox();
+  const scale = bounds.width / 360;
+  const position = (x, y) => ({ x: bounds.x + x * scale, y: bounds.y + y * scale });
+  const center = position(original.x + original.w / 2, original.y + original.h / 2);
+  await page.mouse.click(center.x, center.y);
+  await page.getByRole('button', { name: 'Use Photo 01.png' }).click();
+
+  const handles = [
+    [0, 0, 'nwse-resize'], [0.5, 0, 'ns-resize'], [1, 0, 'nesw-resize'],
+    [0, 0.5, 'ew-resize'], [1, 0.5, 'ew-resize'],
+    [0, 1, 'nesw-resize'], [0.5, 1, 'ns-resize'], [1, 1, 'nwse-resize'],
+  ];
+  const drag = async ({ x, y }, dx, dy, cursor) => {
+    await page.mouse.move(x, y);
+    await expect(host).toHaveCSS('cursor', cursor);
+    await page.mouse.down();
+    await page.mouse.move(x + dx, y + dy, { steps: 6 });
+    await page.mouse.up();
+  };
+  const undo = page.getByRole('button', { name: 'Undo', exact: true });
+  for (const [u, v, cursor] of handles) {
+    const dx = Math.sign(u - 0.5) * 20;
+    const dy = Math.sign(v - 0.5) * 20;
+    await drag(position(original.x + u * original.w, original.y + v * original.h), dx, dy, cursor);
+    await expect.poll(async () => {
+      const resized = await savedFrame();
+      return Math.max(
+        Math.abs(resized.w - original.w - Math.abs(dx) / scale),
+        Math.abs(resized.h - original.h - Math.abs(dy) / scale),
+        Math.abs(resized.x - original.x - Math.min(0, dx) / scale),
+        Math.abs(resized.y - original.y - Math.min(0, dy) / scale),
+      );
+    }).toBeLessThan(2);
+    await undo.click();
+    await expect.poll(async () => {
+      const { x, y, w, h } = await savedFrame();
+      return { x, y, w, h };
+    }).toEqual({ x: original.x, y: original.y, w: original.w, h: original.h });
+  }
+
+  const rotation = position(original.x + original.w / 2, original.y + original.h + 12 / scale);
+  await drag(rotation, (rotation.y - center.y) / 2, -(rotation.y - center.y) / 2, 'grab');
+  await expect.poll(async () => (await savedFrame()).rotation).toBeCloseTo(-Math.PI / 4, 1);
+  const rotated = await savedFrame();
+  expect([rotated.x, rotated.y, rotated.w, rotated.h]).toEqual([original.x, original.y, original.w, original.h]);
+  await undo.click();
+  await expect.poll(async () => (await savedFrame()).rotation).toBeUndefined();
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect.poll(async () => (await savedFrame()).rotation).toBeCloseTo(-Math.PI / 4, 1);
+});
+
+test('rotating a grid moves both its editable cells and their exported pixels', async ({ page }) => {
+  await mockDesktop(page);
+  await importAll(page);
+  await createCarousel(page, 'Blank 4:5');
+  await chooseEditorInsertion(page, 'Grid');
+  await page.getByRole('button', { name: 'Two columns', exact: true }).click();
+
+  const host = page.getByLabel('Continuous canvas');
+  const bounds = await host.locator('canvas').first().boundingBox();
+  const scale = bounds.width / 360;
+  const savedGrid = () => page.evaluate(() => JSON.parse(localStorage.getItem('synthetic-library')).projects[0].composition.layers[0]);
+  const grid = await savedGrid();
+  const cx = grid.x + grid.w / 2;
+  const cy = grid.y + grid.h / 2;
+  const radius = grid.h / 2 * scale + 12;
+  await page.mouse.move(bounds.x + cx * scale, bounds.y + cy * scale + radius);
+  await expect(host).toHaveCSS('cursor', 'grab');
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + cx * scale + radius, bounds.y + cy * scale, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(async () => (await savedGrid()).rotation).toBeCloseTo(-Math.PI / 2, 1);
+  const cell = (await savedGrid()).cells[0];
+  const rotatedCenter = { x: cx + (cell.y + cell.h / 2 - cy), y: cy - (cell.x + cell.w / 2 - cx) };
+  await page.mouse.click(bounds.x + rotatedCenter.x * scale, bounds.y + rotatedCenter.y * scale);
+  await page.getByRole('button', { name: 'Use Photo 01.png' }).click();
+  await expect.poll(async () => (await savedGrid()).cells[0].photoId).toBe('photo-1');
+
+  await expect(await exportDimensions(page)).toEqual([['01.jpg', 1080, 1350]]);
+  const color = await page.evaluate(async ({ x, y }) => {
+    const bytes = new Uint8Array(window.testDesktop.exports[0].bytes);
+    const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/jpeg' }));
+    const context = document.createElement('canvas').getContext('2d');
+    context.canvas.width = bitmap.width;
+    context.canvas.height = bitmap.height;
+    context.drawImage(bitmap, 0, 0);
+    return [...context.getImageData(x * 3, y * 3, 1, 1).data];
+  }, rotatedCenter);
+  expect(color[2]).toBeGreaterThan(color[0] + 45);
+});
 
 test('Export opens the folder picker first and cancellation writes nothing', async ({ page }) => {
   await mockDesktop(page);

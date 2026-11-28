@@ -1,9 +1,9 @@
 import { mediaDimensions } from './video';
 import type { Media } from './video';
 import { gridGeometry } from './grid';
-import { decorativeParent, decorativeSlots, defaultCrop, editGeometry, findLayer, gridFrames, layerWidth, loadCompositionAssets, rotatePoint, slideHeight, compositionSlideWidth } from './project';
-import type { Composition, Fill, Layer } from './project';
-import { cropEditor, cropHandles, frameMediaBox, frameMediaRotation, mediaCrop, mediaSlotPath, renderSlide } from './render';
+import { containingGrid, decorativeParent, decorativeSlots, defaultCrop, editGeometry, findLayer, gridFrames, layerWidth, loadCompositionAssets, rotatePoint, slideHeight, compositionSlideWidth } from './project';
+import type { Composition, Fill, Layer, Rect } from './project';
+import { cropEditor, drawEditorSelection, frameMediaBox, frameMediaRotation, mediaCrop, mediaSlotPath, rectHandles, renderSlide, rotationHandle } from './render';
 import type { Guides, MediaAdjustment } from './render';
 
 interface FilmOptions {
@@ -191,9 +191,79 @@ export function preview(host: HTMLElement, options: FilmOptions) {
   };
 }
 
+function resizeCursor(dx: number, dy: number, rotation = 0) {
+  const axis = Math.round((Math.atan2(dy, dx) + rotation) / (Math.PI / 4));
+  return ['ew-resize', 'nwse-resize', 'ns-resize', 'nesw-resize'][(axis % 4 + 4) % 4];
+}
+
+function resizeLayer(composition: Composition, layer: Layer, original: Layer, handle: { dx: number; dy: number }, dx: number, dy: number) {
+  const width = layerWidth(original);
+  const directionX = Math.sign(handle.dx);
+  const directionY = Math.sign(handle.dy);
+  const anchorX = 0.5 - handle.dx;
+  const anchorY = 0.5 - handle.dy;
+  const angle = original.rotation ?? 0;
+  const anchor = rotatePoint(original, original.x + width * anchorX, original.y + original.h * anchorY, angle);
+  const resized = { ...original };
+  editGeometry(composition, resized, {
+    w: directionX ? width + directionX * dx : undefined,
+    h: directionY ? original.h + directionY * dy : undefined,
+  });
+  const displaced = rotatePoint(resized, resized.x + layerWidth(resized) * anchorX, resized.y + resized.h * anchorY, angle);
+  editGeometry(composition, resized, { x: resized.x + anchor.x - displaced.x, y: resized.y + anchor.y - displaced.y });
+  const { x, y, w, h, visibleWidth } = resized;
+  Object.assign(layer, { x, y, w, h });
+  if (visibleWidth === undefined) delete layer.visibleWidth;
+  else layer.visibleWidth = visibleWidth;
+}
+
 export function studio(host: HTMLElement, actions: StudioActions) {
   const { composition, images, missing, size: width } = actions;
-  const { track, scale, redraw, dispose } = mountFilm(host, actions, actions.readOnly ? undefined : () => ({ missing, active: actions.active, adjustment: actions.adjustment }));
+  const { track, scale, redraw: redrawFilm, dispose } = mountFilm(host, actions, actions.readOnly ? undefined : () => ({
+    missing, active: actions.active, adjustment: actions.adjustment, scale: width / compositionSlideWidth(composition),
+  }));
+  const overlay = actions.readOnly ? undefined : document.createElement('canvas');
+  if (overlay) {
+    overlay.className = 'selection-overlay';
+    overlay.setAttribute('aria-hidden', 'true');
+    host.after(overlay);
+  }
+
+  function paintSelection() {
+    if (!overlay) return;
+    const ctx = overlay.getContext('2d')!;
+    const dpr = Math.min(2, devicePixelRatio || 1);
+    const width = Math.round(host.clientWidth * dpr);
+    const height = Math.round(host.clientHeight * dpr);
+    if (overlay.width !== width || overlay.height !== height) {
+      overlay.width = width;
+      overlay.height = height;
+    }
+    overlay.style.width = `${host.clientWidth}px`;
+    overlay.style.height = `${host.clientHeight}px`;
+    ctx.resetTransform();
+    ctx.clearRect(0, 0, width, height);
+    const selected = findLayer(composition, actions.active);
+    if (!selected || actions.adjustment || host.querySelector('.canvas-caption')) return;
+    const artboard = track.querySelector('canvas')!.getBoundingClientRect();
+    const viewport = host.getBoundingClientRect();
+    ctx.setTransform(scale * dpr, 0, 0, scale * dpr, (artboard.left - viewport.left) * dpr, (artboard.top - viewport.top) * dpr);
+    const standalone = composition.layers.includes(selected);
+    const pivot = selected.kind === 'frame' ? containingGrid(composition, selected) : undefined;
+    if (!standalone && !pivot) return;
+    const transform = pivot ?? selected;
+    const cx = transform.x + transform.w / 2;
+    const cy = transform.y + transform.h / 2;
+    ctx.translate(cx, cy);
+    ctx.rotate(transform.rotation ?? 0);
+    ctx.translate(-cx, -cy);
+    drawEditorSelection(ctx, { ...selected, w: layerWidth(selected) }, 1 / scale, standalone);
+  }
+
+  function redraw() {
+    redrawFilm();
+    paintSelection();
+  }
 
   function point(clientX: number, clientY: number) {
     const bounds = track.querySelector('canvas')?.getBoundingClientRect();
@@ -215,7 +285,9 @@ export function studio(host: HTMLElement, actions: StudioActions) {
         hitContext.isPointInPath(mediaSlotPath(slot, frame), local.x, local.y))?.frame ?? layer;
     }
     if (layer?.kind !== 'grid' || !cells) return layer;
-    return gridFrames(layer).find(cell => x >= cell.x && y >= cell.y && x <= cell.x + cell.w && y <= cell.y + cell.h) ?? layer;
+    const local = rotatePoint(layer, x, y, -(layer.rotation ?? 0));
+    return gridFrames(layer).find(cell => local.x >= cell.x && local.y >= cell.y &&
+      local.x <= cell.x + layerWidth(cell) && local.y <= cell.y + cell.h) ?? layer;
   }
 
   function go(index: number, smooth = true) {
@@ -227,6 +299,7 @@ export function studio(host: HTMLElement, actions: StudioActions) {
 
   let slide = actions.slide;
   host.onscroll = () => {
+    paintSelection();
     actions.viewportChanged();
     if (actions.overview) return;
     const index = Math.max(0, Math.min(composition.count - 1, Math.round(host.scrollLeft / width)));
@@ -236,10 +309,8 @@ export function studio(host: HTMLElement, actions: StudioActions) {
     }
   };
 
-  host.onpointerdown = (down) => {
-    if (actions.readOnly || down.button !== 0 || !(down.target instanceof HTMLCanvasElement)) return;
-    down.preventDefault();
-    const start = point(down.clientX, down.clientY);
+  function canvasInteraction(event: PointerEvent) {
+    const start = point(event.clientX, event.clientY);
     const selected = findLayer(composition, actions.active);
     const adjustment = actions.adjustment;
     const draft = adjustment && selected?.kind === 'frame' && selected.id === adjustment.id
@@ -247,41 +318,75 @@ export function studio(host: HTMLElement, actions: StudioActions) {
       : undefined;
     const selectedMedia = draft?.photoId ? images.get(draft.photoId) : undefined;
     const cropView = adjustment?.mode === 'crop' && draft && selectedMedia ? cropEditor(draft, selectedMedia) : undefined;
-    const cropParent = decorativeParent(composition, selected?.id) ?? selected;
+    const cropParent = selected?.kind === 'frame'
+      ? decorativeParent(composition, selected.id) ?? containingGrid(composition, selected) ?? selected : selected;
     const cropPoint = cropParent ? rotatePoint(cropParent, start.x, start.y, -(cropParent.rotation ?? 0)) : start;
-    const handle = cropView && cropHandles(cropView.selection)
+    const handle = cropView && rectHandles(cropView.selection)
       .find(handle => Math.hypot(cropPoint.x - handle.x, cropPoint.y - handle.y) <= 11);
     const grid = selected?.kind === 'grid' ? selected : undefined;
+    const box = selected && !adjustment && composition.layers.includes(selected) ? { ...selected, w: layerWidth(selected) } : undefined;
+    const near = ({ x, y }: Pick<Rect, 'x' | 'y'>) => Math.hypot(cropPoint.x - x, cropPoint.y - y);
+    const resize = box && rectHandles(box).reduce<ReturnType<typeof rectHandles>[number] | undefined>(
+      (nearest, handle) => near(handle) <= 6 / scale && (!nearest || near(handle) < near(nearest)) ? handle : nearest, undefined);
+    const rotate = box && near(rotationHandle(box, 1 / scale)) <= 6 / scale && !resize;
     const divider = grid && gridGeometry(grid.layout, grid.dividers).dividers.find(divider => {
       const x = grid.x + divider.x * grid.w / 100;
       const y = grid.y + divider.y * grid.h / 100;
       return divider.axis === 'x'
-        ? Math.abs(start.x - x) < 7 && start.y >= y && start.y <= y + divider.height * grid.h / 100
-        : Math.abs(start.y - y) < 7 && start.x >= x && start.x <= x + divider.width * grid.w / 100;
+        ? Math.abs(cropPoint.x - x) < 7 && cropPoint.y >= y && cropPoint.y <= y + divider.height * grid.h / 100
+        : Math.abs(cropPoint.y - y) < 7 && cropPoint.x >= x && cropPoint.x <= x + divider.width * grid.w / 100;
     });
-    const gridHandle = grid && Math.abs(start.x - grid.x - grid.w) <= 12 && Math.abs(start.y - grid.y - grid.h) <= 12;
     if (adjustment && (!draft || !selectedMedia || (!handle && (
       cropPoint.x < draft.x || cropPoint.x > draft.x + layerWidth(draft) ||
       cropPoint.y < draft.y || cropPoint.y > draft.y + draft.h
     )))) return;
-    const target = draft ?? (divider || gridHandle ? selected : hit(down.clientX, down.clientY, !down.shiftKey));
+    const target = draft ?? (divider || resize || rotate ? selected : hit(event.clientX, event.clientY, !event.shiftKey));
     const layer = draft ?? decorativeParent(composition, target?.id) ?? target;
+    const movable = layer && (layer.kind !== 'frame' || composition.layers.includes(layer));
+    const cursor = rotate ? 'grab'
+      : resize ? resizeCursor(resize.dx, resize.dy, selected?.rotation)
+      : divider ? resizeCursor(divider.axis === 'x' ? 1 : 0, divider.axis === 'y' ? 1 : 0, grid?.rotation)
+      : handle ? resizeCursor(handle.dx, handle.dy, cropParent?.rotation)
+      : adjustment ? 'grab'
+      : target?.kind === 'frame' && (!target.photoId || !movable) ? 'pointer'
+      : movable ? 'move' : 'default';
+    return { start, adjustment, selectedMedia, cropView, cropParent, cropPoint, handle, grid, divider, target, layer, resize, rotate, cursor };
+  }
+
+  function updateCursor(event: PointerEvent) {
+    const interaction = actions.readOnly ? undefined : canvasInteraction(event);
+    host.style.cursor = event.target instanceof HTMLCanvasElement || interaction?.resize || interaction?.rotate
+      ? interaction?.cursor ?? '' : '';
+  }
+  host.onpointermove = updateCursor;
+  host.onpointerleave = () => { if (!host.onpointerup) host.style.cursor = ''; };
+
+  host.onpointerdown = (down) => {
+    if (actions.readOnly || down.button !== 0 || host.onpointerup || host.querySelector('.canvas-caption')) return;
+    const interaction = canvasInteraction(down);
+    if (!interaction || (!(down.target instanceof HTMLCanvasElement) && !interaction.resize && !interaction.rotate)) return;
+    down.preventDefault();
+    const { start, adjustment, selectedMedia, cropView, cropParent, cropPoint, handle, grid, divider,
+      target, layer, resize, rotate, cursor } = interaction;
     const old = layer ? structuredClone(layer) : undefined;
-    const localStart = layer ? rotatePoint(layer, start.x, start.y, -(layer.rotation ?? 0)) : start;
-    const resize = layer && actions.active === layer.id && !adjustment &&
-      localStart.x >= layer.x + layerWidth(layer) - 12 && localStart.y >= layer.y + layer.h - 12;
+    const rotationAngle = (x: number, y: number, box: Rect) => Math.atan2(y - box.y - box.h / 2, x - box.x - box.w / 2);
+    const initialSelection = actions.active;
     let moved = false;
     host.setPointerCapture(down.pointerId);
     host.onpointermove = (event) => {
-      if (adjustment !== actions.adjustment) return;
+      if (event.pointerId !== down.pointerId || adjustment !== actions.adjustment) return;
       const dx = (event.clientX - down.clientX) / scale;
       const dy = (event.clientY - down.clientY) / scale;
       if (!moved && Math.hypot(dx, dy) < 4) return;
-      if (!moved && layer) actions.dragChanged(true);
+      if (!moved && layer) {
+        actions.dragChanged(true);
+        host.style.cursor = rotate || (adjustment && !handle) ? 'grabbing' : cursor === 'pointer' ? 'move' : cursor;
+      }
       moved = true;
       if (!layer || !old) return;
-      if (divider && grid) {
-        const step = divider.axis === 'x' ? dx * 100 / grid.w : dy * 100 / grid.h;
+      if (divider && grid && !resize && !rotate) {
+        const local = rotatePoint(grid, start.x + dx, start.y + dy, -(grid.rotation ?? 0));
+        const step = divider.axis === 'x' ? (local.x - cropPoint.x) * 100 / grid.w : (local.y - cropPoint.y) * 100 / grid.h;
         grid.dividers[divider.id] = Math.max(divider.min, Math.min(divider.max, divider.value + step / divider.length));
         redraw();
         return;
@@ -324,7 +429,10 @@ export function studio(host: HTMLElement, actions: StudioActions) {
         }
       } else if (resize) {
         const local = rotatePoint(old, start.x + dx, start.y + dy, -(old.rotation ?? 0));
-        editGeometry(composition, layer, { w: layerWidth(old) + local.x - localStart.x, h: old.h + local.y - localStart.y });
+        resizeLayer(composition, layer, old, resize, local.x - cropPoint.x, local.y - cropPoint.y);
+      } else if (rotate) {
+        const delta = rotationAngle(start.x + dx, start.y + dy, old) - rotationAngle(start.x, start.y, old);
+        layer.rotation = ((old.rotation ?? 0) + delta) % (2 * Math.PI);
       } else {
         editGeometry(composition, layer, { x: old.x + dx, y: old.y + dy });
       }
@@ -332,27 +440,47 @@ export function studio(host: HTMLElement, actions: StudioActions) {
     };
 
     const release = (event: PointerEvent) => {
-      host.onpointermove = host.onpointerup = host.onpointercancel = null;
+      if (event.pointerId !== down.pointerId) return;
+      host.onpointerup = host.onpointercancel = host.onlostpointercapture = null;
+      host.onpointermove = updateCursor;
+      host.style.cursor = '';
       if (moved && layer) actions.dragChanged(false);
       if (host.hasPointerCapture(event.pointerId)) host.releasePointerCapture(event.pointerId);
       if (adjustment) {
-        if (event.type === 'pointercancel' && old?.kind === 'frame') {
+        if (event.type !== 'pointerup' && old?.kind === 'frame') {
           adjustment.crop = old.crop;
           redraw();
         }
         if (handle && moved && adjustment === actions.adjustment) actions.cropBoundsChanged();
         return;
       }
+      if (event.type !== 'pointerup') {
+        if (moved && layer && old) {
+          Object.assign(layer, old);
+          if (old.rotation === undefined) delete layer.rotation;
+          if (old.visibleWidth === undefined) delete layer.visibleWidth;
+        }
+        actions.active = initialSelection;
+        redraw();
+        return;
+      }
       actions.select(moved ? layer : target);
       if (moved && layer) actions.commit();
-      if (!moved && target?.kind === 'frame' && !target.photoId && event.type !== 'pointercancel') actions.pick(target.id);
+      if (!moved && !resize && !rotate && target?.kind === 'frame' && !target.photoId) actions.pick(target.id);
     };
-    host.onpointerup = host.onpointercancel = release;
+    host.onpointerup = host.onpointercancel = host.onlostpointercapture = release;
   };
 
   go(slide, false);
+  paintSelection();
   return {
-    redraw, go, hit, dispose,
+    redraw, go, hit,
+    dispose: () => {
+      host.onpointerdown = host.onpointermove = host.onpointerup = host.onpointercancel = host.onpointerleave = host.onlostpointercapture = null;
+      host.style.cursor = '';
+      overlay?.remove();
+      dispose();
+    },
     select: (id?: string) => { actions.active = id; redraw(); },
     adjust: (adjustment?: MediaAdjustment) => { actions.adjustment = adjustment; redraw(); },
   };
