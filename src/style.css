@@ -1002,3 +1002,96 @@ button.subtle { background: transparent; border-color: transparent; }
 .photo-review-actions [data-review-action="skip"] { margin-inline-end: auto; }
 .photo-review-actions kbd { margin-inline-start: 5px; font-size: 0.9em; opacity: 0.8; }
 .photo-review-new { color: var(--accent); font-size: 12px; font-weight: 600; }
+
+.photo-review-comparing { width: min(1280px, calc(100% - 32px)); }
+.photo-review .photo-large[hidden], .photo-review-actions[hidden], .photo-compare[hidden] { display: none; }
+.photo-compare-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 10px;
+}
+.photo-compare-zoom { display: flex; align-items: center; gap: 5px; }
+.photo-compare-zoom [data-compare-scale] {
+  min-width: 46px;
+  margin-inline-end: 4px;
+  text-align: end;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.photo-compare-zoom button { min-width: 34px; }
+.photo-compare-panes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.photo-compare-pane { min-width: 0; }
+.photo-compare-viewport {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: clamp(140px, calc(100dvh - 288px), 680px);
+  background: var(--work);
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.import-photo-review .photo-compare-viewport { height: clamp(140px, calc(100dvh - 330px), 680px); }
+.photo-compare-viewport:focus-visible { outline-offset: -3px; }
+.photo-compare-zoomed .photo-compare-viewport { cursor: grab; touch-action: none; }
+.photo-compare-zoomed .photo-compare-dragging { cursor: grabbing; }
+.photo-compare-mat { position: absolute; inset: 50% auto auto 50%; user-select: none; }
+.photo-compare-mat img { display: block; width: 100%; height: 100%; }
+.photo-compare-details { display: flex; align-items: center; gap: 8px; padding-block: 8px; }
+.photo-compare-details button { padding-inline: 8px; }
+.photo-compare-details [data-compare-side] span {
+  display: inline-grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  border: 1px solid currentColor;
+  border-radius: 2px;
+  margin-inline-end: 3px;
+  font-size: 10px;
+  font-weight: 650;
+}
+.photo-compare-details [data-compare-shortlist]::before {
+  content: '✓';
+  display: inline-block;
+  margin-inline-end: 4px;
+  visibility: hidden;
+}
+.photo-compare-details [data-compare-shortlist][aria-pressed=true]::before { visibility: visible; }
+.photo-compare-filename { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.photo-compare-strip {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 4px;
+  margin-inline: -4px;
+}
+.photo-compare-strip button {
+  position: relative;
+  flex: 0 0 70px;
+  height: 54px;
+  padding: 2px;
+  background: var(--work);
+}
+.photo-compare-strip .photo-compare-other { border-color: var(--muted); }
+.photo-compare-thumb-image { display: block; height: 100%; }
+.photo-compare-thumb-image img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 2px;
+}
+.photo-compare-thumb-state:not(:empty) {
+  position: absolute;
+  inset: auto 3px 3px auto;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: var(--work);
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 650;
+}
+.photo-review-comparing .photo-review-caption { padding-bottom: 0; }
