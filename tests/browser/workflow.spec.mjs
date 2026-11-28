@@ -58,6 +58,9 @@ async function mockDesktop(page, openLibrary = true, photoColors = {}) {
             state.imageRequests.push(payload.photo.id);
             if (state.holdImages) await new Promise((resolve) => state.heldImages.push(resolve));
             return distinct.get(payload.photo.id) ?? (payload.photo.name.endsWith('.jpg') ? jpeg : image);
+          case 'analyze_photo_stacks':
+            return state.analyzeStacks ? state.analyzeStacks(payload.photos) : [];
+          case 'cancel_photo_stack_analysis': return;
           case 'missing_photos': return payload.photos.filter((photo) => state.missing.includes(photo.id)).map((photo) => photo.id);
           case 'relink_photos': {
             const linked = payload.photos.filter((photo) => state.missing.includes(photo.id)).map((photo) => ({ ...photo, path: photo.path.replace('/shoot/', '/moved/') }));
@@ -281,6 +284,88 @@ test('reviews the photos in an album and advances with a keyboard choice', async
   await expect(review.getByRole('button', { name: 'Remove from Shortlist' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(opener).toBeFocused();
+});
+
+test('reviews a Photo Stack without losing the current frame or an earlier choice', async ({ page }) => {
+  await mockDesktop(page);
+  await page.getByRole('button', { name: '+', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Name' }).fill('Kyoto');
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await page.evaluate(() => {
+    const state = window.testDesktop;
+    state.imported = state.photos.slice(0, 4);
+    state.analyzeStacks = photos => new Promise(resolve => {
+      state.finishAnalysis = () => resolve([photos.slice(0, 3).map(({ id }) => id)]);
+    });
+  });
+  await importAll(page);
+  const opener = page.getByRole('button', { name: 'Review album' });
+  await opener.click();
+
+  const review = page.getByRole('dialog', { name: 'Review Kyoto' });
+  await expect(review.getByRole('img', { name: 'Photo 01.png' })).toBeVisible();
+  await expect(review.getByText('Looking for similar photos…')).toBeVisible();
+  await page.keyboard.press('s');
+  await expect(review.getByRole('img', { name: 'Photo 02.png' })).toBeVisible();
+  await page.evaluate(() => window.testDesktop.finishAnalysis());
+
+  await expect(review.getByText('Frame 2 of 3', { exact: true })).toBeVisible();
+  await expect(review.getByText('Looking for similar photos…')).toBeHidden();
+  await expect(review.getByRole('img', { name: 'Photo 02.png' })).toBeVisible();
+  await expect(review.getByText('1 in Shortlist', { exact: true })).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  await expect(review.getByRole('img', { name: 'Photo 03.png' })).toBeVisible();
+  await review.getByRole('button', { name: 'Back to stack', exact: true }).click();
+  await expect(review.getByRole('img', { name: 'Photo 01.png' })).toBeVisible();
+  await expect(review.getByText('3 frames', { exact: true })).toBeVisible();
+  await expect(review.getByText('1 of 2', { exact: true })).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  await expect(review.getByRole('img', { name: 'Photo 04.png' })).toBeVisible();
+  await page.keyboard.press('ArrowLeft');
+  await review.getByRole('button', { name: 'Open stack', exact: true }).click();
+  await expect(review.getByRole('button', { name: 'Remove from Shortlist', exact: true })).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  await review.getByRole('button', { name: 'Add to Shortlist', exact: true }).click();
+  await expect(review.getByText('2 in Shortlist', { exact: true })).toBeVisible();
+
+  await page.keyboard.press('Escape');
+  await opener.click();
+  await expect(review.getByRole('img', { name: 'Photo 02.png' })).toBeVisible();
+  await page.evaluate(() => window.testDesktop.finishAnalysis());
+  await expect(review.getByText('Frame 2 of 3', { exact: true })).toBeVisible();
+  await expect(review.getByText('2 in Shortlist', { exact: true })).toBeVisible();
+});
+
+test('keeps reviewing individual photos after analysis fails and an earlier result arrives', async ({ page }) => {
+  await mockDesktop(page);
+  await page.getByRole('button', { name: '+', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Name' }).fill('Kyoto');
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await importAll(page);
+  await page.evaluate(() => {
+    const state = window.testDesktop;
+    state.analyzeStacks = photos => {
+      if (state.completeEarlierAnalysis) return Promise.reject(new Error('Analysis unavailable'));
+      return new Promise(resolve => {
+        state.completeEarlierAnalysis = () => resolve([photos.map(({ id }) => id)]);
+      });
+    };
+  });
+
+  const opener = page.getByRole('button', { name: 'Review album' });
+  await opener.click();
+  const review = page.getByRole('dialog', { name: 'Review Kyoto' });
+  await expect(review.getByRole('img', { name: 'Photo 01.png' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await opener.click();
+  await page.evaluate(() => window.testDesktop.completeEarlierAnalysis());
+
+  await expect(review.getByRole('img', { name: 'Photo 01.png' })).toBeVisible();
+  await page.keyboard.press('s');
+  await expect(review.getByText('2 of 3', { exact: true })).toBeVisible();
+  await expect(review.getByText('Looking for similar photos…')).toBeHidden();
+  await expect(review.getByRole('img', { name: 'Photo 02.png' })).toBeVisible();
+  await expect(review.getByText('1 in Shortlist', { exact: true })).toBeVisible();
 });
 
 test('resumes an album review after reopening Ritagli and identifies a newly imported photo', async ({ page }) => {

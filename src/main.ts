@@ -1963,8 +1963,8 @@ function reviewAlbum() {
     initialPhotoId: album.review.currentPhotoId,
     newPhotoIds: ids.filter((id) => !known.has(id)),
     isUnavailable: (id) => missing.has(id),
-    onChange: ({ currentPhotoId, shortlisted, reviewedPhotoId }) => {
-      known.add(reviewedPhotoId);
+    onChange: ({ currentPhotoId, shortlisted, reviewedPhotoIds }) => {
+      reviewedPhotoIds.forEach((id) => known.add(id));
       album.review = { currentPhotoId, knownPhotoIds: [...known] };
       album.shortlist = shortlisted;
       void persist();
