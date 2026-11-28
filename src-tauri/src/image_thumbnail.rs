@@ -13,20 +13,14 @@ unsafe extern "C" {
 }
 
 unsafe extern "C" {
-    fn contact_sheet_jpeg_thumbnail(path: *const c_char, size: u32) -> *const c_void;
+    fn contact_sheet_image_thumbnail(path: *const c_char, size: u32) -> *const c_void;
 }
 
 pub fn load(path: &Path, size: u32) -> Option<Vec<u8>> {
-    let extension = path.extension()?.to_str()?;
-    if size > 320
-        || !(extension.eq_ignore_ascii_case("jpeg") || extension.eq_ignore_ascii_case("jpg"))
-    {
-        return None;
-    }
     let path = CString::new(path.as_os_str().as_bytes()).ok()?;
     // Image I/O returns one retained CFData value. Copy its bytes before releasing it.
     unsafe {
-        let data = contact_sheet_jpeg_thumbnail(path.as_ptr(), size);
+        let data = contact_sheet_image_thumbnail(path.as_ptr(), size);
         if data.is_null() {
             return None;
         }

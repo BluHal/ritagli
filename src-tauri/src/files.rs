@@ -292,7 +292,7 @@ pub fn photo_image(cache: &Path, path: &Path, size: Option<u32>) -> Result<Vec<u
         Ok(bytes)
     };
     #[cfg(target_os = "macos")]
-    let native_thumbnail = crate::jpeg_thumbnail::load(path, size);
+    let native_thumbnail = crate::image_thumbnail::load(path, size);
     #[cfg(not(target_os = "macos"))]
     let native_thumbnail = None;
     let bytes = match native_thumbnail {
@@ -478,19 +478,40 @@ mod tests {
                 0, 0,
             ])
             .unwrap();
-        encoder.encode_image(&RgbImage::new(640, 480)).unwrap();
+        encoder.encode_image(&RgbImage::new(1500, 1200)).unwrap();
         fs::write(&source, &original).unwrap();
 
         let native =
-            crate::jpeg_thumbnail::load(&source, 320).expect("expected a native thumbnail");
+            crate::image_thumbnail::load(&source, 1250).expect("expected a native thumbnail");
         assert_eq!(
             image::load_from_memory(&native).unwrap().dimensions(),
-            (240, 320)
+            (1000, 1250)
         );
-        let thumbnail = photo_image(&cache, &source, Some(320))?;
+        let thumbnail = photo_image(&cache, &source, Some(1250))?;
         assert_eq!(thumbnail, native);
-        assert_eq!(photo_image(&cache, &source, Some(320))?, thumbnail);
+        assert_eq!(photo_image(&cache, &source, Some(1250))?, thumbnail);
         assert_eq!(photo_image(&cache, &source, None)?, original);
+        Ok(())
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn native_png_thumbnails_keep_transparency_at_editor_size() -> Result<()> {
+        let root = tempdir().unwrap();
+        let source = root.path().join("transparent.png");
+        let mut pixels = image::RgbaImage::from_pixel(1600, 800, image::Rgba([60, 120, 180, 128]));
+        pixels.put_pixel(0, 0, image::Rgba([0, 0, 0, 0]));
+        pixels.save(&source).unwrap();
+
+        let thumbnail =
+            crate::image_thumbnail::load(&source, 1250).expect("expected a native thumbnail");
+        let decoded = image::load_from_memory(&thumbnail).unwrap().to_rgba8();
+        assert_eq!(decoded.dimensions(), (1250, 625));
+        assert_eq!(decoded.get_pixel(500, 250).0[3], 128);
+        assert_eq!(
+            photo_image(&root.path().join("cache"), &source, Some(1250))?,
+            thumbnail
+        );
         Ok(())
     }
 

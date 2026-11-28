@@ -127,6 +127,67 @@ function propertiesToggle(page) {
   return page.getByRole('group', { name: 'Workspace panels' }).getByRole('button', { name: 'Properties', exact: true });
 }
 
+test('preserves the visible photo at maximum picker zoom and upgrades the same placement', async ({ page }) => {
+  await mockDesktop(page);
+  await importAll(page);
+  await createCarousel(page, /^Portrait 4:5/, 'Photo latency probe');
+  await chooseEditorInsertion(page, 'Media');
+  const picker = page.getByRole('dialog', { name: 'Photo Library picker' });
+  const card = picker.getByRole('button', { name: 'Use Photo 01.png', exact: true });
+  const thumbnail = card.locator('.thumbnail canvas');
+  await expect(thumbnail).toHaveJSProperty('width', 600);
+
+  await page.evaluate(() => {
+    const invoke = window.__TAURI_INTERNALS__.invoke;
+    const sharp = document.createElement('canvas');
+    sharp.width = 1250;
+    sharp.height = 750;
+    const context = sharp.getContext('2d');
+    context.fillStyle = '#b84854';
+    context.fillRect(0, 0, sharp.width, sharp.height);
+    const sharpBytes = new Promise(resolve => sharp.toBlob(async blob => resolve(await blob.arrayBuffer()), 'image/png'));
+    const permits = [];
+    const released = new Set();
+    window.testDesktop.releaseSharp = size => {
+      released.add(size);
+      for (const request of permits) if (request.size === size) request.resolve();
+    };
+    window.testDesktop.sharpRequests = [];
+    window.__TAURI_INTERNALS__.invoke = async (command, payload) => {
+      if (command !== 'photo_image' || payload.size <= 320 || payload.size === undefined) return invoke(command, payload);
+      window.testDesktop.sharpRequests.push(payload.size);
+      if (!released.has(payload.size)) await new Promise(resolve => permits.push({ size: payload.size, resolve }));
+      return sharpBytes;
+    };
+    const draw = CanvasRenderingContext2D.prototype.drawImage;
+    window.testDesktop.editorPhotoWidths = [];
+    CanvasRenderingContext2D.prototype.drawImage = function (source, ...args) {
+      const result = draw.call(this, source, ...args);
+      if (source instanceof HTMLImageElement && this.canvas.closest('#canvas-host')) {
+        window.testDesktop.editorPhotoWidths.push(source.naturalWidth);
+      }
+      return result;
+    };
+  });
+
+  const widthDuringZoom = await picker.getByRole('slider', { name: 'Thumbnail size' }).evaluate(slider => {
+    slider.value = slider.max;
+    slider.dispatchEvent(new Event('input', { bubbles: true }));
+    return slider.closest('dialog').querySelector('[data-thumbnail="photo-1"] canvas')?.width;
+  });
+  expect(widthDuringZoom).toBe(600);
+  await expect(thumbnail).toHaveJSProperty('width', 600, { timeout: 500 });
+  await card.click();
+  const paintedWidths = () => page.evaluate(() => window.testDesktop.editorPhotoWidths);
+  await expect.poll(paintedWidths, { timeout: 500 }).toContain(600);
+  await page.evaluate(() => window.testDesktop.releaseSharp(1250));
+  await expect.poll(paintedWidths).toContain(1250);
+  expect(await page.evaluate(() => window.testDesktop.sharpRequests)).toEqual([1250]);
+
+  await chooseEditorInsertion(page, 'Media');
+  await expect(thumbnail).toHaveJSProperty('width', 1250, { timeout: 500 });
+});
+
 test('registers selected originals and leaves canceled candidates out of the library', async ({ page }) => {
   await mockDesktop(page);
   await page.evaluate(() => {

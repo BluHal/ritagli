@@ -28,6 +28,40 @@ An isolated release-profile Tauri run imported 1,674 paths linked to eight disti
 
 A WebKit regression test holds four requests in progress while jumping to the end of a 1,674-photo grid. When those requests finish, the next four serve the newly visible area.
 
+### Photo placement and maximum picker zoom
+
+The editor and the picker at maximum zoom share a 1250-pixel rendition. A
+WebKit regression test holds the sharp response while switching to maximum
+zoom, checks that the existing thumbnail remains on screen, then places the
+same photo. The canvas paints the thumbnail and both views reuse the one sharp
+request.
+
+On an Apple M4 Pro running macOS 27.2.1, five direct Apple Image I/O runs created
+a 1250-pixel rendition from synthetic 6000 × 4000 files. JPEG decoding and
+encoding took 45–116 ms. A partially transparent PNG took 194–243 ms. These
+measurements cover rendition generation. The 500 ms input-to-render target
+still needs first-placement and maximum-zoom measurements in an active native
+window with cold and populated application caches, followed by Windows
+validation.
+
+### Video placement and maximum picker zoom
+
+Playwright WebKit exercised both flows on the same Mac with real H.264
+decoding. The test bridge read the entire MP4 over localhost in place of
+Tauri IPC. Each measurement covers three runs from the input to a rendered
+frame. The short 1080p fixture is 8.5 KiB. The 4K fixture is padded to 125 MiB
+with an MP4 free-space box to exercise near-limit file transfer.
+
+| Fixture | Maximum zoom, cold poster cache | Reopened at maximum zoom, cached poster | First canvas frame, cold | Canvas after viewing the poster |
+| --- | ---: | ---: | ---: | ---: |
+| 1080p | 142–159 ms | 32–33 ms | 110–112 ms | 99–100 ms |
+| 4K, 125 MiB | 227–1,227 ms | 31–33 ms | 213–220 ms | 207–226 ms |
+
+Two of the three cold 4K poster runs finished below 500 ms. The third took
+1,227 ms. Reopening the picker reused its decoded poster. Placement still read
+the entire MP4 after the poster appeared. Native timings with the actual Tauri
+bridge remain pending on macOS and Windows.
+
 ## Windows
 
 The Microsoft Windows installer and the WebView2 workflow remain unverified. Repeat the native import, relink, Monthly stress test, and export checks on Windows before confirming the stack across both target platforms.
