@@ -708,6 +708,7 @@ dialog form button { justify-self: end; }
 .import-destination label[hidden], .import-candidate-detail [hidden] { display: none; }
 .import-review .modal-actions { margin-top: 12px; }
 .import-review .picker-card { align-self: start; }
+.import-photo-actions { flex: none; margin-top: 0; }
 .import-candidate-detail { display: block; color: var(--muted); padding: 0 3px 3px; font-size: 12px; }
 .picker-empty { padding: 14px; background: var(--work); border-radius: 6px; }
 .placement-picker[open] {
@@ -989,6 +990,7 @@ button.subtle { background: transparent; border-color: transparent; }
 
 .photo-review-dialog { width: min(1000px, calc(100% - 32px)); }
 .photo-review .photo-large { grid-template-rows: minmax(0, 1fr); height: clamp(200px, calc(100dvh - 210px), 650px); }
+.import-photo-review .photo-large { height: clamp(200px, calc(100dvh - 258px), 650px); }
 .photo-review .photo-large img { max-height: 100%; min-height: 0; }
 .photo-review-caption { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 14px; padding-block: 12px; color: var(--muted); }
 .photo-review-caption [data-photo-review-name] { color: var(--ink); overflow-wrap: anywhere; }

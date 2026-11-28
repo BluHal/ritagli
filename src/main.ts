@@ -116,6 +116,7 @@ type ImportReview = {
   candidates: Photo[];
   selected: Set<Photo>;
   onClose?: (entries?: Photo[]) => void;
+  finishPhotoSelection?: () => void;
   entries?: Photo[];
   opener?: HTMLElement;
 };
@@ -1811,9 +1812,9 @@ function openModal(contents: string, name: string, className = '', descriptionId
   else modal.querySelector<HTMLButtonElement>('button')?.focus();
 }
 
-function modalHeading(title: string, subtitle = '', closeButton = true) {
+function modalHeading(title: string, subtitle = '', closeButton = true, actions = '') {
   return `<div class="modal-heading"><div><h2>${escape(title)}</h2>${subtitle ? `<p>${escape(subtitle)}</p>` : ''}</div>
-    ${closeButton ? button('close', 'Close') : ''}</div>`;
+    ${closeButton ? button('close', 'Close') : actions}</div>`;
 }
 
 const assetPickerTitles: Record<AssetType, string> = {
@@ -1940,10 +1941,18 @@ function askName(title: string, action: string, value: string) {
   modal.querySelector('input')?.select();
 }
 
-function openPhotoReview(title: string, options: PhotoReviewOptions, onClose?: () => void) {
+function openPhotoReview(
+  title: string,
+  options: PhotoReviewOptions,
+  onClose?: () => void,
+  completion?: { instructions: string; actions: string },
+) {
   if (!options.photos.length) return;
-  openModal(`${modalHeading(title)}<div class="photo-review"></div>`, title, 'photo-review-dialog');
+  const heading = modalHeading(title, completion?.instructions, !completion, completion?.actions);
+  const className = completion ? 'photo-review-dialog import-photo-review' : 'photo-review-dialog';
+  openModal(`${heading}<div class="photo-review"></div>`, title, className);
   photoReview = { ...mountPhotoReview(modal, options), onClose };
+  modal.scrollTop = 0;
 }
 
 function reviewAlbum() {
@@ -2349,6 +2358,7 @@ function drawImportReview(review: ImportReview) {
     <div class="modal-actions selection-actions">
       ${count ? '<span id="import-count" aria-live="polite">0 selected</span>' : ''}
       ${button('close', 'Cancel')}
+      ${count ? '<button type="button" data-action="review-import-photos" hidden>Review photos</button>' : ''}
       ${count ? button('register-import:selected', 'Import selected', '', true) + button('register-import:all', 'Import all', 'primary') : ''}
     </div>`, 'Review import', 'picker-dialog import-review');
   if (count) {
@@ -2385,8 +2395,9 @@ function updateImportDestination() {
 }
 
 function updateImportActions() {
-  const count = importReview!.selected.size;
-  const { newName } = importDestination();
+  const { candidates, selected: checked } = importReview!;
+  const count = checked.size;
+  const { album, newName } = importDestination();
   const valid = newName !== '';
   modal.querySelector('#import-count')!.textContent = `${count.toLocaleString()} selected`;
   const selected = modal.querySelector<HTMLButtonElement>('[data-action="register-import:selected"]')!;
@@ -2395,6 +2406,10 @@ function updateImportActions() {
   all.disabled = !valid;
   selected.classList.toggle('primary', !!count);
   all.classList.toggle('primary', !count);
+  const reviewPhotos = modal.querySelector<HTMLButtonElement>('[data-action="review-import-photos"]')!;
+  reviewPhotos.hidden = (!album && newName === undefined) ||
+    !candidates.some((photo) => (!count || checked.has(photo)) && !isClip(photo));
+  reviewPhotos.disabled = !valid;
 }
 
 async function importPaths(paths: string[]) {
@@ -2442,23 +2457,71 @@ function registerImport(candidates: Photo[]) {
   return { entries, added };
 }
 
-function finishImport(scope: string) {
+function reviewImportPhotos() {
+  const review = importReview;
+  if (!review) return;
+  const destination = importDestination();
+  const name = destination.album?.name ?? destination.newName;
+  if (!name) return;
+  const candidates = review.selected.size ? review.candidates.filter((photo) => review.selected.has(photo)) : review.candidates;
+  const photos = candidates.filter((photo) => !isClip(photo));
+  if (!photos.length) return;
+  let shortlisted: readonly string[] = [];
+  openPhotoReview(`Review photos for ${name}`, {
+    photos,
+    shortlisted: [],
+    isUnavailable: () => false,
+    onChange: (state) => { shortlisted = state.shortlisted; },
+  }, undefined, {
+    instructions: candidates.length > photos.length
+      ? 'The full batch goes to the Library. Your Shortlist choices and the videos join the album.'
+      : 'The full batch goes to the Library. Your Shortlist choices join the album.',
+    actions: `<div class="modal-actions import-photo-actions">
+      ${button('close', 'Cancel')}
+      ${button('finish-photo-import', 'Finish import', 'primary')}
+    </div>`,
+  });
+  review.finishPhotoSelection = () => finishImport(review, candidates, destination, new Set(shortlisted));
+}
+
+function importWithoutPhotoSelection(scope: string) {
   const review = importReview;
   if (!review || !modal.open) return;
   const candidates = scope === 'all' ? review.candidates : review.candidates.filter((photo) => review.selected.has(photo));
-  const { album: destination, newName } = importDestination();
-  if (!candidates.length || newName === '') return;
+  finishImport(review, candidates, importDestination());
+}
+
+function finishImport(
+  review: ImportReview,
+  candidates: Photo[],
+  { album: destination, newName }: ReturnType<typeof importDestination>,
+  shortlisted?: ReadonlySet<string>,
+) {
+  if (!modal.open || importReview !== review || !candidates.length || newName === '') return;
   const album = newName ? createAlbum(newName) : destination;
   const { entries, added } = registerImport(candidates);
   let memberships = 0;
+  let albumEntries = 0;
+  let shortlistChanged = false;
   if (album) {
     const ids = new Set(album.photos);
     const previousCount = ids.size;
-    for (const entry of entries) ids.add(entry.id);
+    const shortlist = new Set(album.shortlist);
+    const previousShortlistCount = shortlist.size;
+    const included = new Set<string>();
+    for (const [index, entry] of entries.entries()) {
+      const selected = shortlisted?.has(candidates[index].id);
+      if (!shortlisted || selected || isClip(entry)) included.add(entry.id);
+      if (selected) shortlist.add(entry.id);
+    }
+    albumEntries = included.size;
+    for (const id of included) ids.add(id);
     memberships = ids.size - previousCount;
     album.photos = [...ids];
+    shortlistChanged = shortlist.size !== previousShortlistCount;
+    if (shortlistChanged) album.shortlist = [...shortlist];
   }
-  if (added || memberships) persist();
+  if (added || memberships || shortlistChanged || newName) persist();
   review.entries = entries;
   modal.close();
   if (view === 'editor') {
@@ -2477,9 +2540,9 @@ function finishImport(scope: string) {
   const libraryResult = added
     ? `Imported ${added} ${added === 1 ? 'photo' : 'photos'}.${reused ? ` ${reused} already in the Library.` : ''}`
     : `${reused === 1 ? 'This original is' : 'These originals are'} already in the Library.`;
-  const albumResult = album ? memberships
+  const albumResult = album && albumEntries ? memberships
     ? ` Added ${memberships} to ${album.name}.`
-    : ` ${new Set(entries.map((entry) => entry.id)).size} already in ${album.name}.` : '';
+    : ` ${albumEntries} already in ${album.name}.` : '';
   announce(libraryResult + albumResult);
   void refreshMissing().catch(report);
 }
@@ -2808,7 +2871,9 @@ async function act(action: string) {
       await importPaths(Array.isArray(paths) ? paths : paths ? [paths] : []);
       break;
     }
-    case 'register-import': finishImport(arg); break;
+    case 'register-import': importWithoutPhotoSelection(arg); break;
+    case 'review-import-photos': reviewImportPhotos(); break;
+    case 'finish-photo-import': importReview?.finishPhotoSelection?.(); break;
     case 'import-folder': {
       const path = await files.pickFolder();
       if (typeof path === 'string') await importPaths([path]);
