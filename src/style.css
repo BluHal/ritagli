@@ -350,6 +350,13 @@ button.destructive:hover:not(:disabled) { color: #fff2ee; background: #663838; b
   color: var(--accent);
 }
 .editor-heading .primary { padding-inline: 14px; }
+.export-control { display: flex; align-items: center; gap: 2px; }
+.export-options { position: relative; }
+.export-options .header-popover { inset-inline: auto 0; min-width: max-content; }
+.export-options .header-popover button { background: transparent; border-color: transparent; text-align: start; }
+.export-options .header-popover button:hover { background: var(--quiet); }
+.editing .editor-heading .export-options .editor-button { width: 29px; min-width: 29px; padding-inline: 0; }
+.export-options .editor-button svg { width: 15px; }
 .project-menu, .add-control, .project-format-control { position: relative; }
 .project-menu summary {
   display: grid;
@@ -879,6 +886,15 @@ dialog form button { justify-self: end; }
 .editing dialog::backdrop { background: #0b0b12d9; }
 .editing dialog .modal-heading h2 { font-family: inherit; font-size: 19px; font-weight: 620; line-height: 1.3; }
 .editing .swipe-dialog { width: min(740px, calc(100% - 32px)); }
+.editing .stories-dialog { width: min(480px, calc(100% - 32px)); }
+.stories-stage { position: relative; display: grid; place-items: center; background: var(--work); }
+.stories-stage canvas { display: block; height: min(50dvh, 480px); width: auto; max-width: 100%; cursor: pointer; }
+.stories-status { position: absolute; margin: 12px; padding: 10px 14px; background: var(--panel); text-align: center; }
+.stories-transport { display: flex; align-items: center; justify-content: center; gap: 6px; margin-block: 9px 13px; }
+.stories-transport [data-action="story-playback"] { min-width: 84px; justify-content: center; }
+.stories-counter { min-width: 5ch; margin-inline-start: 8px; text-align: center; font-variant-numeric: tabular-nums; }
+.stories-actions { align-items: center; justify-content: flex-end; border-top: 1px solid var(--line); padding-top: 12px; }
+.stories-actions p { margin: 0 auto 0 0; font-size: 13px; }
 @media (max-width: 680px) {
   .editor-body { position: relative; }
   .editor-tray, .inspector { position: absolute; inset-block: 0; z-index: 2; width: min(235px, 65%); }
