@@ -511,6 +511,40 @@ export function drawFrame(ctx: CanvasRenderingContext2D, layer: Frame, image?: M
   }
 }
 
+export function drawPaperSticker(ctx: CanvasRenderingContext2D, style: NonNullable<Extract<Layer, { kind: 'paper-tape' }>['style']>, { x, y, w, h }: Rect) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(w, h);
+  ctx.fillStyle = 'rgba(202, 167, 117, 0.84)';
+  ctx.beginPath();
+  ctx.moveTo(0.02, 0.2);
+  ctx.lineTo(1, 0);
+  ctx.lineTo(0.96, 0.35);
+  ctx.lineTo(1, 0.68);
+  ctx.lineTo(0.97, 0.83);
+  ctx.lineTo(0, 1);
+  ctx.lineTo(0.04, 0.65);
+  ctx.closePath();
+  if (style === 'mark') {
+    ctx.beginPath();
+    ctx.moveTo(0, 0.6);
+    ctx.quadraticCurveTo(0.5, 0.95, 1, 0.35);
+    ctx.lineWidth = 0.08;
+    ctx.strokeStyle = '#7f4c41';
+    ctx.stroke();
+  } else if (style === 'corner') {
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(1, 0);
+    ctx.lineTo(0, 1);
+    ctx.fill();
+  } else {
+    if (style === 'scrap' || style === 'label') ctx.fillStyle = style === 'scrap' ? '#e6d1ab' : '#b8816e';
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
 export function renderSlide(
   canvas: HTMLCanvasElement, composition: Composition, slide: number,
   imageFor: (id: string) => Media | undefined, guides?: Guides,
@@ -554,38 +588,7 @@ export function renderSlide(
       ctx.clip();
     }
     if (layer.kind === 'paper-tape') {
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.scale(w, h);
-      ctx.fillStyle = 'rgba(202, 167, 117, 0.84)';
-      ctx.beginPath();
-      ctx.moveTo(0.02, 0.2);
-      ctx.lineTo(1, 0);
-      ctx.lineTo(0.96, 0.35);
-      ctx.lineTo(1, 0.68);
-      ctx.lineTo(0.97, 0.83);
-      ctx.lineTo(0, 1);
-      ctx.lineTo(0.04, 0.65);
-      ctx.closePath();
-      const style = layer.style ?? 'tape';
-      if (style === 'mark') {
-        ctx.beginPath();
-        ctx.moveTo(0, 0.6);
-        ctx.quadraticCurveTo(0.5, 0.95, 1, 0.35);
-        ctx.lineWidth = 0.08;
-        ctx.strokeStyle = '#7f4c41';
-        ctx.stroke();
-      } else if (style === 'corner') {
-        ctx.beginPath();
-        ctx.moveTo(0, 0);
-        ctx.lineTo(1, 0);
-        ctx.lineTo(0, 1);
-        ctx.fill();
-      } else {
-        if (style === 'scrap' || style === 'label') ctx.fillStyle = style === 'scrap' ? '#e6d1ab' : '#b8816e';
-        ctx.fill();
-      }
-      ctx.restore();
+      drawPaperSticker(ctx, layer.style ?? 'tape', layer);
     } else if (layer.kind === 'text') {
       ctx.save();
       ctx.beginPath();

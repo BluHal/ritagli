@@ -69,6 +69,9 @@ async function mockDesktop(page, openLibrary = true, photoColors = {}) {
             return { photos: linked, ambiguous: 0 };
           }
           case 'reveal_export_folder': state.revealedFolder = payload.folder; return;
+          case 'copy_photos':
+            state.photoCopy = payload;
+            return state.photoCopyResult;
           case 'export_slides':
             if (state.writeError) throw new Error(state.writeError);
             state.writtenFolder = payload.folder;
@@ -291,6 +294,65 @@ test('places photos from an Album’s Shortlist and full Album across projects',
   await chooseEditorInsertion(page, 'Media');
   await picker.getByRole('button', { name: 'Use Photo 01.png' }).click();
   await expect(selection).toHaveAccessibleDescription(/Photo 01.png/);
+});
+
+test('copies selected originals from the Library, full Album, and Shortlist', async ({ page }) => {
+  await page.setViewportSize({ width: 760, height: 600 });
+  await mockDesktop(page);
+  await page.getByRole('button', { name: '+', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Kyoto');
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await importAll(page);
+
+  const shortlist = page.getByRole('button', { name: 'Shortlist', exact: true });
+  const copyAll = page.getByRole('button', { name: 'Copy Shortlist…' });
+  await shortlist.click();
+  await expect(page.getByRole('heading', { name: 'Your Shortlist is empty' })).toBeVisible();
+  await expect(copyAll).toBeDisabled();
+  await page.getByRole('button', { name: 'Review album' }).click();
+  await page.keyboard.press('t');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('s');
+  await page.keyboard.press('Escape');
+  const previews = page.getByRole('button', { name: /^Preview Photo/ });
+  await expect(previews).toHaveCount(2);
+  await expect(page.getByRole('button', { name: 'Preview Photo 03.png' })).toHaveCount(0);
+
+  await page.evaluate(() => { window.testDesktop.cancelFileDialog = true; });
+  await copyAll.click();
+  await expect(copyAll).toBeEnabled();
+  expect(await page.evaluate(() => window.testDesktop.photoCopy)).toBeUndefined();
+  await page.evaluate(() => {
+    const bridge = window.testDesktop;
+    bridge.cancelFileDialog = false;
+    bridge.photoCopyResult = { folder: '/chosen-folder/Kyoto - Shortlist', copied: 1, skipped: 1 };
+  });
+  await copyAll.click();
+  await expect(page.getByRole('status')).toContainText('1 unavailable original was skipped.');
+  expect(await page.evaluate(() => window.testDesktop.photoCopy.photos.map(({ id }) => id))).toEqual(['photo-1', 'photo-2']);
+  await expect.poll(() => page.evaluate(() => window.testDesktop.revealedFolder)).toBe('/chosen-folder/Kyoto - Shortlist');
+
+  const copySelection = async (filename, id, folderName, folder = `/chosen-folder/${folderName}`) => {
+    await page.getByRole('button', { name: 'Select', exact: true }).click();
+    await page.getByRole('button', { name: `Select ${filename}` }).click();
+    await page.evaluate((folder) => {
+      window.testDesktop.photoCopyResult = { folder, copied: 1, skipped: 0 };
+    }, folder);
+    await page.getByRole('button', { name: 'Copy selected photos…' }).click();
+    await expect(page.getByRole('status')).toHaveText(`Copied 1 photo to ${folder}.`);
+    expect(await page.evaluate(() => {
+      const { folderName, photos } = window.testDesktop.photoCopy;
+      return { folderName, ids: photos.map(({ id }) => id) };
+    })).toEqual({ folderName, ids: [id] });
+    await page.getByRole('button', { name: 'Done', exact: true }).click();
+  };
+  await copySelection('Photo 02.png', 'photo-2', 'Kyoto - Shortlist', '/chosen-folder/Kyoto - Shortlist (2)');
+  await page.getByRole('button', { name: 'Full album', exact: true }).click();
+  await expect(previews).toHaveCount(3);
+  await copySelection('Photo 03.png', 'photo-3', 'Kyoto - Photos');
+  await page.getByRole('button', { name: 'All photos', exact: true }).click();
+  await expect(shortlist).toHaveCount(0);
+  await copySelection('Photo 01.png', 'photo-1', 'Selected Photos');
 });
 
 test('places an ordinary import without changing the Shortlist scope', async ({ page }) => {
@@ -523,7 +585,7 @@ test('reviews a Photo Stack without losing the current frame or an earlier choic
   await expect(review.getByText('1 in Shortlist', { exact: true })).toBeVisible();
   await page.keyboard.press('ArrowRight');
   await expect(review.getByRole('img', { name: 'Photo 03.png' })).toBeVisible();
-  await review.getByRole('button', { name: 'Back to stack', exact: true }).click();
+  await page.keyboard.press('Backspace');
   await expect(review.getByRole('img', { name: 'Photo 01.png' })).toBeVisible();
   await expect(review.getByText('3 frames', { exact: true })).toBeVisible();
   await expect(review.getByText('1 of 2', { exact: true })).toBeVisible();
@@ -531,7 +593,7 @@ test('reviews a Photo Stack without losing the current frame or an earlier choic
   await expect(review.getByRole('img', { name: 'Photo 04.png' })).toBeVisible();
   await page.keyboard.press('ArrowLeft');
   const compare = review.getByRole('button', { name: 'Open stack', exact: true });
-  await compare.click();
+  await page.keyboard.press('c');
   const reference = review.getByRole('group', { name: 'Reference frame', exact: true });
   const alternative = review.getByRole('group', { name: 'Comparison frame', exact: true });
   const strip = review.getByRole('group', { name: 'Stack frames' });
@@ -540,21 +602,34 @@ test('reviews a Photo Stack without losing the current frame or an earlier choic
   await expect(strip.getByRole('button')).toHaveCount(3);
   await expect(reference.getByRole('button', { name: 'Remove Photo 01.png from Shortlist' })).toBeVisible();
 
+  await page.keyboard.press('=');
+  await expect(review.getByText('150%')).toBeVisible();
+  await page.keyboard.press('-');
+  await expect(review.getByText('100%')).toBeVisible();
+  await page.keyboard.press('+');
+  await page.keyboard.press('0');
+  await expect(review.getByText('100%')).toBeVisible();
+  await page.keyboard.press('2');
+  await expect(review.getByText('2 in Shortlist', { exact: true })).toBeVisible();
+  await page.keyboard.press('2');
   await strip.getByRole('button', { name: 'Photo 01.png', exact: true }).click();
   await expect(reference.getByRole('img', { name: 'Photo 01.png' })).toBeVisible();
   await expect(alternative.getByRole('img', { name: 'Photo 02.png' })).toBeVisible();
 
-  await strip.getByRole('button', { name: 'Photo 03.png', exact: true }).click();
+  await page.keyboard.press('b');
+  await page.keyboard.press('ArrowRight');
+  await expect(strip.getByRole('button', { name: 'Photo 03.png' })).toBeFocused();
+  await page.keyboard.press('Enter');
   await expect(reference.getByRole('img', { name: 'Photo 01.png' })).toBeVisible();
   await expect(alternative.getByRole('img', { name: 'Photo 03.png' })).toBeVisible();
-  await reference.getByRole('button', { name: 'Replace reference frame' }).click();
+  await page.keyboard.press('a');
   await strip.getByRole('button', { name: 'Photo 02.png', exact: true }).click();
   await expect(reference.getByRole('img', { name: 'Photo 02.png' })).toBeVisible();
   await expect(alternative.getByRole('img', { name: 'Photo 03.png' })).toBeVisible();
-  await reference.getByRole('button', { name: 'Add Photo 02.png to Shortlist' }).click();
+  await page.keyboard.press('1');
   await expect(review.getByText('2 in Shortlist', { exact: true })).toBeVisible();
 
-  await review.getByRole('button', { name: 'Back to review' }).click();
+  await page.keyboard.press('Backspace');
   await expect(compare).toBeFocused();
   await expect(review.getByText('2 in Shortlist', { exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
@@ -1656,6 +1731,51 @@ test('slide format previews in place and commits one undoable change', async ({ 
   await expect.poll(canvasRatio).toBeCloseTo(4 / 5, 2);
 });
 
+test('switching to a taller slide format keeps the last slide artwork visible', async ({ page }) => {
+  await mockDesktop(page, false);
+  await createCarousel(page, /^Portrait/, 'Format conversion');
+  await page.evaluate(() => {
+    const library = JSON.parse(localStorage.getItem('synthetic-library'));
+    library.projects[0].composition.layers.at(-1).fill = { color: '#348dad' };
+    localStorage.setItem('synthetic-library', JSON.stringify(library));
+  });
+  await page.reload();
+  await page.getByRole('button', { name: 'Resume Format conversion' }).click();
+  const jump = page.getByLabel('Jump to slide');
+  await jump.selectOption('3');
+  const last = page.getByLabel('Continuous canvas').getByLabel('Slide 4', { exact: true }).locator('canvas');
+  const artworkPixel = () => last.evaluate(canvas =>
+    [...canvas.getContext('2d').getImageData(canvas.width / 2, canvas.height / 3, 1, 1).data].slice(0, 3));
+  const artwork = [52, 141, 173];
+  await expect.poll(artworkPixel).toEqual(artwork);
+  await page.getByRole('button', { name: 'Project format' }).click();
+  const format = page.getByRole('form', { name: 'Slide format' });
+  await format.getByText('9:16', { exact: true }).click();
+  await expect(jump.locator('option')).toHaveCount(4);
+  await expect.poll(artworkPixel).toEqual(artwork);
+  await format.getByRole('button', { name: 'Apply format' }).click();
+  await expect(jump).toHaveValue('3');
+  await expect.poll(artworkPixel).toEqual(artwork);
+  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  await expect(page.getByRole('status')).toHaveText('Exported 4 slides to /chosen-folder');
+  const exported = await page.evaluate(async () => {
+    const { bytes } = window.testDesktop.exports.at(-1);
+    const photo = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: 'image/jpeg' }));
+    const sample = document.createElement('canvas');
+    sample.width = sample.height = 1;
+    const context = sample.getContext('2d');
+    context.drawImage(photo, photo.width / 2, photo.height / 3, 1, 1, 0, 0, 1, 1);
+    const color = [...context.getImageData(0, 0, 1, 1).data].slice(0, 3);
+    return { size: [photo.width, photo.height], color };
+  });
+  expect(exported.size).toEqual([1080, 1920]);
+  exported.color.forEach((channel, index) => expect(Math.abs(channel - artwork[index])).toBeLessThan(5));
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Project format' })).toHaveAccessibleDescription('4:5');
+  await jump.selectOption('3');
+  await expect.poll(artworkPixel).toEqual(artwork);
+});
+
 test('slide count changes update navigation and preserve canvas editing', async ({ page }) => {
   await page.setViewportSize({ width: 760, height: 600 });
   await mockDesktop(page);
@@ -2711,6 +2831,151 @@ test('canvas selection resizes from all eight handles and rotates from the circl
   await expect.poll(async () => (await savedFrame()).rotation).toBeCloseTo(-Math.PI / 4, 1);
 });
 
+test('a grid snaps to slide guides and can resize across a hidden cut', async ({ page }) => {
+  await mockDesktop(page, false);
+  await createCarousel(page, 'Blank 4:5');
+  await page.getByRole('button', { name: 'Add slide', exact: true }).click();
+  await page.getByRole('button', { name: 'Fit entire carousel' }).click();
+  await page.locator('#slide-jump').selectOption('0');
+  await chooseEditorInsertion(page, 'Grid');
+  await page.getByRole('button', { name: 'Two columns', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Show cuts' })).toHaveAttribute('aria-pressed', 'false');
+
+  const savedGrid = () => page.evaluate(() =>
+    JSON.parse(localStorage.getItem('synthetic-library')).projects[0].composition.layers[0]);
+  const grid = await savedGrid();
+  const bounds = await page.locator('#canvas-host canvas').first().boundingBox();
+  const scale = bounds.width / 360;
+  const cut = bounds.x + bounds.width;
+  const middle = bounds.y + bounds.height / 2;
+  const overlay = page.locator('.selection-overlay');
+  const guideAt = (x, y) => overlay.evaluate((canvas, { x, y }) => {
+    const rect = canvas.getBoundingClientRect();
+    const scale = canvas.width / rect.width;
+    const pixelX = Math.round((x - rect.x) * scale);
+    const pixelY = Math.round((y - rect.y) * scale);
+    const { data } = canvas.getContext('2d').getImageData(pixelX - 2, pixelY - 2, 5, 5);
+    return data.some((value, index) => index % 4 === 3 && value > 0);
+  }, { x, y });
+
+  const grabX = grid.w / 4 * scale;
+  const grabY = grid.h / 4 * scale;
+  await page.keyboard.down('Shift');
+  await page.mouse.move(bounds.x + grid.x * scale + grabX, bounds.y + grid.y * scale + grabY);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + grabX + 3, middle - grabY + 3);
+  await expect.poll(() => guideAt(bounds.x + 16, middle)).toBe(true);
+  await page.mouse.up();
+  await page.keyboard.up('Shift');
+  await expect.poll(savedGrid).toMatchObject({ x: 0, y: (450 - grid.h) / 2 });
+  await expect.poll(() => guideAt(bounds.x + 16, middle)).toBe(false);
+
+  const startResize = async () => {
+    await page.mouse.move(bounds.x + grid.w * scale, middle);
+    await expect(page.getByLabel('Continuous canvas')).toHaveCSS('cursor', 'ew-resize');
+    await page.mouse.down();
+    await page.mouse.move(cut - 3, middle);
+  };
+  const guideY = bounds.y + 20;
+  await startResize();
+  await expect.poll(() => guideAt(cut, guideY)).toBe(true);
+  await page.mouse.move(cut + 9, middle);
+  await expect.poll(() => guideAt(cut, guideY)).toBe(true);
+  await page.mouse.up();
+  await expect.poll(savedGrid).toMatchObject({ x: 0, w: 360, h: grid.h });
+  await expect.poll(() => guideAt(cut, guideY)).toBe(false);
+
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect.poll(savedGrid).toMatchObject({ x: 0, w: grid.w });
+  await startResize();
+  await page.mouse.move(cut + 18, middle);
+  await expect.poll(() => guideAt(cut, guideY)).toBe(false);
+  await page.mouse.up();
+  await expect.poll(async () => (await savedGrid()).w).toBeGreaterThan(360);
+  await expect.poll(async () => (await savedGrid()).x).toBe(0);
+
+  const wideGrid = await savedGrid();
+  await page.mouse.move(bounds.x + wideGrid.w * scale, middle);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + bounds.width / 2 + 3, middle);
+  await page.mouse.up();
+  await expect.poll(savedGrid).toMatchObject({ x: 0, w: 180 });
+});
+
+test('a fixed-ratio camera frame snaps to the nearer edge during corner resize', async ({ page }) => {
+  await mockDesktop(page, false);
+  await createCarousel(page, 'Blank 4:5');
+  await chooseEditorInsertion(page, 'Frame');
+  await page.getByRole('button', { name: 'Sony Cyber-shot Hot Pink', exact: true }).click();
+  const savedFrame = () => page.evaluate(() =>
+    JSON.parse(localStorage.getItem('synthetic-library')).projects[0].composition.layers[0]);
+  const frame = await savedFrame();
+  const ratio = frame.w / frame.h;
+  const artboard = page.locator('#canvas-host canvas').first();
+  const bounds = await artboard.boundingBox();
+  const scale = bounds.width / 360;
+  const right = 360 - 2 / scale;
+  const bottom = 450 - 5 / scale;
+  const y = bottom - (right - frame.x) / ratio;
+
+  const properties = propertiesToggle(page);
+  await properties.click();
+  const yInput = page.getByLabel('Y', { exact: true });
+  await yInput.fill(String(y));
+  await yInput.press('Tab');
+  await properties.click();
+
+  const canvas = await artboard.boundingBox();
+  const finalScale = canvas.width / 360;
+  const position = (x, y) => ({ x: canvas.x + x * finalScale, y: canvas.y + y * finalScale });
+  const start = position(frame.x + frame.w, y + frame.h);
+  const end = position(right, bottom);
+  await page.mouse.move(start.x, start.y);
+  await expect(page.getByLabel('Continuous canvas')).toHaveCSS('cursor', 'nwse-resize');
+  await page.mouse.down();
+  await page.mouse.move(end.x, end.y);
+  await page.mouse.up();
+
+  await expect.poll(async () => {
+    const { x, w } = await savedFrame();
+    return x + w;
+  }).toBeCloseTo(360, 6);
+  const resized = await savedFrame();
+  expect(resized.y).toBeCloseTo(y, 6);
+  expect(resized.w / resized.h).toBeCloseTo(ratio, 6);
+  expect(resized.y + resized.h).toBeLessThan(450);
+});
+
+test('grid and paper sticker pickers show artwork and support keyboard insertion', async ({ page }) => {
+  await page.setViewportSize({ width: 760, height: 600 });
+  await mockDesktop(page, false);
+  await createCarousel(page, 'Blank 4:5', 'Visual pickers');
+  await chooseEditorInsertion(page, 'Grid');
+  const grids = page.getByRole('dialog', { name: 'Grid layouts' });
+  const layout = grids.getByRole('button', { name: 'Offset columns' });
+  await expect(layout).toHaveText('');
+  const cells = layout.locator('.grid-sample > span');
+  await expect(cells).toHaveCount(4);
+  const [leftTop, , rightTop] = await cells.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().height));
+  expect(leftTop).toBeGreaterThan(rightTop);
+  await layout.press('Enter');
+  await expect(grids).not.toBeVisible();
+
+  await chooseEditorInsertion(page, 'Sticker');
+  const stickers = page.getByRole('dialog', { name: 'Stickers' });
+  const sticker = stickers.getByRole('button', { name: 'Pen mark' });
+  await expect(sticker).toHaveText('');
+  expect(await sticker.locator('canvas').evaluate(canvas => {
+    const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+    return data.some((channel, index) => index % 4 === 3 && channel > 0);
+  })).toBe(true);
+  await sticker.press('Enter');
+  await expect(stickers).not.toBeVisible();
+
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('synthetic-library')).projects[0].composition.layers))
+    .toMatchObject([{ kind: 'grid', layout: 'offset-vertical' }, { kind: 'paper-tape', style: 'mark' }]);
+});
+
 test('rotating a grid moves both its editable cells and their exported pixels', async ({ page }) => {
   await mockDesktop(page);
   await importAll(page);
@@ -3381,8 +3646,11 @@ test('asset selectors share collections and save separate Decorative Frame place
   await stickers.getByLabel('Collection').selectOption('test-aesthetic');
   await stickers.getByRole('searchbox', { name: 'Search assets' }).fill('fixture blue');
   await expect(stickers.getByRole('button', { name: 'Retired Blue sticker', exact: true })).toHaveCount(0);
+  const sticker = stickers.getByRole('button', { name: 'Blue sticker', exact: true });
+  await expect(sticker).toHaveText('');
+  await expect.poll(() => sticker.locator('img').evaluate(image => image.naturalWidth)).toBeGreaterThan(0);
   await stickers.getByRole('button', { name: 'Favorite Blue sticker' }).click();
-  await stickers.getByRole('button', { name: 'Blue sticker', exact: true }).click();
+  await sticker.click();
 
   await chooseEditorInsertion(page, 'Frame');
   const frames = page.getByRole('dialog', { name: 'Decorative Frames' });

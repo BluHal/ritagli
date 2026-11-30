@@ -1,10 +1,12 @@
 import { mediaDimensions } from './video';
 import type { Media } from './video';
 import { gridGeometry } from './grid';
-import { containingGrid, decorativeParent, decorativeSlots, defaultCrop, editGeometry, findLayer, gridFrames, layerWidth, loadCompositionAssets, rotatePoint, slideHeight, compositionSlideWidth } from './project';
+import { containingGrid, decorativeParent, decorativeSlots, defaultCrop, editGeometry, findLayer, gridFrames, layerAspectRatio, layerWidth, loadCompositionAssets, rotatePoint, slideHeight, compositionSlideWidth } from './project';
 import type { Composition, Fill, Layer, Rect } from './project';
 import { cropEditor, drawEditorSelection, frameMediaBox, frameMediaRotation, mediaCrop, mediaSlotPath, rectHandles, renderSlide, rotationHandle } from './render';
 import type { Guides, MediaAdjustment } from './render';
+import { slideSnapping } from './slide-snap';
+import type { SlideAlignments } from './slide-snap';
 
 interface FilmOptions {
   composition: Composition;
@@ -196,29 +198,46 @@ function resizeCursor(dx: number, dy: number, rotation = 0) {
   return ['ew-resize', 'nwse-resize', 'ns-resize', 'nesw-resize'][(axis % 4 + 4) % 4];
 }
 
-function resizeLayer(composition: Composition, layer: Layer, original: Layer, handle: { dx: number; dy: number }, dx: number, dy: number) {
+function resizedLayer(composition: Composition, original: Layer, handle: { dx: number; dy: number }, size: Partial<Rect>) {
   const width = layerWidth(original);
-  const directionX = Math.sign(handle.dx);
-  const directionY = Math.sign(handle.dy);
   const anchorX = 0.5 - handle.dx;
   const anchorY = 0.5 - handle.dy;
   const angle = original.rotation ?? 0;
   const anchor = rotatePoint(original, original.x + width * anchorX, original.y + original.h * anchorY, angle);
   const resized = { ...original };
-  editGeometry(composition, resized, {
-    w: directionX ? width + directionX * dx : undefined,
-    h: directionY ? original.h + directionY * dy : undefined,
-  });
+  editGeometry(composition, resized, size);
   const displaced = rotatePoint(resized, resized.x + layerWidth(resized) * anchorX, resized.y + resized.h * anchorY, angle);
   editGeometry(composition, resized, { x: resized.x + anchor.x - displaced.x, y: resized.y + anchor.y - displaced.y });
-  const { x, y, w, h, visibleWidth } = resized;
-  Object.assign(layer, { x, y, w, h });
-  if (visibleWidth === undefined) delete layer.visibleWidth;
-  else layer.visibleWidth = visibleWidth;
+  return resized;
+}
+
+function visibleBox(layer: Layer): Rect {
+  return { x: layer.x, y: layer.y, w: layerWidth(layer), h: layer.h };
+}
+
+function drawSnapGuides(ctx: CanvasRenderingContext2D, guides: SlideAlignments, width: number, height: number, unit: number) {
+  const path = new Path2D();
+  if (guides.x) {
+    path.moveTo(guides.x.position, 0);
+    path.lineTo(guides.x.position, height);
+  }
+  if (guides.y) {
+    path.moveTo(0, guides.y.position);
+    path.lineTo(width, guides.y.position);
+  }
+  ctx.strokeStyle = '#173831';
+  ctx.lineWidth = 3 * unit;
+  ctx.stroke(path);
+  ctx.strokeStyle = '#bcddd0';
+  ctx.lineWidth = unit;
+  ctx.stroke(path);
 }
 
 export function studio(host: HTMLElement, actions: StudioActions) {
   const { composition, images, missing, size: width } = actions;
+  const slideWidth = compositionSlideWidth(composition);
+  const height = slideHeight(composition);
+  let snapGuides: SlideAlignments = {};
   const { track, scale, redraw: redrawFilm, dispose } = mountFilm(host, actions, actions.readOnly ? undefined : () => ({
     missing, active: actions.active, adjustment: actions.adjustment, scale: width / compositionSlideWidth(composition),
   }));
@@ -254,10 +273,15 @@ export function studio(host: HTMLElement, actions: StudioActions) {
     const transform = pivot ?? selected;
     const cx = transform.x + transform.w / 2;
     const cy = transform.y + transform.h / 2;
+    ctx.save();
     ctx.translate(cx, cy);
     ctx.rotate(transform.rotation ?? 0);
     ctx.translate(-cx, -cy);
     drawEditorSelection(ctx, { ...selected, w: layerWidth(selected) }, 1 / scale, standalone);
+    ctx.restore();
+    if (snapGuides.x || snapGuides.y) {
+      drawSnapGuides(ctx, snapGuides, slideWidth * composition.count, height, 1 / scale);
+    }
   }
 
   function redraw() {
@@ -369,6 +393,12 @@ export function studio(host: HTMLElement, actions: StudioActions) {
     const { start, adjustment, selectedMedia, cropView, cropParent, cropPoint, handle, grid, divider,
       target, layer, resize, rotate, cursor } = interaction;
     const old = layer ? structuredClone(layer) : undefined;
+    const snap = old && !adjustment && !rotate && (!divider || resize)
+      && (old.kind === 'frame' || old.kind === 'grid' || old.kind === 'decorative-frame')
+      && (old.rotation ?? 0) % (2 * Math.PI) === 0
+      ? slideSnapping(slideWidth, height, composition.count, scale, resize)
+      : undefined;
+    const proportional = Boolean(snap && resize && old && layerAspectRatio(old) !== undefined);
     const rotationAngle = (x: number, y: number, box: Rect) => Math.atan2(y - box.y - box.h / 2, x - box.x - box.w / 2);
     const initialSelection = actions.active;
     let moved = false;
@@ -429,12 +459,41 @@ export function studio(host: HTMLElement, actions: StudioActions) {
         }
       } else if (resize) {
         const local = rotatePoint(old, start.x + dx, start.y + dy, -(old.rotation ?? 0));
-        resizeLayer(composition, layer, old, resize, local.x - cropPoint.x, local.y - cropPoint.y);
+        const directionX = Math.sign(resize.dx);
+        const directionY = Math.sign(resize.dy);
+        let resized = resizedLayer(composition, old, resize, {
+          w: directionX ? layerWidth(old) + directionX * (local.x - cropPoint.x) : undefined,
+          h: directionY ? old.h + directionY * (local.y - cropPoint.y) : undefined,
+        });
+        if (snap) {
+          const raw = visibleBox(resized);
+          snapGuides = snap(raw, ({ x, y }) => {
+            if (x || y) {
+              resized = resizedLayer(composition, old, resize, {
+                w: directionX && (!proportional || x) ? raw.w + directionX * (x?.offset ?? 0) : undefined,
+                h: directionY && (!proportional || y) ? raw.h + directionY * (y?.offset ?? 0) : undefined,
+              });
+            }
+            return visibleBox(resized);
+          }, proportional);
+        }
+        const { x, y, w, h, visibleWidth } = resized;
+        Object.assign(layer, { x, y, w, h });
+        if (visibleWidth === undefined) delete layer.visibleWidth;
+        else layer.visibleWidth = visibleWidth;
       } else if (rotate) {
         const delta = rotationAngle(start.x + dx, start.y + dy, old) - rotationAngle(start.x, start.y, old);
         layer.rotation = ((old.rotation ?? 0) + delta) % (2 * Math.PI);
       } else {
-        editGeometry(composition, layer, { x: old.x + dx, y: old.y + dy });
+        const position = { x: old.x + dx, y: old.y + dy };
+        if (snap) {
+          snapGuides = snap({ ...visibleBox(old), ...position }, ({ x, y }) => {
+            editGeometry(composition, layer, { x: position.x + (x?.offset ?? 0), y: position.y + (y?.offset ?? 0) });
+            return visibleBox(layer);
+          });
+        } else {
+          editGeometry(composition, layer, position);
+        }
       }
       redraw();
     };
@@ -444,6 +503,10 @@ export function studio(host: HTMLElement, actions: StudioActions) {
       host.onpointerup = host.onpointercancel = host.onlostpointercapture = null;
       host.onpointermove = updateCursor;
       host.style.cursor = '';
+      if (snapGuides.x || snapGuides.y) {
+        snapGuides = {};
+        paintSelection();
+      }
       if (moved && layer) actions.dragChanged(false);
       if (host.hasPointerCapture(event.pointerId)) host.releasePointerCapture(event.pointerId);
       if (adjustment) {

@@ -54,10 +54,10 @@ export function mountPhotoReview(dialog: HTMLDialogElement, options: PhotoReview
     <div class="modal-actions photo-review-actions">
       <button type="button" data-review-action="previous" aria-keyshortcuts="ArrowLeft">Previous <kbd aria-hidden="true">←</kbd></button>
       <button type="button" data-review-action="skip" aria-keyshortcuts="ArrowRight">Skip <kbd aria-hidden="true">→</kbd></button>
-      <button type="button" data-review-action="close-stack" hidden>Back to stack</button>
-      <button type="button" data-review-action="toggle"></button>
+      <button type="button" data-review-action="close-stack" aria-keyshortcuts="Backspace" hidden>Back to stack <kbd aria-hidden="true">⌫</kbd></button>
+      <button type="button" data-review-action="toggle" aria-keyshortcuts="T">Shortlist <kbd aria-hidden="true">T</kbd></button>
       <button type="button" class="primary" data-review-action="choose" aria-keyshortcuts="S">Add and advance <kbd aria-hidden="true">S</kbd></button>
-      <button type="button" class="primary" data-review-action="open-stack" hidden>Open stack</button>
+      <button type="button" class="primary" data-review-action="open-stack" aria-keyshortcuts="C" hidden>Open stack <kbd aria-hidden="true">C</kbd></button>
     </div>`;
 
   const imageHost = review.querySelector<HTMLElement>('.photo-large')!;
@@ -108,7 +108,7 @@ export function mountPhotoReview(dialog: HTMLDialogElement, options: PhotoReview
     previous.firstChild!.textContent = singleFrame ? 'Previous frame ' : 'Previous ';
     skip.disabled = singleFrame ? frameIndex === frames.length - 1 : index === items.length - 1;
     skip.firstChild!.textContent = singleFrame ? 'Next frame ' : 'Skip ';
-    toggle.textContent = selected ? 'Remove from Shortlist' : 'Add to Shortlist';
+    toggle.firstChild!.textContent = selected ? 'Remove from Shortlist ' : 'Add to Shortlist ';
     choose.firstChild!.textContent = selected ? 'Advance ' : skip.disabled ? 'Add to Shortlist ' : 'Add and advance ';
     choose.disabled = skip.disabled && selected;
     choose.hidden = stackCover;
@@ -202,15 +202,24 @@ export function mountPhotoReview(dialog: HTMLDialogElement, options: PhotoReview
   };
 
   const keydown = (event: KeyboardEvent) => {
-    if (!dialog.open || comparison || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-    if ((event.target as HTMLElement).matches('input, textarea, select, [contenteditable]')) return;
-    const action = event.key === 'ArrowLeft' ? 'previous'
-      : event.key === 'ArrowRight' ? 'skip'
-      : event.key.toLowerCase() === 's' ? 'choose' : undefined;
-    if (!action) return;
+    if (!dialog.open || event.altKey || event.shiftKey || event.isComposing) return;
+    const target = event.target as HTMLElement;
+    if (target.matches('input, textarea, select') || target.isContentEditable) return;
+    if (event.ctrlKey || event.metaKey) {
+      const finish = dialog.querySelector<HTMLButtonElement>('[data-action="finish-photo-import"]');
+      if (!finish || event.key !== 'Enter') return;
+      event.preventDefault();
+      if (!event.repeat) finish.click();
+      return;
+    }
+    if (comparison) return;
+    const control = ({
+      arrowleft: previous, arrowright: skip, s: choose, t: toggle, c: openStack, backspace: closeStack,
+    } as Record<string, HTMLButtonElement>)[event.key.toLowerCase()];
+    if (!control || control.hidden || control.disabled) return;
     event.preventDefault();
     event.stopPropagation();
-    if (!(event.repeat && action === 'choose')) act(action);
+    if (!event.repeat || control === previous || control === skip) control.click();
   };
 
   review.addEventListener('click', click);

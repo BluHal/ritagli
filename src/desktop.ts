@@ -28,6 +28,8 @@ export const files = {
   relink: (folder: string, photos: Photo[]) => invoke<{ photos: Photo[]; ambiguous: number }>('relink_photos', { folder, photos }),
   export: (folder: string, slides: number[][]) =>
     invoke<void>('export_slides', { folder, slides }),
+  copyPhotos: (folder: string, folderName: string, photos: Photo[]) =>
+    invoke<{ folder: string | null; copied: number; skipped: number }>('copy_photos', { folder, folderName, photos }),
   revealExportFolder: (folder: string) => invoke<void>('reveal_export_folder', { folder }),
   openProject: () => open({ filters: [{ name: 'Ritagli project', extensions: ['carousel'] }] }),
   saveProject: (name: string) => save({ defaultPath: `${name.replace(/[\\/:*?"<>|]/g, '-')}.carousel`, filters: [

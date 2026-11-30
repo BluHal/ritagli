@@ -13,16 +13,17 @@ import './style.css';
 import { example, featuredTemplates, loadShowcase } from './showcase';
 import {
   applyTemplate, assignPhoto, containingGrid, decorativeParent, decorativeSlots, defaultCrop, editGeometry, emptyLibrary, findLayer, gridCells, gridFrames, mediaFrames, importTransfer, loadCompositionAssets, mediaIntersectsSlide, layerWidth, makeTransfer, newProject,
-  palette, paperEdgeStyles, projectRatios, removeLibraryPhotos, removePhotoReferences, restoreComposition, rotatePoint, saveTemplate, setAlbumPhotos, setSlideCount, slideHeight, slideSize, compositionSlideWidth, validCustomRatio, stickerStyles, templates, textureNames,
+  palette, paperEdgeStyles, projectRatios, removeLibraryPhotos, removePhotoReferences, restoreComposition, rotatePoint, saveTemplate, setAlbumPhotos, setSlideCount, slideHeight, slideSize, compositionSlideWidth, formatPageHeight, validCustomRatio, stickerStyles, templates, textureNames,
 } from './project';
-import type { Album, Composition, Fill, Frame, Layer, Photo, Project, Ratio, Template } from './project';
+import type { Album, Composition, Fill, Frame, Grid, Layer, Photo, Project, Ratio, Template } from './project';
 import { displayPhoto, files, photoImage } from './desktop';
-import { drawFrame, drawFill, frameArtworkUrl, jpegSlide, loadFrameArtwork, renderSlide, rotationHandle } from './render';
+import { drawFrame, drawFill, drawPaperSticker, frameArtworkUrl, jpegSlide, loadFrameArtwork, renderSlide, rotationHandle } from './render';
 import type { MediaAdjustment } from './render';
 import { addLayer, fillStyle, gallery, preview, studio } from './studio';
 
 type View = 'home' | 'library' | 'projects' | 'templates' | 'change-template' | 'editor';
 type PhotoBrowseOptions = { query: string; filter: string; sort: string };
+type AlbumView = 'full' | 'shortlist';
 const root = document.querySelector<HTMLElement>('#app')!;
 const escape = (value: string) => value.replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
 const option = (value: string, name: string, active?: string) => `<option value="${escape(value)}" ${value === active ? 'selected' : ''}>${escape(name)}</option>`;
@@ -78,10 +79,11 @@ let filter = 'all';
 let collectionSelection: Set<string> | undefined;
 let deletion: { view: 'library' | 'projects'; ids: Set<string>; label: string } | undefined;
 const defaultPhotoBrowseOptions = { query: '', filter: 'all', sort: 'modified-desc' };
-const libraryBrowsers = new Map<string, PhotoBrowseOptions>();
+const libraryBrowsers = new Map<string, PhotoBrowseOptions & { albumView: AlbumView }>();
+let copyingPhotos = false;
 type PlacementBrowser = PhotoBrowseOptions & {
   albumId: string;
-  albumView: 'full' | 'shortlist';
+  albumView: AlbumView;
   trayScroll: number;
   pickerScroll: number;
   pickerZoom: number;
@@ -501,16 +503,37 @@ function browsePhotos(source: Photo[], { query, filter, sort }: PhotoBrowseOptio
 }
 
 function libraryPhotoOptions() {
-  const options = libraryBrowsers.get(filter) ?? { ...defaultPhotoBrowseOptions };
+  const options = libraryBrowsers.get(filter) ?? { ...defaultPhotoBrowseOptions, albumView: 'full' as const };
   libraryBrowsers.set(filter, options);
   return options;
 }
 
+function currentAlbum() {
+  return library.albums.find((item) => item.id === filter);
+}
+
+function shortlistPhotos(album: Album) {
+  return photos(new Set(album.shortlist)).filter((photo) => !isClip(photo));
+}
+
+function selectedLibraryPhotos() {
+  return photos(collectionSelection ?? []).filter((photo) => !isClip(photo));
+}
+
+function refreshPhotoCopyButtons() {
+  const all = workspace.querySelector<HTMLButtonElement>('[data-action="copy-shortlist"]');
+  if (all) all.disabled = copyingPhotos || !currentAlbum()?.shortlist?.length;
+  const selected = workspace.querySelector<HTMLButtonElement>('[data-action="copy-selected-photos"]');
+  if (selected) selected.disabled = copyingPhotos || !selectedLibraryPhotos().length;
+}
+
 function libraryPhotos() {
-  const album = library.albums.find((item) => item.id === filter);
+  const album = currentAlbum();
+  const options = libraryPhotoOptions();
+  if (album && options.albumView === 'shortlist') return browsePhotos(shortlistPhotos(album), options);
   const ids = filter === 'favorites' ? library.favorites : album?.photos;
   const source = filter === 'all' ? library.photos : photos(new Set(ids));
-  return browsePhotos(source, libraryPhotoOptions());
+  return browsePhotos(source, options);
 }
 
 function photoBrowseControls(prefix: string, { query, filter, sort }: PhotoBrowseOptions) {
@@ -532,6 +555,7 @@ function selectionBar() {
     <span id="collection-selection-count" aria-live="polite"></span>
     <div class="button-row">
       ${button('select-all-items', 'Select all')}
+      ${view === 'library' ? button('copy-selected-photos', 'Copy selected photos…', '', true) : ''}
       ${button('delete-selected-items', 'Delete selected', 'destructive', true)}
       ${button('finish-item-selection', 'Done')}
     </div>
@@ -552,6 +576,7 @@ function updateSelectionBar(total: number) {
   selectAll.textContent = total && count === total ? 'Clear selection' : 'Select all';
   selectAll.disabled = !total;
   workspace.querySelector<HTMLButtonElement>('[data-action="delete-selected-items"]')!.disabled = !count;
+  refreshPhotoCopyButtons();
 }
 
 function selectItemAttributes(id: string, name: string) {
@@ -567,7 +592,9 @@ function deleteItemButton(id: string, name: string) {
 }
 
 function drawLibrary() {
-  const album = library.albums.find((item) => item.id === filter);
+  const album = currentAlbum();
+  const options = libraryPhotoOptions();
+  const showingShortlist = !!album && options.albumView === 'shortlist';
   const title = filter === 'favorites' ? 'Favorites' : album?.name ?? 'All photos';
   const scroll = workspace.querySelector('.library-scroll')?.scrollTop ?? 0;
   const search = workspace.querySelector<HTMLInputElement>('#photo-query');
@@ -596,8 +623,16 @@ function drawLibrary() {
           ${album && photos(album.photos).some((photo) => !isClip(photo)) ? button('review-album', 'Review album', 'primary') : ''}
         </div>
       </div>
+      ${album ? `<div class="album-toolbar">
+        <div class="button-row" role="group" aria-label="Album view">
+          <button type="button" data-action="album-view:full" aria-pressed="${!showingShortlist}">Full album</button>
+          <button type="button" data-action="album-view:shortlist" aria-pressed="${showingShortlist}">Shortlist</button>
+        </div>
+        ${showingShortlist && !collectionSelection
+          ? button('copy-shortlist', 'Copy Shortlist…', '', copyingPhotos || !album.shortlist?.length) : ''}
+      </div>` : ''}
       <div class="library-tools">
-        ${photoBrowseControls('photo', libraryPhotoOptions())}
+        ${photoBrowseControls('photo', options)}
         <label>Thumbnail size <input id="thumbnail-size" type="range" min="110" max="320" value="${library.zoom}"></label>
         ${album?.photos.length ? button('album-photos', 'Edit album photos') : ''}
       </div>
@@ -624,10 +659,10 @@ function drawLibraryResults() {
     updateSelectionBar(shown.length);
   }
   const favorites = new Set(library.favorites);
-  const album = library.albums.find((item) => item.id === filter);
+  const album = currentAlbum();
   const title = filter === 'favorites' ? 'Favorites' : album?.name ?? 'All photos';
   const results = workspace.querySelector('#library-results')!;
-  const { query, filter: photoFilter } = libraryPhotoOptions();
+  const { query, filter: photoFilter, albumView } = libraryPhotoOptions();
   workspace.querySelector('#photo-count')!.textContent = `${shown.length.toLocaleString()} ${shown.length === 1 ? 'photo' : 'photos'}`;
   results.innerHTML = shown.length ? `<div class="photo-grid" style="--thumb-size:${library.zoom}px">${shown.map((photo, index) => `
         <article class="photo-tile">
@@ -642,6 +677,8 @@ function drawLibraryResults() {
           </div>
         </article>`).join('')}</div>` : query.trim() || photoFilter !== 'all' ?
       `<div class="empty-state"><h2>No matching photos</h2>${button('reset-photo-filters', 'Clear filters')}</div>` :
+      album && albumView === 'shortlist' ?
+      `<div class="empty-state"><h2>Your Shortlist is empty</h2><p>Add photos to it in Review album.</p></div>` :
       `<div class="empty-state"><div class="empty-mark" aria-hidden="true"><i></i><i></i><i></i></div>
           <h2>${filter === 'all' ? 'Bring in a shoot' : `No photos in ${escape(title.toLowerCase())}`}</h2>
           ${filter === 'all' ? '<p>Drop JPEGs, PNGs, MP4 clips or folders here.</p>' : ''}
@@ -1890,8 +1927,35 @@ const assetPickerTitles: Record<AssetType, string> = {
   sticker: 'Stickers', frame: 'Decorative Frames', background: 'Backgrounds',
 };
 
-function builtInStickerButtons() {
-  return Object.entries(stickerStyles).map(([style, label]) => button(`insert-sticker:${style}`, label)).join('');
+function visualChoice(action: string, label: string, preview: string) {
+  return `<button type="button" class="visual-choice" data-action="${escape(action)}" aria-label="${escape(label)}" title="${escape(label)}">${preview}</button>`;
+}
+
+const insertedGridSize = { w: 264, h: 294, gap: 6 };
+const insertedStickerSize = { w: 80, h: 24 };
+
+function showGridPicker() {
+  const choices = gridPresets.map(([layout, label]) => {
+    const grid: Grid = { id: '', kind: 'grid', layout, dividers: {}, cells: [], x: 0, y: 0, ...insertedGridSize };
+    const cells = gridFrames(grid).map(({ x, y, w, h }) => `<span style="left:${x / grid.w * 100}%;top:${y / grid.h * 100}%;width:${w / grid.w * 100}%;height:${h / grid.h * 100}%"></span>`);
+    return visualChoice(`insert-grid:${layout}`, label, `<span class="grid-sample" aria-hidden="true">${cells.join('')}</span>`);
+  });
+  openModal(`${modalHeading('Grid layouts')}<div class="visual-choices grid-choices">${choices.join('')}</div>`, 'Grid layouts', 'picker-dialog');
+}
+
+function paperStickerChoices() {
+  return `<div class="visual-choices paper-sticker-choices">${Object.entries(stickerStyles).map(([style, label]) =>
+    visualChoice(`insert-sticker:${style}`, label, '<canvas width="240" height="96" aria-hidden="true"></canvas>')).join('')}</div>`;
+}
+
+function paintPaperStickerChoices() {
+  for (const style of Object.keys(stickerStyles) as (keyof typeof stickerStyles)[]) {
+    const sample = modal.querySelector<HTMLCanvasElement>(`[data-action="insert-sticker:${style}"] canvas`)!;
+    const ctx = sample.getContext('2d')!;
+    ctx.scale(2, 2);
+    const { w, h } = insertedStickerSize;
+    drawPaperSticker(ctx, style, { x: (sample.width / 2 - w) / 2, y: (sample.height / 2 - h) / 2, w, h });
+  }
 }
 
 function cameraFrameChoices() {
@@ -1905,18 +1969,20 @@ function cameraFrameChoices() {
 
 function showAssetPicker(type: AssetType) {
   const title = assetPickerTitles[type];
+  const paperStickers = type === 'sticker' ? paperStickerChoices() : '';
   openModal(`${modalHeading(title)}
+    ${paperStickers ? `<section class="asset-built-ins"><h3>Paper stickers</h3>${paperStickers}</section>` : ''}
     <div class="library-tools asset-filters">
-      <label class="photo-search"><span class="sr-only">Search assets</span><input type="search" id="asset-query" placeholder="Search name, tag, or color" autofocus></label>
+      <label class="photo-search"><span class="sr-only">Search assets</span><input type="search" id="asset-query" placeholder="Search name, tag, or color" ${paperStickers ? '' : 'autofocus'}></label>
       <label>Collection <select id="asset-collection">${option('', 'All collections')}
         ${artworkCatalog.collections.map(({ id, name }) => option(id, name)).join('')}</select></label>
       <label>Sort <select id="asset-sort">${option('name', 'Name A–Z')}${option('reverse', 'Name Z–A')}</select></label>
       <label class="asset-favorites"><input type="checkbox" id="asset-favorites"> Favorites</label>
     </div>
     <div id="asset-results" class="picker-grid" aria-label="${title}" data-asset-type="${type}"></div>
-    ${type === 'sticker' ? `<section class="asset-built-ins"><h3>Paper stickers</h3><div class="button-row">${builtInStickerButtons()}</div></section>` : ''}
     ${type === 'frame' ? `${cameraFrameChoices()}<div class="modal-actions">${button('add-frame', 'Add plain frame')}</div>` : ''}
   `, title, 'picker-dialog asset-picker');
+  if (paperStickers) paintPaperStickerChoices();
   drawAssetResults();
 }
 
@@ -1938,9 +2004,9 @@ function drawAssetResults() {
   results.innerHTML = assets.map(asset => {
     const favorite = favorites.has(asset.id);
     return `<div class="asset-card">
-      <button type="button" class="picker-card" data-action="place-asset:${escape(asset.id)}" aria-label="${escape(asset.name)}">
+      <button type="button" class="picker-card" data-action="place-asset:${escape(asset.id)}" aria-label="${escape(asset.name)}" ${asset.type === 'sticker' ? `title="${escape(asset.name)}"` : ''}>
         <span class="asset-artwork" aria-hidden="true"></span>
-        <span class="picker-filename" title="${escape(asset.name)}">${escape(asset.name)}</span>
+        ${asset.type === 'sticker' ? '' : `<span class="picker-filename" title="${escape(asset.name)}">${escape(asset.name)}</span>`}
         ${asset.mediaSlots?.length ? `<small>${asset.mediaSlots.length} media ${asset.mediaSlots.length === 1 ? 'slot' : 'slots'}</small>` : ''}
       </button>
       <button type="button" class="favorite-asset" data-action="favorite-asset:${escape(asset.id)}" aria-pressed="${favorite}"
@@ -2020,6 +2086,9 @@ function openPhotoReview(
   const heading = modalHeading(title, completion?.instructions, !completion, completion?.actions);
   const className = completion ? 'photo-review-dialog import-photo-review' : 'photo-review-dialog';
   openModal(`${heading}<div class="photo-review"></div>`, title, className);
+  const close = modal.querySelector<HTMLButtonElement>('[data-action="close"]')!;
+  close.setAttribute('aria-keyshortcuts', 'Escape');
+  close.title = 'Escape';
   photoReview = { ...mountPhotoReview(modal, options), onClose };
   modal.scrollTop = 0;
 }
@@ -2049,6 +2118,7 @@ function reviewAlbum() {
     },
   }, () => {
     if (view === 'library' && filter === album.id) {
+      if (libraryPhotoOptions().albumView === 'shortlist') drawLibrary();
       workspace.querySelector<HTMLElement>('[data-action="review-album"]')?.focus({ preventScroll: true });
     }
   });
@@ -2301,8 +2371,9 @@ function updateFormatPreview() {
   const height = Number(values.get('height'));
   const valid = !custom || validCustomRatio(width, height);
   const changed = ratio !== current.ratio || (custom && (width !== current.customRatio?.width || height !== current.customRatio?.height));
+  const selection = { ratio, customRatio: custom ? { width, height } : current.customRatio };
   const format = valid && changed
-    ? { ratio, pageHeight: slideHeight(current), customRatio: custom ? { width, height } : current.customRatio }
+    ? { ...selection, pageHeight: formatPageHeight(current, selection) }
     : undefined;
   const previous = formatDraft.format;
   formatDraft.format = format;
@@ -2622,7 +2693,8 @@ function reviewImportPhotos() {
       : 'The full batch goes to the Library. Your Shortlist choices join the album.',
     actions: `<div class="modal-actions import-photo-actions">
       ${button('close', 'Cancel')}
-      ${button('finish-photo-import', 'Finish import', 'primary')}
+      <button type="button" class="primary" data-action="finish-photo-import"
+        aria-keyshortcuts="Meta+Enter Control+Enter" title="Command or Ctrl + Enter">Finish import</button>
     </div>`,
   });
   review.finishPhotoSelection = () => finishImport(review, candidates, destination, new Set(shortlisted));
@@ -2829,6 +2901,43 @@ function setCollectionSelection(enabled: boolean) {
     workspace.querySelector<HTMLElement>('[data-action="finish-item-selection"]') ?? workspace).focus();
 }
 
+async function copyLibraryPhotos(selectedOnly: boolean) {
+  if (view !== 'library' || copyingPhotos) return;
+  const album = currentAlbum();
+  const inShortlist = album && libraryPhotoOptions().albumView === 'shortlist';
+  const originals = selectedOnly ? selectedLibraryPhotos() : inShortlist ? shortlistPhotos(album) : [];
+  if (!originals.length) return;
+  const folderName = album ? `${album.name} - ${inShortlist ? 'Shortlist' : 'Photos'}` : 'Selected Photos';
+
+  const opener = document.activeElement;
+  copyingPhotos = true;
+  refreshPhotoCopyButtons();
+  try {
+    const destination = await files.pickFolder();
+    if (typeof destination !== 'string') return;
+    announce(`Copying ${selectionLabel(originals.length)}…`);
+    const { folder, copied, skipped } = await files.copyPhotos(destination, folderName, originals);
+    const unavailable = skipped ? ` ${skipped} unavailable ${skipped === 1 ? 'original was' : 'originals were'} skipped.` : '';
+    if (!folder) {
+      announce(`No photos copied.${unavailable}`, { warning: true });
+      return;
+    }
+    const message = `Copied ${copied} ${copied === 1 ? 'photo' : 'photos'} to ${folder}.${unavailable}`;
+    announce(message, { warning: !!skipped, folder });
+    try {
+      await files.revealExportFolder(folder);
+    } catch {
+      announce(`${message} Could not open the folder.`, { warning: true, folder });
+    }
+  } catch (error) {
+    announce(`Could not copy photos. ${errorText(error)}`, { warning: true });
+  } finally {
+    copyingPhotos = false;
+    refreshPhotoCopyButtons();
+    if (opener instanceof HTMLElement && document.activeElement === document.body) opener.focus({ preventScroll: true });
+  }
+}
+
 function confirmCollectionDeletion(ids: Set<string>) {
   if (!ids.size || (view !== 'library' && view !== 'projects')) return;
   const items = view === 'library' ? library.photos : library.projects;
@@ -2923,6 +3032,19 @@ async function act(action: string) {
       filter = arg;
       drawLibrary();
       workspace.querySelector('.library-scroll')!.scrollTop = 0;
+      break;
+    case 'album-view':
+      if (view !== 'library' || !currentAlbum() || (arg !== 'full' && arg !== 'shortlist')) break;
+      if (libraryPhotoOptions().albumView === arg) break;
+      libraryPhotoOptions().albumView = arg;
+      collectionSelection = undefined;
+      drawLibrary();
+      workspace.querySelector('.library-scroll')!.scrollTop = 0;
+      workspace.querySelector<HTMLElement>(`[data-action="album-view:${arg}"]`)?.focus({ preventScroll: true });
+      break;
+    case 'copy-shortlist':
+    case 'copy-selected-photos':
+      await copyLibraryPhotos(command === 'copy-selected-photos');
       break;
     case 'start-item-selection':
     case 'finish-item-selection':
@@ -3154,7 +3276,10 @@ async function act(action: string) {
       break;
     case 'sticker':
       if (hasArtwork('sticker')) showAssetPicker('sticker');
-      else openModal(`${modalHeading('Stickers')}<div class="button-row">${builtInStickerButtons()}</div>`, 'Stickers');
+      else {
+        openModal(`${modalHeading('Stickers')}${paperStickerChoices()}`, 'Stickers', 'picker-dialog');
+        paintPaperStickerChoices();
+      }
       break;
     case 'frame-picker':
       if (hasArtwork('frame')) showAssetPicker('frame');
@@ -3197,7 +3322,8 @@ async function act(action: string) {
     case 'insert-sticker':
       if (current && Object.hasOwn(stickerStyles, arg)) {
         modal.close();
-        const tape = { id: crypto.randomUUID(), kind: 'paper-tape' as const, style: arg as keyof typeof stickerStyles, x: activeSlide * compositionSlideWidth(current.composition) + 55, y: 80, w: 80, h: 24 };
+        const tape = { id: crypto.randomUUID(), kind: 'paper-tape' as const, style: arg as keyof typeof stickerStyles,
+          x: activeSlide * compositionSlideWidth(current.composition) + 55, y: 80, ...insertedStickerSize };
         current.composition.layers.push(tape);
         activeLayer = tape.id;
         updateInspector();
@@ -3207,15 +3333,14 @@ async function act(action: string) {
       }
       break;
     case 'grid':
-      openModal(`${modalHeading('Grid layouts')}<div class="picker-grid">${gridPresets
-        .map(([id, name]) => button(`insert-grid:${id}`, name)).join('')}</div>`, 'Grid layouts');
+      showGridPicker();
       break;
     case 'insert-grid':
     case 'grid-layout':
       if (current && gridPresets.some(([id]) => id === arg)) {
         const grid = command === 'grid-layout' && layer?.kind === 'grid' ? layer : {
-          id: crypto.randomUUID(), kind: 'grid' as const, layout: arg, gap: 6, dividers: {}, cells: [],
-          x: activeSlide * compositionSlideWidth(current.composition) + 48, y: 72, w: 264, h: 294,
+          id: crypto.randomUUID(), kind: 'grid' as const, layout: arg, dividers: {}, cells: [],
+          x: activeSlide * compositionSlideWidth(current.composition) + 48, y: 72, ...insertedGridSize,
         };
         if (layer !== grid) current.composition.layers.push(grid);
         if (grid.layout !== arg) grid.dividers = {};

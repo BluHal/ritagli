@@ -352,12 +352,192 @@ pub fn export_slides(folder: &Path, slides: Vec<Vec<u8>>) -> Result<()> {
     Ok(())
 }
 
+#[derive(Serialize)]
+pub struct PhotoCopies {
+    folder: Option<PathBuf>,
+    copied: usize,
+    skipped: usize,
+}
+
+fn photo_copy_folder(parent: &Path, folder_name: &str) -> Result<tempfile::TempDir> {
+    let name: String = folder_name
+        .chars()
+        .take(60)
+        .map(|character| {
+            if character.is_control() || "<>:\"/\\|?*".contains(character) {
+                '-'
+            } else {
+                character
+            }
+        })
+        .collect();
+    let stem = name.trim_matches([' ', '.']);
+    let stem = if stem.is_empty() {
+        "Selected Photos"
+    } else {
+        stem
+    };
+    for number in 1.. {
+        let name = if number == 1 {
+            stem.to_owned()
+        } else {
+            format!("{stem} ({number})")
+        };
+        match tempfile::Builder::new()
+            .prefix(&name)
+            .rand_bytes(0)
+            .tempdir_in(parent)
+        {
+            Ok(folder) => return Ok(folder),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(disk_error(parent, error)),
+        }
+    }
+    unreachable!()
+}
+
+fn copy_original(source: &Path, input: &mut fs::File, folder: &Path) -> Result<()> {
+    let name = source
+        .file_name()
+        .ok_or_else(|| disk_error(source, "Expected a filename"))?;
+    let stem: String = source
+        .file_stem()
+        .unwrap_or(name)
+        .to_string_lossy()
+        .chars()
+        .take(48)
+        .collect();
+    let extension = source.extension().unwrap_or_default().to_string_lossy();
+    for number in 1.. {
+        let target = if number == 1 {
+            folder.join(name)
+        } else {
+            folder.join(format!("{stem} ({number}).{extension}"))
+        };
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&target)
+        {
+            Ok(mut output) => {
+                io::copy(input, &mut output).map_err(|error| disk_error(&target, error))?;
+                return Ok(());
+            }
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(disk_error(&target, error)),
+        }
+    }
+    unreachable!()
+}
+
+pub fn copy_photos(parent: &Path, folder_name: &str, photos: &[Photo]) -> Result<PhotoCopies> {
+    if !parent.is_dir() {
+        return Err(disk_error(parent, "Folder is unavailable"));
+    }
+    let mut folder = None;
+    let mut seen = HashSet::new();
+    let mut copied = 0;
+    let mut skipped = 0;
+    for photo in photos {
+        let path = &photo.path;
+        if !seen.insert(path) {
+            continue;
+        }
+        if !is_photo(path) {
+            return Err(disk_error(path, "Expected a JPEG or PNG photo"));
+        }
+        match fs::metadata(path) {
+            Ok(metadata) if metadata.is_file() => {}
+            Ok(_) => {
+                skipped += 1;
+                continue;
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                skipped += 1;
+                continue;
+            }
+            Err(error) => return Err(disk_error(path, error)),
+        }
+        let mut input = match fs::File::open(path) {
+            Ok(input) => input,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                skipped += 1;
+                continue;
+            }
+            Err(error) => return Err(disk_error(path, error)),
+        };
+        if folder.is_none() {
+            folder = Some(photo_copy_folder(parent, folder_name)?);
+        }
+        copy_original(path, &mut input, folder.as_ref().unwrap().path())?;
+        copied += 1;
+    }
+    Ok(PhotoCopies {
+        folder: folder.map(tempfile::TempDir::keep),
+        copied,
+        skipped,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use image::{GenericImageView, Rgb, RgbImage};
     use serde_json::json;
     use tempfile::tempdir;
+
+    #[test]
+    fn copies_original_photos_without_overwriting_and_cleans_up_on_failure() {
+        let root = tempdir().unwrap();
+        let first = root.path().join("first");
+        let second = root.path().join("second");
+        fs::create_dir(&first).unwrap();
+        fs::create_dir(&second).unwrap();
+        let original = first.join("photo.jpg");
+        let duplicate_name = second.join("photo.jpg");
+        fs::write(&original, b"first original bytes").unwrap();
+        fs::write(&duplicate_name, b"second original bytes").unwrap();
+        let photo = |path: PathBuf| Photo {
+            id: path.to_string_lossy().into(),
+            name: path.file_name().unwrap().to_string_lossy().into(),
+            path,
+            modified: 0,
+        };
+        let missing = photo(root.path().join("missing.jpg"));
+        let originals = [
+            photo(original.clone()),
+            photo(duplicate_name),
+            missing.clone(),
+        ];
+        let parent = root.path();
+        let result = copy_photos(parent, "Nikko/Trip - Shortlist", &originals).unwrap();
+        assert_eq!((result.copied, result.skipped), (2, 1));
+        let folder = result.folder.unwrap();
+        assert_eq!(folder, parent.join("Nikko-Trip - Shortlist"));
+        assert_eq!(
+            fs::read(folder.join("photo.jpg")).unwrap(),
+            b"first original bytes"
+        );
+        assert_eq!(
+            fs::read(folder.join("photo (2).jpg")).unwrap(),
+            b"second original bytes"
+        );
+        assert_eq!(fs::read(original).unwrap(), b"first original bytes");
+
+        let retry = copy_photos(parent, "Nikko/Trip - Shortlist", &originals).unwrap();
+        assert_eq!(
+            retry.folder.unwrap(),
+            parent.join("Nikko-Trip - Shortlist (2)")
+        );
+        assert!(copy_photos(parent, "Missing", &[missing])
+            .unwrap()
+            .folder
+            .is_none());
+
+        let invalid = photo(root.path().join("clip.mp4"));
+        assert!(copy_photos(parent, "Failed", &[originals[0].clone(), invalid]).is_err());
+        assert!(!parent.join("Failed").exists());
+    }
 
     #[test]
     fn scans_nested_jpg_and_png_by_reference_and_relinks_preserving_ids() -> Result<()> {

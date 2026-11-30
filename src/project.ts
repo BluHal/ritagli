@@ -253,6 +253,30 @@ export function compositionSlideWidth(composition: Composition) {
   return slideHeight(composition) * size.width / size.height;
 }
 
+export function formatPageHeight(composition: Composition, format: Pick<Composition, 'ratio' | 'customRatio'>) {
+  const size = slideSize({ ...composition, ...format });
+  const width = compositionSlideWidth(composition);
+  const heightForRetainedWidth = Math.max(width, slideWidth) * size.height / size.width;
+  const currentHeight = slideHeight(composition);
+  if (heightForRetainedWidth >= currentHeight) return heightForRetainedWidth;
+
+  // When the new format is shorter, keep enough height for the visible artwork.
+  let bottom = heightForRetainedWidth;
+  for (const layer of composition.layers) {
+    if (!layerIntersectsSlide(layer, 0, width * composition.count)) continue;
+    const right = layer.x + layerWidth(layer);
+    const layerBottom = layer.y + layer.h;
+    const angle = layer.rotation ?? 0;
+    bottom = Math.max(bottom,
+      rotatePoint(layer, layer.x, layer.y, angle).y,
+      rotatePoint(layer, right, layer.y, angle).y,
+      rotatePoint(layer, layer.x, layerBottom, angle).y,
+      rotatePoint(layer, right, layerBottom, angle).y,
+    );
+  }
+  return Math.min(currentHeight, bottom);
+}
+
 export function validCustomRatio(width: number, height: number) {
   return Number.isInteger(width) && Number.isInteger(height) && width > 0 && height > 0 &&
     height / width >= 0.1 && height / width <= 4;
@@ -426,14 +450,19 @@ export function layerIntersectsSlide(layer: Layer, slide: number, width: number,
   return Math.max(...horizontal) > slide * width && Math.min(...horizontal) < (slide + 1) * width;
 }
 
+export function layerAspectRatio(layer: Layer) {
+  const catalogLayer = layer.kind === 'decorative-frame' || layer.kind === 'catalog-sticker';
+  const artwork = catalogLayer ? findAsset(layer.assetId) : layer.kind === 'frame' ? cameraFrame(layer.artworkId) : undefined;
+  if (artwork) return artwork.width / artwork.height;
+  if (catalogLayer) return layer.w / layer.h;
+}
+
 export function editGeometry(composition: Composition, layer: Layer, edits: Partial<Rect>) {
   const width = composition.count * compositionSlideWidth(composition);
   const height = slideHeight(composition);
   const { w, h } = edits;
-  const catalogLayer = layer.kind === 'decorative-frame' || layer.kind === 'catalog-sticker';
-  const artwork = catalogLayer ? findAsset(layer.assetId) : layer.kind === 'frame' ? cameraFrame(layer.artworkId) : undefined;
-  if ((catalogLayer || artwork) && (w !== undefined || h !== undefined)) {
-    const ratio = artwork ? artwork.width / artwork.height : layer.w / layer.h;
+  const ratio = w !== undefined || h !== undefined ? layerAspectRatio(layer) : undefined;
+  if (ratio !== undefined) {
     const diagonal = Math.hypot(ratio, 1);
     const horizontal = ratio / diagonal;
     const vertical = 1 / diagonal;

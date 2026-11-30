@@ -100,6 +100,15 @@ async fn export_slides(folder: PathBuf, slides: Vec<Vec<u8>>) -> Result<()> {
 }
 
 #[tauri::command]
+async fn copy_photos(
+    folder: PathBuf,
+    folder_name: String,
+    photos: Vec<Photo>,
+) -> Result<files::PhotoCopies> {
+    background(move || files::copy_photos(&folder, &folder_name, &photos)).await
+}
+
+#[tauri::command]
 async fn reveal_export_folder(folder: PathBuf) -> Result<()> {
     background(move || {
         if !folder.is_dir() {
@@ -136,6 +145,7 @@ fn main() {
             cancel_photo_stack_analysis,
             video_bytes,
             export_slides,
+            copy_photos,
             reveal_export_folder,
             read_project,
             write_project

@@ -40,6 +40,10 @@ A **Template** saved from a project’s edited **Composition**, with empty photo
 
 The editable continuous horizontal arrangement of media, text, fills, and other layers. Export divides it into an ordered set of slides.
 
+**Snap**
+
+A temporary alignment of a layer in a **Composition** to a nearby edge or centerline while moving or resizing it. Moving the pointer farther away releases the alignment.
+
 **Placement**
 
 An instance of an **Original** in a frame or grid cell within a **Composition**, with its own position and crop.
