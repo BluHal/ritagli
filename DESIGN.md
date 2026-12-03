@@ -62,3 +62,15 @@ Use synthetic fixtures for the workflow checks and verify the redesign in the ma
 - Typography remains a major design decision. Evaluate editorial headings and working text at actual desktop sizes, including the minimum window. Typeface, scale, weights, and the exact palette remain open. The numerical proposals in the review are exploration inputs.
 - The placement of individual commands, responsive transitions, and the detailed visual design of the shared components remain open within the interaction rules above.
 - The [desktop stack decision](docs/adr/0001-desktop-stack.md) still governs the macOS and Windows implementation. The redesign introduces no new architecture choice. Direct Instagram publishing remains a later milestone, with local preview and export available offline.
+
+## Public homepage and wordmark
+
+The public homepage carries the slate worktable, ivory type, and mint actions into a compact editorial introduction. Its masthead pairs the original cut-paper symbol with a custom, hand-spaced serif Ritagli wordmark.
+
+Let the finished Paper Album span the full viewport width. The five slides come from Ritagli’s built-in Apollo 11 showcase and reveal how a photograph continues across a slide cut. Horizontal trackpad gestures, touch swipes, and keyboard scrolling move the strip within its own frame. A vertical mouse wheel over the strip moves it sideways while there are slides in that direction. The page can scroll normally outside the strip and at its limits. The strip follows input directly, including with reduced motion. Follow the sequence immediately with a capture of the real editor showing the same composition.
+
+Give the side-by-side comparator the largest capture in the Photo Library section. Show how synchronized zoom and pan support Shortlist choices during Album review. Use separate captures for browsing an Album and opening its Shortlist in the editor’s photo picker.
+
+The release section communicates current availability. The notarized public beta for Apple silicon Macs is in preparation, with Windows planned for later.
+
+The [approved strip concept](.impeccable/mocks/decision/strip.webp) guided the layout. Desktop and mobile previews verified the layout and horizontal navigation.

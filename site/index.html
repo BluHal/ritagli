@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#181d24">
+  <meta name="description" content="Ritagli is an offline carousel editor for photographers. Compose across slides and export your carousel to your Mac.">
+  <title>Ritagli — An offline carousel editor for photographers</title>
+  <link rel="icon" href="../assets/brand/ritagli-favicon.png" type="image/png" sizes="64x64">
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./scroll.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <a class="brand" href="#">
+      <img class="brand-mark" src="../assets/brand/ritagli-mark.png" alt="" width="37" height="37">
+      <img class="wordmark" src="../assets/brand/ritagli-wordmark.png" alt="Ritagli" width="101" height="33">
+    </a>
+    <nav aria-label="Main">
+      <a href="#editor">The editor</a>
+      <a href="#photo-library">Photo Library</a>
+      <a href="#download">Mac beta</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero content" aria-labelledby="headline">
+      <div>
+        <h1 id="headline">One story. Across slides.</h1>
+        <p>An offline carousel editor for photographers.</p>
+      </div>
+      <a class="action" href="#download">Mac beta status <span aria-hidden="true">↓</span></a>
+    </section>
+
+    <section class="sequence" aria-label="Paper Album carousel made in Ritagli with NASA Apollo 11 photography">
+      <div class="sequence-window" tabindex="0" role="group" aria-label="Scroll the Paper Album horizontally">
+        <div class="sequence-track">
+          <img src="./media/paper-1.webp" alt="An astronaut descends to the lunar surface in overlapping paper prints." width="768" height="960" fetchpriority="high">
+          <img src="./media/paper-2.webp" alt="An astronaut and flag on the lunar surface, the print continuing across the cut." width="768" height="960">
+          <img src="./media/paper-3.webp" alt="The lunar photograph continues beside a second print." width="768" height="960">
+          <img src="./media/paper-4.webp" alt="Overlapping prints and field notes from Apollo 11." width="768" height="960">
+          <img src="./media/paper-5.webp" alt="The final page of the Apollo 11 paper album." width="768" height="960">
+        </div>
+      </div>
+    </section>
+
+    <section class="editor content" id="editor" aria-labelledby="editor-title">
+      <div class="editor-copy">
+        <h2 id="editor-title">See the editor.</h2>
+        <p>Arrange photos, clips and text on one continuous canvas. Preview how the slides connect, then export numbered files straight to disk.</p>
+      </div>
+      <img class="app-capture" src="./media/editor.webp" alt="Ritagli’s desktop editor showing two pages of the Paper Album on one continuous canvas." width="1440" height="900" loading="lazy">
+    </section>
+
+    <section class="photo-workflow content" id="photo-library" aria-labelledby="photo-workflow-title">
+      <header class="workflow-heading">
+        <h2 id="photo-workflow-title">Compare before you compose.</h2>
+        <p>Review two frames side by side. Zoom and pan in sync to inspect the same detail, then keep your picks in the album’s Shortlist.</p>
+      </header>
+      <img class="app-capture" src="./media/feature-compare.webp" alt="Album review comparing two nearly identical frames of an Apollo 11 astronaut beside the flag, with one frame added to the Shortlist." width="1246" height="806" loading="lazy">
+
+      <div class="workflow-details">
+        <figure>
+          <figcaption>
+            <h3>Photo Library</h3>
+            <p>Organize a shoot into albums. Search, filter favorites, and open an album for review.</p>
+          </figcaption>
+          <img class="app-capture" src="./media/feature-library.webp" alt="The Photo Library showing the Apollo 11 album, thumbnails, and its Review album and Shortlist controls." width="1280" height="770" loading="lazy">
+        </figure>
+        <figure>
+          <figcaption>
+            <h3>Photo picker</h3>
+            <p>Browse the full album or your Shortlist in the editor, then place a photo directly on the canvas.</p>
+          </figcaption>
+          <img class="app-capture" src="./media/feature-picker.webp" alt="The Photo Library picker showing the three photos in the Apollo 11 Shortlist." width="880" height="446" loading="lazy">
+        </figure>
+      </div>
+    </section>
+
+    <section class="download content" id="download" aria-labelledby="download-title">
+      <div>
+        <h2 id="download-title">Ritagli for Mac.</h2>
+        <p>The public beta for Apple silicon is in preparation.</p>
+      </div>
+    </section>
+  </main>
+  <footer class="content">
+    <span>Ritagli</span>
+    <span>Apollo 11 photography by NASA</span>
+  </footer>
+</body>
+</html>
