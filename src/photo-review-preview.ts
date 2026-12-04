@@ -1,4 +1,4 @@
-import { photoImage } from './desktop';
+import { mountablePhotoImage } from './original-images';
 import type { Photo } from './project';
 
 export function loadPhotoReviewPreview(
@@ -13,7 +13,7 @@ export function loadPhotoReviewPreview(
     return;
   }
   target.textContent = 'Opening photo…';
-  void photoImage(photo, 1600, signal).then((image) => {
+  void mountablePhotoImage(photo, 1600, signal).then((image) => {
     if (signal.aborted) return;
     image.alt = photo.name;
     render(image);

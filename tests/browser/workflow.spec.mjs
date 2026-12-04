@@ -238,7 +238,7 @@ test('places photos from an Album’s Shortlist and full Album across projects',
   await page.evaluate(() => { window.testDesktop.imported = window.testDesktop.photos.slice(3, 4); });
   await importAll(page);
 
-  await page.getByRole('button', { name: '+', exact: true }).click();
+  await page.getByRole('button', { name: 'New album', exact: true }).click();
   await page.getByRole('textbox', { name: 'Name' }).fill('November');
   await page.getByRole('button', { name: 'Create', exact: true }).click();
   await page.evaluate(() => { window.testDesktop.imported = window.testDesktop.photos.slice(0, 3); });
@@ -299,7 +299,7 @@ test('places photos from an Album’s Shortlist and full Album across projects',
 test('copies selected originals from the Library, full Album, and Shortlist', async ({ page }) => {
   await page.setViewportSize({ width: 760, height: 600 });
   await mockDesktop(page);
-  await page.getByRole('button', { name: '+', exact: true }).click();
+  await page.getByRole('button', { name: 'New album', exact: true }).click();
   await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Kyoto');
   await page.getByRole('button', { name: 'Create', exact: true }).click();
   await importAll(page);
@@ -358,7 +358,7 @@ test('copies selected originals from the Library, full Album, and Shortlist', as
 test('places an ordinary import without changing the Shortlist scope', async ({ page }) => {
   await page.setViewportSize({ width: 540, height: 650 });
   await mockDesktop(page);
-  await page.getByRole('button', { name: '+', exact: true }).click();
+  await page.getByRole('button', { name: 'New album', exact: true }).click();
   await page.getByRole('textbox', { name: 'Name' }).fill('November');
   await page.getByRole('button', { name: 'Create', exact: true }).click();
   await page.evaluate(() => { window.testDesktop.imported = window.testDesktop.photos.slice(0, 1); });
@@ -398,7 +398,7 @@ test('places an ordinary import without changing the Shortlist scope', async ({ 
 
 test('suggests the chosen photos and ordinary clips when a staged review returns to placement', async ({ page }) => {
   await mockDesktop(page);
-  await page.getByRole('button', { name: '+', exact: true }).click();
+  await page.getByRole('button', { name: 'New album', exact: true }).click();
   await page.getByRole('textbox', { name: 'Name' }).fill('October');
   await page.getByRole('button', { name: 'Create', exact: true }).click();
   await createCarousel(page, 'Blank 1:1');
@@ -499,7 +499,7 @@ test('imports a shoot into albums and browses the resulting collection without a
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Favorite Shot 09.png' }).click();
 
-  await page.getByRole('button', { name: '+', exact: true }).click();
+  await page.getByRole('button', { name: 'New album', exact: true }).click();
   await page.getByRole('textbox', { name: 'Name' }).fill('Print candidates');
   await page.getByRole('button', { name: 'Create', exact: true }).click();
   await page.getByRole('button', { name: 'Import folder' }).click();
@@ -530,7 +530,7 @@ test('reviews the photos in an album and advances with a keyboard choice', async
   await page.evaluate(() => { window.testDesktop.imported = window.testDesktop.photos.slice(3, 4); });
   await importAll(page);
 
-  await page.getByRole('button', { name: '+', exact: true }).click();
+  await page.getByRole('button', { name: 'New album', exact: true }).click();
   await page.getByRole('textbox', { name: 'Name' }).fill('Kyoto');
   await page.getByRole('button', { name: 'Create', exact: true }).click();
   await page.evaluate(() => { window.testDesktop.imported = window.testDesktop.photos.slice(0, 2); });
@@ -558,7 +558,7 @@ test('reviews the photos in an album and advances with a keyboard choice', async
 
 test('reviews a Photo Stack without losing the current frame or an earlier choice', async ({ page }) => {
   await mockDesktop(page);
-  await page.getByRole('button', { name: '+', exact: true }).click();
+  await page.getByRole('button', { name: 'New album', exact: true }).click();
   await page.getByRole('textbox', { name: 'Name' }).fill('Kyoto');
   await page.getByRole('button', { name: 'Create', exact: true }).click();
   await page.evaluate(() => {
@@ -592,7 +592,9 @@ test('reviews a Photo Stack without losing the current frame or an earlier choic
   await page.keyboard.press('ArrowRight');
   await expect(review.getByRole('img', { name: 'Photo 04.png' })).toBeVisible();
   await page.keyboard.press('ArrowLeft');
-  const compare = review.getByRole('button', { name: 'Open stack', exact: true });
+  const compare = review.getByRole('button', { name: 'Compare frames', exact: true });
+  const coverThumbnails = review.locator('[data-stack-filmstrip] .photo-review-thumb-image img');
+  await expect(coverThumbnails).toHaveCount(3);
   await page.keyboard.press('c');
   const reference = review.getByRole('group', { name: 'Reference frame', exact: true });
   const alternative = review.getByRole('group', { name: 'Comparison frame', exact: true });
@@ -600,6 +602,7 @@ test('reviews a Photo Stack without losing the current frame or an earlier choic
   await expect(reference.getByRole('img', { name: 'Photo 01.png' })).toBeVisible();
   await expect(alternative.getByRole('img', { name: 'Photo 02.png' })).toBeVisible();
   await expect(strip.getByRole('button')).toHaveCount(3);
+  await expect(strip.locator('.photo-review-thumb-image img')).toHaveCount(3);
   await expect(reference.getByRole('button', { name: 'Remove Photo 01.png from Shortlist' })).toBeVisible();
 
   await page.keyboard.press('=');
@@ -631,6 +634,7 @@ test('reviews a Photo Stack without losing the current frame or an earlier choic
 
   await page.keyboard.press('Backspace');
   await expect(compare).toBeFocused();
+  await expect(coverThumbnails).toHaveCount(3);
   await expect(review.getByText('2 in Shortlist', { exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
   await opener.click();
@@ -649,7 +653,7 @@ test('inspects the same normalized detail in both comparison frames and their re
     'photo-2': { color: '#628858', width: 600, height: 600 },
     'photo-3': { color: '#604a80', width: 360, height: 600 },
   });
-  await page.getByRole('button', { name: '+', exact: true }).click();
+  await page.getByRole('button', { name: 'New album', exact: true }).click();
   await page.getByRole('textbox', { name: 'Name' }).fill('Kyoto');
   await page.getByRole('button', { name: 'Create', exact: true }).click();
   await page.evaluate(() => {
@@ -659,7 +663,7 @@ test('inspects the same normalized detail in both comparison frames and their re
   await page.getByRole('button', { name: 'Review album' }).click();
 
   const review = page.getByRole('dialog', { name: 'Review Kyoto' });
-  await review.getByRole('button', { name: 'Open stack', exact: true }).click();
+  await review.getByRole('button', { name: 'Compare frames', exact: true }).click();
   const reference = review.getByRole('group', { name: 'Reference photo inspection' });
   const alternative = review.getByRole('group', { name: 'Comparison photo inspection' });
   const leftImage = reference.getByRole('img', { name: 'Photo 01.png' });
@@ -709,7 +713,7 @@ test('inspects the same normalized detail in both comparison frames and their re
 
 test('keeps reviewing individual photos after analysis fails and an earlier result arrives', async ({ page }) => {
   await mockDesktop(page);
-  await page.getByRole('button', { name: '+', exact: true }).click();
+  await page.getByRole('button', { name: 'New album', exact: true }).click();
   await page.getByRole('textbox', { name: 'Name' }).fill('Kyoto');
   await page.getByRole('button', { name: 'Create', exact: true }).click();
   await importAll(page);
@@ -742,7 +746,7 @@ test('keeps reviewing individual photos after analysis fails and an earlier resu
 test('resumes an album review after reopening Ritagli and identifies a newly imported photo', async ({ page }) => {
   await page.setViewportSize({ width: 760, height: 600 });
   await mockDesktop(page);
-  await page.getByRole('button', { name: '+', exact: true }).click();
+  await page.getByRole('button', { name: 'New album', exact: true }).click();
   await page.getByRole('textbox', { name: 'Name' }).fill('Kyoto');
   await page.getByRole('button', { name: 'Create', exact: true }).click();
   await page.evaluate(() => { window.testDesktop.imported = window.testDesktop.photos.slice(0, 2); });
@@ -777,7 +781,7 @@ test('keeps the same photo’s Shortlist choices independent in two albums and i
   await mockDesktop(page);
   await page.evaluate(() => { window.testDesktop.imported = window.testDesktop.photos.slice(0, 1); });
   for (const name of ['Kyoto', 'Print candidates']) {
-    await page.getByRole('button', { name: '+', exact: true }).click();
+    await page.getByRole('button', { name: 'New album', exact: true }).click();
     await page.getByRole('textbox', { name: 'Name' }).fill(name);
     await page.getByRole('button', { name: 'Create', exact: true }).click();
     await importAll(page);
@@ -807,6 +811,34 @@ test('keeps the same photo’s Shortlist choices independent in two albums and i
   await page.getByRole('button', { name: 'Kyoto' }).click();
   await opener.click();
   await expect(kyoto.getByRole('button', { name: 'Remove from Shortlist', exact: true })).toBeVisible();
+});
+
+test('concurrent thumbnail consumers share a request and cancel independently', async ({ page }) => {
+  await mockDesktop(page, false);
+  const result = await page.evaluate(async () => {
+    const { mountablePhotoImage } = await import('/src/original-images.ts');
+    const state = window.testDesktop;
+    state.holdImages = true;
+    const original = state.photos[0];
+    const controller = new AbortController();
+    const canceled = mountablePhotoImage(original, 160, controller.signal).catch(error => error.name);
+    const first = mountablePhotoImage(original, 160);
+    const second = mountablePhotoImage(original, 160);
+    controller.abort();
+    const reason = await canceled;
+    for (const release of state.heldImages) release();
+    const [left, right] = await Promise.all([first, second]);
+    const leftHost = document.createElement('div');
+    const rightHost = document.createElement('div');
+    leftHost.append(left);
+    rightHost.append(right);
+    return {
+      reason, requests: state.imageRequests,
+      independentlyMounted: leftHost.firstChild === left && rightHost.firstChild === right,
+      widths: [left.naturalWidth, right.naturalWidth],
+    };
+  });
+  expect(result).toEqual({ reason: 'AbortError', requests: ['photo-1'], independentlyMounted: true, widths: [600, 600] });
 });
 
 test('scrolling a large import drops queued thumbnails outside the visible grid', async ({ page }) => {
@@ -1395,7 +1427,7 @@ test('favorites and album membership stay independent of placements', async ({ p
   await page.getByRole('button', { name: 'Favorites', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Preview Photo 01.png' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Preview Photo 02.png' })).toHaveCount(0);
-  await page.getByRole('button', { name: '+', exact: true }).click();
+  await page.getByRole('button', { name: 'New album', exact: true }).click();
   await page.getByRole('textbox', { name: 'Name' }).fill('October shoot');
   await page.getByRole('button', { name: 'Create' }).click();
   await page.getByRole('button', { name: 'Add photos' }).click();
@@ -3157,7 +3189,7 @@ test('unavailable JPEG and H.264 Originals leave the composition visible and rel
     ];
   });
   await importAll(page);
-  await page.getByRole('button', { name: '+', exact: true }).click();
+  await page.getByRole('button', { name: 'New album', exact: true }).click();
   await page.getByRole('textbox', { name: 'Name' }).fill('Recovery shoot');
   await page.getByRole('button', { name: 'Create', exact: true }).click();
   await page.getByRole('button', { name: 'Add photos', exact: true }).click();
@@ -3872,7 +3904,7 @@ test('finishes an incoming photo review and extends an existing album and Shortl
   await mockDesktop(page);
   await page.evaluate(() => { window.testDesktop.imported = window.testDesktop.photos.slice(1, 2); });
   await importAll(page);
-  await page.getByRole('button', { name: '+', exact: true }).click();
+  await page.getByRole('button', { name: 'New album', exact: true }).click();
   await page.getByRole('textbox', { name: 'Name' }).fill('November');
   await page.getByRole('button', { name: 'Create', exact: true }).click();
   await page.evaluate(() => { window.testDesktop.imported = window.testDesktop.photos.slice(0, 1); });
@@ -3915,7 +3947,7 @@ test('finishes an incoming photo review and extends an existing album and Shortl
   await expect(albumReview.getByRole('button', { name: 'Remove from Shortlist' })).toBeVisible();
 });
 
-test('imports every incoming photo and only adds the comparison choices to the Album and Shortlist', async ({ page }) => {
+test('imports every incoming photo and keeps choices made in the stack preview and comparison', async ({ page }) => {
   await page.setViewportSize({ width: 760, height: 600 });
   await mockDesktop(page);
   await page.evaluate(() => {
@@ -3930,12 +3962,25 @@ test('imports every incoming photo and only adds the comparison choices to the A
   await importReview.getByRole('button', { name: 'Review photos' }).click();
 
   const review = page.getByRole('dialog', { name: 'Review photos for November' });
-  const open = review.getByRole('button', { name: 'Open stack', exact: true });
+  const open = review.getByRole('button', { name: 'Compare frames', exact: true });
   const back = review.getByRole('button', { name: 'Back to review', exact: true });
   await open.click();
   await expect(review.getByText('0 in Shortlist', { exact: true })).toBeVisible();
   await back.click();
   await expect(review.getByText('0 in Shortlist', { exact: true })).toBeVisible();
+  const stack = review.getByRole('group', { name: 'Preview stack frames' });
+  const first = stack.getByRole('button', { name: 'Photo 01.png', exact: true });
+  const third = stack.getByRole('button', { name: 'Photo 03.png', exact: true });
+  await first.focus();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await expect(third).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(review.getByRole('img', { name: 'Photo 03.png' })).toBeVisible();
+  await page.keyboard.press('t');
+  await expect(review.getByText('1 of 3 shortlisted')).toBeVisible();
+  await expect(third).toHaveAccessibleDescription('In Shortlist');
+  await first.click();
   await open.click();
 
   const strip = review.getByRole('group', { name: 'Stack frames' });
@@ -3945,12 +3990,13 @@ test('imports every incoming photo and only adds the comparison choices to the A
   const stripImages = strip.locator('img');
   await expect(stripImages).toHaveCount(3);
   for (const thumbnail of await stripImages.all()) await expect(thumbnail).toBeInViewport({ ratio: 1 });
+  await expect(review.getByText('Replace B · Comparison')).toBeVisible();
   await alternative.getByRole('button', { name: 'Add Photo 02.png to Shortlist' }).click();
-  await expect(review.getByText('1 in Shortlist', { exact: true })).toBeVisible();
+  await expect(review.getByText('2 in Shortlist', { exact: true })).toBeVisible();
   await alternative.getByRole('button', { name: 'Remove Photo 02.png from Shortlist' }).click();
-  await expect(review.getByText('0 in Shortlist', { exact: true })).toBeVisible();
+  await expect(review.getByText('1 in Shortlist', { exact: true })).toBeVisible();
   await strip.getByRole('button', { name: 'Photo 03.png', exact: true }).click();
-  await alternative.getByRole('button', { name: 'Add Photo 03.png to Shortlist' }).click();
+  await expect(alternative.getByRole('button', { name: 'Remove Photo 03.png from Shortlist' })).toHaveAttribute('aria-pressed', 'true');
   await reference.getByRole('button', { name: 'Add Photo 01.png to Shortlist' }).click();
   await expect(review.getByText('2 in Shortlist', { exact: true })).toBeVisible();
   await back.click();
@@ -3971,7 +4017,7 @@ test('imports every incoming photo and only adds the comparison choices to the A
   await page.getByRole('button', { name: 'Review album' }).click();
   const albumReview = page.getByRole('dialog', { name: 'Review November' });
   await expect(albumReview.getByText('2 in Shortlist', { exact: true })).toBeVisible();
-  await albumReview.getByRole('button', { name: 'Open stack' }).click();
+  await albumReview.getByRole('button', { name: 'Compare frames' }).click();
   await expect(albumReview.getByRole('button', { name: 'Remove Photo 01.png from Shortlist' })).toBeVisible();
   await expect(albumReview.getByRole('button', { name: 'Remove Photo 03.png from Shortlist' })).toBeVisible();
 });
@@ -4014,7 +4060,7 @@ test('finishes a mixed import with zero shortlisted photos and keeps its selecte
 
 test('discards staged import Shortlist choices on Cancel and Escape', async ({ page }) => {
   await mockDesktop(page);
-  await page.getByRole('button', { name: '+', exact: true }).click();
+  await page.getByRole('button', { name: 'New album', exact: true }).click();
   await page.getByRole('textbox', { name: 'Name' }).fill('November');
   await page.getByRole('button', { name: 'Create', exact: true }).click();
   await page.evaluate(() => { window.testDesktop.imported = window.testDesktop.photos.slice(0, 1); });
@@ -4047,6 +4093,47 @@ test('discards staged import Shortlist choices on Cancel and Escape', async ({ p
   const albumReview = page.getByRole('dialog', { name: 'Review November' });
   await expect(albumReview.getByRole('img', { name: 'Photo 01.png' })).toBeVisible();
   await expect(albumReview.getByText('1 in Shortlist', { exact: true })).toBeVisible();
+});
+
+test('Story still rendering releases an opened clip on read failure and uses its opening frame on retry', async ({ page }) => {
+  await mockDesktop(page, false);
+  await createSyntheticClip(page);
+  const result = await page.evaluate(async () => {
+    const { slideProduction } = await import('/src/slide-production.ts');
+    const clip = window.testDesktop.imported[0];
+    const broken = window.testDesktop.photos[0];
+    const frame = { kind: 'frame', x: 0, y: 0, w: 360, h: 640, crop: { x: 0.5, y: 0.5, zoom: 1 } };
+    const composition = {
+      ratio: '9:16', count: 1, background: { color: '#101010' }, slides: [],
+      layers: [{ ...frame, id: 'video', photoId: clip.id }, { ...frame, id: 'broken', photoId: broken.id }],
+    };
+    const missing = new Set();
+    const api = window.__TAURI_INTERNALS__;
+    const invoke = api.invoke;
+    const revoke = URL.revokeObjectURL;
+    let releaseCount = 0;
+    URL.revokeObjectURL = url => { releaseCount++; revoke.call(URL, url); };
+    api.invoke = (command, payload) => command === 'photo_image' ? Promise.reject(new Error('Synthetic read failure')) : invoke(command, payload);
+    try {
+      const production = slideProduction(composition, {
+        photos: new Map([[clip.id, clip], [broken.id, broken]]), missing, refreshMissing: async () => {},
+      });
+      const dimensions = { width: 180, height: 320 };
+      const failure = await production.previewStill(0, dimensions).catch(error => error.message);
+      const releasedOnFailure = releaseCount;
+      missing.add(broken.id);
+      const recovered = await production.previewStill(0, dimensions);
+      const pixel = [...recovered.getContext('2d').getImageData(90, 160, 1, 1).data];
+      return { failure, releasedOnFailure, releasedTotal: releaseCount, pixel };
+    } finally {
+      URL.revokeObjectURL = revoke;
+      api.invoke = invoke;
+    }
+  });
+  expect(result.failure).toContain('Synthetic read failure');
+  expect(result.releasedOnFailure).toBe(1);
+  expect(result.releasedTotal).toBe(2);
+  expect(result.pixel[0]).toBeGreaterThan(result.pixel[2] + 50);
 });
 
 test('a 9:16 composition previews and exports matching Story pans', async ({ page }) => {

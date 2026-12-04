@@ -1,8 +1,12 @@
+import { batchFillPlan, browsePhotos, defaultPhotoBrowseOptions, placementResults, reconcileBatchSelection, sameBatchDestinations, toggleBatchPhoto } from './placement-browsing';
+import type { AlbumView, BatchFill, PhotoBrowseOptions } from './placement-browsing';
+import { commitPhotoImport, createAlbum } from './photo-import';
+import { icon, icons } from './ui-icons';
 import { cameraFrame, cameraFrames } from './camera-frames';
 import { assetFileUrl, catalog as artworkCatalog, findAsset } from './asset-library/catalog';
 import type { AssetType } from './asset-library/catalog';
 import { loadPilotCatalog } from './asset-library/pilot-loader';
-import { mp4Slide, mp4Story } from './motion-export';
+import { slideProduction } from './slide-production';
 import { storyPreview } from './stories';
 import { mountPhotoReview } from './photo-review';
 import type { PhotoReviewOptions } from './photo-review';
@@ -13,61 +17,36 @@ import './style.css';
 import { example, featuredTemplates, loadShowcase } from './showcase';
 import {
   applyTemplate, assignPhoto, containingGrid, decorativeParent, decorativeSlots, defaultCrop, editGeometry, emptyLibrary, findLayer, gridCells, gridFrames, mediaFrames, importTransfer, loadCompositionAssets, mediaIntersectsSlide, layerWidth, makeTransfer, newProject,
-  palette, paperEdgeStyles, projectRatios, removeLibraryPhotos, removePhotoReferences, restoreComposition, rotatePoint, saveTemplate, setAlbumPhotos, setSlideCount, slideHeight, slideSize, compositionSlideWidth, formatPageHeight, validCustomRatio, stickerStyles, templates, textureNames,
+  palette, paperEdgeStyles, projectRatios, removeLibraryPhotos, removePhotoReferences, restoreComposition, rotatePoint, saveTemplate, setAlbumPhotos, setSlideCount, slideHeight, compositionSlideWidth, formatPageHeight, validCustomRatio, stickerStyles, templates, textureNames,
 } from './project';
 import type { Album, Composition, Fill, Frame, Grid, Layer, Photo, Project, Ratio, Template } from './project';
-import { displayPhoto, files, photoImage } from './desktop';
-import { drawFrame, drawFill, drawPaperSticker, frameArtworkUrl, jpegSlide, loadFrameArtwork, renderSlide, rotationHandle } from './render';
+import { files } from './desktop';
+import { displayPhoto, mountablePhotoImage, photoImage } from './original-images';
+import { drawFrame, drawFill, drawPaperSticker, frameArtworkUrl, loadFrameArtwork, renderSlide, rotationHandle } from './render';
 import type { MediaAdjustment } from './render';
 import { addLayer, fillStyle, gallery, preview, studio } from './studio';
 
 type View = 'home' | 'library' | 'projects' | 'templates' | 'change-template' | 'editor';
-type PhotoBrowseOptions = { query: string; filter: string; sort: string };
-type AlbumView = 'full' | 'shortlist';
 const root = document.querySelector<HTMLElement>('#app')!;
 const escape = (value: string) => value.replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
 const option = (value: string, name: string, active?: string) => `<option value="${escape(value)}" ${value === active ? 'selected' : ''}>${escape(name)}</option>`;
 const button = (action: string, label: string, classes = '', disabled = false) =>
   `<button type="button" data-action="${escape(action)}" class="${classes}" ${disabled ? 'disabled' : ''}>${escape(label)}</button>`;
 
-const icons = {
-  back: '<path d="m14 5-7 7 7 7"/>',
-  favorite: '<path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1L3.2 9.4l6.1-.9L12 3Z"/>',
-  forward: '<path d="m10 5 7 7-7 7"/>',
-  down: '<path d="m6 9 6 6 6-6"/>',
-  search: '<circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/>',
-  add: '<path d="M5 12h14M12 5v14"/>',
-  close: '<path d="m6 6 12 12M18 6 6 18"/>',
-  photos: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="9" r="1.5"/><path d="m4 17 5-4 3 2 4-5 4 5"/>',
-  frame: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8.5 12h7M12 8.5v7"/>',
-  caption: '<path d="M5 7V5h14v2M12 5v14m-3 0h6"/>',
-  fill: '<path d="M12 3c2 3 6.5 7.8 6.5 11.5a6.5 6.5 0 0 1-13 0C5.5 10.8 10 6 12 3ZM9 15a3 3 0 0 0 3 3"/>',
-  layers: '<path d="m12 4 9 5-9 5-9-5 9-5ZM3 13l9 5 9-5M3 17l9 5 9-5"/>',
-  grip: '<path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01" stroke-width="2.5"/>',
-  slide: '<rect x="3" y="4" width="12" height="16" rx="2"/><path d="M16 12h6m-3-3v6"/>',
-  undo: '<path d="M9 5 4 10l5 5M4 10h10a5 5 0 0 1 0 10h-3"/>',
-  redo: '<path d="m15 5 5 5-5 5m5-5H10a5 5 0 0 0 0 10h3"/>',
-  sticker: '<path d="M14 21H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v8l-7 7Zm0 0v-4a3 3 0 0 1 3-3h4"/>',
-  grid: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M12 3v18m0-9h9"/>',
-  settings: '<path d="M4 7h16M4 17h16M8 4v6m8 4v6"/>',
-  fit: '<path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/><rect x="8" y="8" width="8" height="8" rx="1"/>',
-  format: '<rect x="6" y="3" width="12" height="18" rx="2"/>',
-  cuts: '<path d="M4 5h16v14H4zM12 5v3m0 3v2m0 3v3"/>',
-  check: '<path d="m5 12 4 4L19 6"/>',
-  trash: '<path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/>',
-  more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
-  play: '<path d="m9 5 11 7-11 7z"/>',
-  export: '<path d="M12 3v12m-4-4 4 4 4-4M5 15v5h14v-5"/>',
-} as const;
+function photoButton(action: string, label: string, glyph: keyof typeof icons, classes = '', disabled = false) {
+  return `<button type="button" class="photo-control ${classes}" data-action="${escape(action)}" ${disabled ? 'disabled' : ''}>
+    ${icon(glyph)}<span>${escape(label)}</span>
+  </button>`;
+}
 
-function icon(name: keyof typeof icons) {
-  return `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">${icons[name]}</svg>`;
+function editorAction(action: string, label: string, classes = '', disabled = false) {
+  return button(action, label, `photo-control ${classes}`, disabled);
 }
 
 function editorButton(action: string, label: string, glyph: keyof typeof icons, options: {
-  compact?: boolean; collapseLabel?: boolean; primary?: boolean; controls?: string; expanded?: boolean; pressed?: boolean;
+  compact?: boolean; collapseLabel?: boolean; primary?: boolean; soft?: boolean; controls?: string; expanded?: boolean; pressed?: boolean;
 } = {}) {
-  return `<button type="button" class="editor-button${options.primary ? ' primary' : ''}${options.collapseLabel ? ' collapse-label' : ''}" data-action="${action}"
+  return `<button type="button" class="editor-button photo-control${options.compact ? ' photo-icon-button' : ''}${options.soft ? ' photo-control-soft' : ''}${options.primary ? ' primary' : ''}${options.collapseLabel ? ' collapse-label' : ''}" data-action="${action}"
     ${options.controls ? `aria-controls="${options.controls}" aria-expanded="${options.expanded ?? false}"` : ''}
     ${options.pressed === undefined ? '' : `aria-pressed="${options.pressed}"`}
     ${options.compact ? `aria-label="${label}"` : ''} ${options.compact || options.collapseLabel ? `title="${label}"` : ''}>${icon(glyph)}${options.compact ? '' : `<span>${label}</span>`}</button>`;
@@ -78,7 +57,6 @@ let view: View = 'home';
 let filter = 'all';
 let collectionSelection: Set<string> | undefined;
 let deletion: { view: 'library' | 'projects'; ids: Set<string>; label: string } | undefined;
-const defaultPhotoBrowseOptions = { query: '', filter: 'all', sort: 'modified-desc' };
 const libraryBrowsers = new Map<string, PhotoBrowseOptions & { albumView: AlbumView }>();
 let copyingPhotos = false;
 type PlacementBrowser = PhotoBrowseOptions & {
@@ -92,7 +70,6 @@ type PlacementBrowser = PhotoBrowseOptions & {
 const singlePhotoZoom = 200;
 const placementBrowsers = new Map<string, PlacementBrowser>();
 let placementBrowser: PlacementBrowser;
-type BatchFill = { plan: NonNullable<ReturnType<typeof batchFillPlan>>; selected: string[] };
 type PlacementPicker = { layerId?: string; importedIds: string[]; opener?: string; batch?: BatchFill };
 let placementPicker: PlacementPicker | undefined;
 let activeLayer: string | undefined;
@@ -375,10 +352,17 @@ function drawHeader() {
     if (active) nav.setAttribute('aria-current', 'page');
     else nav.removeAttribute('aria-current');
     nav.disabled = !ready;
+    nav.classList.toggle('photo-control', view === 'library');
   }
   const headerActions = root.querySelector('#header-actions')!;
   const canCreate = ready && (view === 'library' || view === 'projects');
   if (canCreate !== headerActions.hasChildNodes()) headerActions.innerHTML = canCreate ? button('new', 'New carousel', 'primary') : '';
+  const create = headerActions.querySelector('button');
+  if (create) {
+    create.classList.toggle('photo-control', view === 'library');
+    create.classList.toggle('photo-control-soft', view === 'library');
+    create.classList.toggle('primary', view !== 'library');
+  }
   const exportButton = workspace.querySelector<HTMLButtonElement>('.editor-heading [data-action="export"]');
   if (exportButton) {
     exportButton.disabled = exporting;
@@ -486,22 +470,6 @@ function thumb(photo: Photo) {
   return `<span class="thumbnail ${missing.has(photo.id) ? 'unavailable' : ''}" data-thumbnail="${escape(photo.id)}" aria-hidden="true">${missing.has(photo.id) ? 'Missing original' : ''}</span>`;
 }
 
-function browsePhotos(source: Photo[], { query, filter, sort }: PhotoBrowseOptions) {
-  const search = query.trim().toLocaleLowerCase();
-  const favorites = new Set(library.favorites);
-  return source.filter((photo) => {
-    if (search && !photo.name.toLocaleLowerCase().includes(search)) return false;
-    if (filter === 'favorites') return favorites.has(photo.id);
-    if (filter === 'missing') return missing.has(photo.id);
-    return true;
-  }).sort((a, b) => {
-    const name = a.name.localeCompare(b.name, undefined, { numeric: true });
-    if (sort === 'name-asc') return name;
-    if (sort === 'name-desc') return -name;
-    return (sort === 'modified-asc' ? a.modified - b.modified : b.modified - a.modified) || name;
-  });
-}
-
 function libraryPhotoOptions() {
   const options = libraryBrowsers.get(filter) ?? { ...defaultPhotoBrowseOptions, albumView: 'full' as const };
   libraryBrowsers.set(filter, options);
@@ -530,17 +498,17 @@ function refreshPhotoCopyButtons() {
 function libraryPhotos() {
   const album = currentAlbum();
   const options = libraryPhotoOptions();
-  if (album && options.albumView === 'shortlist') return browsePhotos(shortlistPhotos(album), options);
+  if (album && options.albumView === 'shortlist') return browsePhotos(shortlistPhotos(album), options, library.favorites, missing);
   const ids = filter === 'favorites' ? library.favorites : album?.photos;
   const source = filter === 'all' ? library.photos : photos(new Set(ids));
-  return browsePhotos(source, options);
+  return browsePhotos(source, options, library.favorites, missing);
 }
 
 function photoBrowseControls(prefix: string, { query, filter, sort }: PhotoBrowseOptions) {
   return `
-    <label class="photo-search"><span class="sr-only">Search photos</span><input id="${prefix}-query" type="search" placeholder="Search filenames" value="${escape(query)}"></label>
-    <label>Filter <select id="${prefix}-filter">${option('all', 'All photos', filter)}${option('favorites', 'Favorites', filter)}${option('missing', 'Missing originals', filter)}</select></label>
-    <label>Sort <select id="${prefix}-sort">${photoSortOptions(sort, true)}</select></label>`;
+    <label class="photo-search"><span class="sr-only">Search photos</span>${icon('search')}<input id="${prefix}-query" type="search" placeholder="Search filenames" value="${escape(query)}"></label>
+    <label>Filter <span class="library-select"><select id="${prefix}-filter">${option('all', 'All photos', filter)}${option('favorites', 'Favorites', filter)}${option('missing', 'Missing originals', filter)}</select>${icon('down')}</span></label>
+    <label>Sort <span class="library-select"><select id="${prefix}-sort">${photoSortOptions(sort, true)}</select>${icon('down')}</span></label>`;
 }
 
 function photoSortOptions(sort: string, showDateLabel: boolean) {
@@ -551,13 +519,15 @@ function photoSortOptions(sort: string, showDateLabel: boolean) {
 
 function selectionBar() {
   if (!collectionSelection) return '';
+  const isLibrary = view === 'library';
   return `<div class="collection-selection" role="group" aria-label="Selection actions">
     <span id="collection-selection-count" aria-live="polite"></span>
     <div class="button-row">
-      ${button('select-all-items', 'Select all')}
-      ${view === 'library' ? button('copy-selected-photos', 'Copy selected photos…', '', true) : ''}
-      ${button('delete-selected-items', 'Delete selected', 'destructive', true)}
-      ${button('finish-item-selection', 'Done')}
+      ${button('select-all-items', 'Select all', isLibrary ? 'photo-control' : '')}
+      ${isLibrary ? photoButton('copy-selected-photos', 'Copy selected photos…', 'copy', '', true) : ''}
+      ${isLibrary ? photoButton('delete-selected-items', 'Delete selected', 'trash', 'destructive', true)
+        : button('delete-selected-items', 'Delete selected', 'destructive', true)}
+      ${isLibrary ? photoButton('finish-item-selection', 'Done', 'check', 'primary') : button('finish-item-selection', 'Done')}
     </div>
   </div>`;
 }
@@ -587,14 +557,21 @@ const selectionMark = () => `<span class="collection-check" aria-hidden="true">$
 
 function deleteItemButton(id: string, name: string) {
   const photo = view === 'library';
-  return `<button type="button" class="collection-delete" data-action="delete-item:${escape(id)}"
+  return `<button type="button" class="collection-delete${photo ? ' photo-control photo-icon-button destructive' : ''}" data-action="delete-item:${escape(id)}"
     aria-label="Delete ${escape(name)}" title="${photo ? 'Delete from Library' : 'Delete project'}">${icon('trash')}</button>`;
+}
+
+function libraryDestination(id: string, label: string, glyph: keyof typeof icons) {
+  return `<button type="button" class="photo-control library-destination" data-action="filter:${escape(id)}"${filter === id ? ' aria-current="page"' : ''} title="${escape(label)}">
+    ${icon(glyph)}<span>${escape(label)}</span>
+  </button>`;
 }
 
 function drawLibrary() {
   const album = currentAlbum();
   const options = libraryPhotoOptions();
   const showingShortlist = !!album && options.albumView === 'shortlist';
+  const canReview = album && photos(album.photos).some((photo) => !isClip(photo));
   const title = filter === 'favorites' ? 'Favorites' : album?.name ?? 'All photos';
   const scroll = workspace.querySelector('.library-scroll')?.scrollTop ?? 0;
   const search = workspace.querySelector<HTMLInputElement>('#photo-query');
@@ -604,37 +581,42 @@ function drawLibrary() {
   workspace.innerHTML = `
     <aside class="library-sidebar">
       <div class="side-group"><h2>Library</h2>
-        ${button('filter:all', 'All photos', filter === 'all' ? 'current' : '')}
-        ${button('filter:favorites', 'Favorites', filter === 'favorites' ? 'current' : '')}
+        ${libraryDestination('all', 'All photos', 'photos')}
+        ${libraryDestination('favorites', 'Favorites', 'favorite')}
       </div>
-      <div class="side-group"><div class="side-heading"><h2>Albums</h2>${button('new-album', '+', 'icon-button')}</div>
-        ${library.albums.map((item) => button(`filter:${item.id}`, item.name, filter === item.id ? 'current' : '')).join('') || '<p>No albums yet</p>'}
+      <div class="side-group"><div class="side-heading"><h2>Albums</h2>
+        <button type="button" class="photo-control photo-icon-button photo-control-soft" data-action="new-album"
+          aria-label="New album" title="New album">${icon('add')}</button>
       </div>
-      ${missing.size ? button('relink', `Relink ${missing.size} missing`, 'warning') : ''}
+        ${library.albums.map((item) => libraryDestination(item.id, item.name, 'folder')).join('') || '<p>No albums yet</p>'}
+      </div>
+      ${missing.size ? photoButton('relink', `Relink ${missing.size} missing`, 'link', 'warning') : ''}
       <div class="library-bottom">${library.photos.length.toLocaleString()} photos</div>
     </aside>
     <section class="library-scroll">
       <div class="page-heading">
         <div><h1>${escape(title)}</h1><p id="photo-count" aria-live="polite"></p></div>
         <div class="heading-actions">
-          ${!collectionSelection && library.photos.length ? button('start-item-selection', 'Select') : ''}
-          ${button('import-folder', 'Import folder')}
-          ${button('import-photos', 'Import photos', 'light')}
-          ${album && photos(album.photos).some((photo) => !isClip(photo)) ? button('review-album', 'Review album', 'primary') : ''}
+          ${!collectionSelection && library.photos.length ? photoButton('start-item-selection', 'Select', 'check') : ''}
+          ${photoButton('import-folder', 'Import folder', 'folder')}
+          ${photoButton('import-photos', 'Import photos', 'add', canReview ? 'photo-control-soft' : 'primary')}
+          ${canReview ? photoButton('review-album', 'Review album', 'compare', 'primary') : ''}
         </div>
       </div>
       ${album ? `<div class="album-toolbar">
-        <div class="button-row" role="group" aria-label="Album view">
-          <button type="button" data-action="album-view:full" aria-pressed="${!showingShortlist}">Full album</button>
-          <button type="button" data-action="album-view:shortlist" aria-pressed="${showingShortlist}">Shortlist</button>
+        <div class="album-view-switch" role="group" aria-label="Album view">
+          <button type="button" class="photo-control" data-action="album-view:full" aria-pressed="${!showingShortlist}">${icon('photos')} Full album</button>
+          <button type="button" class="photo-control" data-action="album-view:shortlist" aria-pressed="${showingShortlist}">${icon('bookmark')} Shortlist</button>
         </div>
-        ${showingShortlist && !collectionSelection
-          ? button('copy-shortlist', 'Copy Shortlist…', '', copyingPhotos || !album.shortlist?.length) : ''}
+        <div class="album-tools">
+          ${showingShortlist && !collectionSelection
+            ? photoButton('copy-shortlist', 'Copy Shortlist…', 'copy', '', copyingPhotos || !album.shortlist?.length) : ''}
+          ${album.photos.length ? photoButton('album-photos', 'Edit album photos', 'settings') : ''}
+        </div>
       </div>` : ''}
       <div class="library-tools">
         ${photoBrowseControls('photo', options)}
         <label>Thumbnail size <input id="thumbnail-size" type="range" min="110" max="320" value="${library.zoom}"></label>
-        ${album?.photos.length ? button('album-photos', 'Edit album photos') : ''}
       </div>
       ${selectionBar()}
       <div id="library-results"></div>
@@ -672,17 +654,18 @@ function drawLibraryResults() {
           </button>
           <div class="photo-meta">
             <span title="${escape(photo.name)}">${escape(photo.name)}</span>
-            ${collectionSelection ? '' : `<button type="button" class="icon-button favorite" data-action="favorite:${escape(photo.id)}" aria-label="Favorite ${escape(photo.name)}" aria-pressed="${favorites.has(photo.id)}">${favorites.has(photo.id) ? '★' : '☆'}</button>
+            ${collectionSelection ? '' : `<button type="button" class="photo-control photo-icon-button favorite" data-action="favorite:${escape(photo.id)}"
+              aria-label="Favorite ${escape(photo.name)}" aria-pressed="${favorites.has(photo.id)}" title="Favorite">${icon('favorite')}</button>
             ${deleteItemButton(photo.id, photo.name)}`}
           </div>
         </article>`).join('')}</div>` : query.trim() || photoFilter !== 'all' ?
-      `<div class="empty-state"><h2>No matching photos</h2>${button('reset-photo-filters', 'Clear filters')}</div>` :
+      `<div class="empty-state"><h2>No matching photos</h2>${photoButton('reset-photo-filters', 'Clear filters', 'close', 'photo-control-soft')}</div>` :
       album && albumView === 'shortlist' ?
       `<div class="empty-state"><h2>Your Shortlist is empty</h2><p>Add photos to it in Review album.</p></div>` :
       `<div class="empty-state"><div class="empty-mark" aria-hidden="true"><i></i><i></i><i></i></div>
           <h2>${filter === 'all' ? 'Bring in a shoot' : `No photos in ${escape(title.toLowerCase())}`}</h2>
           ${filter === 'all' ? '<p>Drop JPEGs, PNGs, MP4 clips or folders here.</p>' : ''}
-          ${filter === 'all' ? button('import-folder', 'Choose a folder', 'primary') : album ? button('album-photos', 'Add photos', 'light') : ''}
+          ${filter === 'all' ? photoButton('import-folder', 'Choose a folder', 'folder', 'photo-control-soft') : album ? photoButton('album-photos', 'Add photos', 'add', 'primary') : ''}
         </div>`;
   mountThumbnails(results);
 }
@@ -958,7 +941,7 @@ function drawEditor() {
           </label>
           <div class="project-controls" role="group" aria-label="Project settings">
             <div class="project-format-control">
-              <button type="button" class="editor-button project-format" data-action="format" aria-label="Project format" aria-describedby="project-format-value" aria-controls="format-panel" aria-expanded="false" title="Change slide format">
+              <button type="button" class="editor-button photo-control project-format" data-action="format" aria-label="Project format" aria-describedby="project-format-value" aria-controls="format-panel" aria-expanded="false" title="Change slide format">
                 ${icon('format')}<span id="project-format-value">${current.composition.ratio === 'custom' ? 'Custom' : current.composition.ratio}</span>
               </button>
               <form class="header-popover" id="format-panel" data-form="format" aria-label="Slide format" novalidate hidden></form>
@@ -966,11 +949,11 @@ function drawEditor() {
             <details class="project-menu">
               <summary aria-label="Project options" title="Project options">${icon('more')}</summary>
               <div class="project-menu-items">
-                ${button('view:library', 'Library')}
-                ${button('view:change-template', 'Change template')}
-                ${button('restore', 'Restore layout', '', !current.previous)}
-                ${button('save-template', 'Save as template')}
-                ${button('remove-slide', 'Remove last slide', '', current.composition.count <= 1)}
+                ${editorAction('view:library', 'Library')}
+                ${editorAction('view:change-template', 'Change template')}
+                ${editorAction('restore', 'Restore layout', '', !current.previous)}
+                ${editorAction('save-template', 'Save as template')}
+                ${editorAction('remove-slide', 'Remove last slide', 'destructive', current.composition.count <= 1)}
               </div>
             </details>
           </div>
@@ -978,7 +961,7 @@ function drawEditor() {
       </div>
       <div class="editor-actions">
         <div class="add-control">
-          ${editorButton('add', 'Add', 'add', { controls: 'add-menu' })}
+          ${editorButton('add', 'Add', 'add', { controls: 'add-menu', soft: true })}
           <div class="header-popover add-menu" id="add-menu" role="group" aria-label="Insert elements" hidden>
             ${editorButton('media', 'Media', 'photos')}
             ${editorButton('add-text', 'Text', 'caption')}
@@ -987,11 +970,11 @@ function drawEditor() {
             ${editorButton('grid', 'Grid', 'grid')}
           </div>
         </div>
-        <div class="editor-command-group" role="group" aria-label="Edit history">
+        <div class="editor-command-group editor-control-group" role="group" aria-label="Edit history">
           ${editorButton('undo', 'Undo', 'undo', { compact: true })}
           ${editorButton('redo', 'Redo', 'redo', { compact: true })}
         </div>
-        <div class="editor-command-group" role="group" aria-label="Workspace panels">
+        <div class="editor-command-group editor-control-group" role="group" aria-label="Workspace panels">
           ${editorButton('panel:photos', 'Photos', 'photos', { controls: 'editor-tray', collapseLabel: true })}
           ${editorButton('panel:layers', 'Layers', 'layers', { controls: 'inspector', collapseLabel: true })}
           ${editorButton('panel:properties', 'Properties', 'settings', { controls: 'inspector', collapseLabel: true })}
@@ -1004,7 +987,7 @@ function drawEditor() {
             <div class="export-options" ${current.composition.ratio === '9:16' ? '' : 'hidden'}>
               ${editorButton('export-options', 'Export options', 'down', { compact: true, controls: 'export-options' })}
               <div id="export-options" class="header-popover" role="group" aria-label="Export options" hidden>
-                ${button('stories-preview', 'Export for Stories')}
+                ${editorAction('stories-preview', 'Export for Stories')}
               </div>
             </div>
           </div>
@@ -1027,14 +1010,16 @@ function drawEditor() {
         <div class="editor-recovery" aria-live="polite"></div>
         <div class="slide-navigation" role="group" aria-label="Slides">
           <div class="editor-command-group">
-            ${editorButton('prev-slide', 'Previous slide', 'back', { compact: true })}
-            <label class="slide-picker">
-            <span class="sr-only">Jump to slide</span>
-            <select id="slide-jump">${Array.from({ length: current.composition.count }, (_, index) =>
-              option(String(index), `Slide ${index + 1} of ${current.composition.count}`, String(activeSlide))).join('')}</select>
-            ${icon('down')}
-            </label>
-            ${editorButton('next-slide', 'Next slide', 'forward', { compact: true })}
+            <div class="editor-control-group">
+              ${editorButton('prev-slide', 'Previous slide', 'back', { compact: true })}
+              <label class="slide-picker">
+                <span class="sr-only">Jump to slide</span>
+                <select id="slide-jump">${Array.from({ length: current.composition.count }, (_, index) =>
+                  option(String(index), `Slide ${index + 1} of ${current.composition.count}`, String(activeSlide))).join('')}</select>
+                ${icon('down')}
+              </label>
+              ${editorButton('next-slide', 'Next slide', 'forward', { compact: true })}
+            </div>
             ${editorButton('add-slide', 'Add slide', 'slide', { compact: true })}
           </div>
           <div class="editor-command-group">
@@ -1106,15 +1091,11 @@ function placementAlbumOptions() {
 
 function drawPlacementResults(surface?: 'tray' | 'picker', preserveThumbnails = false) {
   const state = placementBrowser;
-  const album = library.albums.find((item) => item.id === state.albumId);
-  const source = album ? photos(new Set(album.photos)) : library.photos;
-  const shortlist = album && state.albumView === 'shortlist' ? new Set(album.shortlist) : undefined;
-  const scoped = shortlist ? source.filter((photo) => shortlist.has(photo.id) && !isClip(photo)) : source;
-  const available = scoped.filter(({ id }) => !missing.has(id));
-  const shown = browsePhotos(available, state);
+  const { album, inShortlist, scoped, available, shown, shownIds, extra } =
+    placementResults(library, photoIndex, missing, state, placementPicker?.importedIds);
   const resultCount = (total: number) => `${total.toLocaleString()} ${total === 1 ? 'item' : 'items'}`;
-  const emptyShortlist = shortlist && !scoped.length;
-  const scope = shortlist ? 'this Shortlist' : album ? 'this album' : 'the Photo Library';
+  const emptyShortlist = inShortlist && !scoped.length;
+  const scope = inShortlist ? 'this Shortlist' : album ? 'this album' : 'the Photo Library';
   const empty = !library.photos.length ? 'Import media into the Photo Library to place it here.'
     : emptyShortlist ? 'This Shortlist is empty.'
       : !available.length ? `No available media in ${scope}.` : 'No matching photos.';
@@ -1133,7 +1114,7 @@ function drawPlacementResults(surface?: 'tray' | 'picker', preserveThumbnails = 
       </button></div>`;
     }).join('') ||
       `<div class="tray-empty"><p class="hint">${empty}</p>
-        ${!library.photos.length ? button('import-photos', 'Import media') : ''}</div>`;
+        ${!library.photos.length ? photoButton('import-photos', 'Import media', 'add', 'photo-control-soft') : ''}</div>`;
     tray.scrollTop = state.trayScroll;
     tray.onscroll = () => { if (!tray.closest<HTMLElement>('#editor-tray')?.hidden) state.trayScroll = tray.scrollTop; };
     mountThumbnails(tray);
@@ -1151,10 +1132,7 @@ function drawPlacementResults(surface?: 'tray' | 'picker', preserveThumbnails = 
       }))
       : [];
     const singlePhoto = state.pickerZoom === singlePhotoZoom;
-    const inlineImports = singlePhoto && !shortlist;
-    const shownIds = new Set(shown.map(({ id }) => id));
-    const extra = photos(placementPicker.importedIds)
-      .filter(({ id }) => !missing.has(id) && !shownIds.has(id));
+    const inlineImports = singlePhoto && !inShortlist;
     const focused = document.activeElement;
     const focusedCard = focused?.closest<HTMLButtonElement>('.picker-card');
     const search = modal.querySelector<HTMLInputElement>('#placement-picker-query');
@@ -1178,7 +1156,7 @@ function drawPlacementResults(surface?: 'tray' | 'picker', preserveThumbnails = 
       <h3>${!library.photos.length ? 'Your library is empty'
         : emptyShortlist ? 'This Shortlist is empty' : !available.length ? 'No available media' : 'No matching media'}</h3>
       <p>${!library.photos.length ? 'Import photos or clips to place them in the carousel.'
-        : !available.length ? shortlist ? 'Switch to the full album to see other media.'
+        : !available.length ? inShortlist ? 'Switch to the full album to see other media.'
           : album ? 'Choose another album or import media.' : 'Import media or relink unavailable originals in the Photo Library.'
           : 'Try a different search or change the filter.'}</p></div>`;
     const imported = modal.querySelector<HTMLElement>('.picker-import-results')!;
@@ -1187,7 +1165,7 @@ function drawPlacementResults(surface?: 'tray' | 'picker', preserveThumbnails = 
     modal.querySelector('[data-action="import-photos"]')!.classList.toggle('primary',
       !library.photos.some(({ id }) => !missing.has(id)));
     if (batch) {
-      const availableSelection = batch.selected.filter(id => photoIndex.has(id) && !missing.has(id));
+      const availableSelection = reconcileBatchSelection(batch, photoIndex, missing);
       const removed = batch.selected.length - availableSelection.length;
       if (removed) {
         batch.selected = availableSelection;
@@ -1249,7 +1227,7 @@ function updateEditorRecovery() {
   const label = count ? `Relink ${count} missing ${count === 1 ? 'original' : 'originals'}` : '';
   if (recovery.textContent === label) return;
   const restoreFocus = recovery.contains(document.activeElement);
-  recovery.innerHTML = count ? button('relink', label, 'warning') : '';
+  recovery.innerHTML = count ? photoButton('relink', label, 'link', 'warning') : '';
   if (restoreFocus) (recovery.querySelector('button') ?? workspace.querySelector<HTMLElement>('#canvas-host'))?.focus();
 }
 
@@ -1362,18 +1340,6 @@ function hasArtwork(type: AssetType) {
   return artworkCatalog.assets.some(asset => asset.type === type && !asset.hidden);
 }
 
-function batchFillPlan(composition: Composition, active: Frame) {
-  if (active.photoId) return;
-  const grid = containingGrid(composition, active);
-  if (!grid || grid.kind !== 'grid') return;
-  const cells = gridCells(grid);
-  const readingOrder = [...cells].sort((a, b) => a.y - b.y || a.x - b.x);
-  const start = readingOrder.findIndex(({ frame }) => frame === active);
-  if (start < 0) return;
-  const targets = readingOrder.slice(start).filter(({ frame }) => !frame.photoId);
-  return { cells, targets };
-}
-
 function editingTarget(layer: Layer) {
   const layers = project()?.composition.layers ?? [];
   const index = layers.indexOf(layer);
@@ -1405,15 +1371,15 @@ function editingTargetLabel(layer: Layer) {
 }
 
 function mediaAdjustButton(layer: Frame) {
-  return button('adjust-media', 'Adjust', '', !layer.photoId || missing.has(layer.photoId));
+  return editorAction('adjust-media', 'Adjust', 'photo-control-soft', !layer.photoId || missing.has(layer.photoId));
 }
 
 function primarySelectionCommand(layer: Layer) {
-  if (layer.kind === 'frame') return layer.photoId ? mediaAdjustButton(layer) : button('pick-active', 'Choose media');
-  if (layer.kind === 'text') return button('edit-text', 'Edit text');
-  if (layer.kind === 'grid') return button('open-properties:grid-layout', 'Grid settings');
-  if (layer.kind === 'decorative-frame') return button('show-slots', 'Media slots');
-  return button('rotate-layer', 'Rotate sticker');
+  if (layer.kind === 'frame') return layer.photoId ? mediaAdjustButton(layer) : editorAction('pick-active', 'Choose media', 'photo-control-soft');
+  if (layer.kind === 'text') return editorAction('edit-text', 'Edit text', 'photo-control-soft');
+  if (layer.kind === 'grid') return editorAction('open-properties:grid-layout', 'Grid settings', 'photo-control-soft');
+  if (layer.kind === 'decorative-frame') return editorAction('show-slots', 'Media slots', 'photo-control-soft');
+  return editorAction('rotate-layer', 'Rotate sticker', 'photo-control-soft');
 }
 
 function secondarySelectionCommands(layer: Layer, floating: boolean) {
@@ -1421,15 +1387,15 @@ function secondarySelectionCommands(layer: Layer, floating: boolean) {
   const standalone = composition.layers.includes(layer);
   const parent = decorativeParent(composition, layer.id);
   return `
-    ${layer.kind === 'frame' && layer.photoId ? button('pick-active', 'Replace media') : ''}
-    ${layer.kind === 'frame' && !layer.photoId && !standalone && !parent ? button('batch-active', 'Batch Fill') : ''}
+    ${layer.kind === 'frame' && layer.photoId ? editorAction('pick-active', 'Replace media') : ''}
+    ${layer.kind === 'frame' && !layer.photoId && !standalone && !parent ? editorAction('batch-active', 'Batch Fill') : ''}
     ${standalone && (layer.kind === 'text' || layer.kind === 'grid' || layer.kind === 'decorative-frame')
-      ? button('rotate-layer', 'Rotate 15°') : ''}
-    ${floating && layer.kind !== 'grid' ? button('open-properties', 'Properties') : ''}
-    ${parent ? button(`select-layer:${parent.id}`, 'Select frame') : ''}
-    ${standalone ? button('duplicate-layer', 'Duplicate layer') + (!floating ? editorButton('remove-layer', 'Delete layer', 'trash') : '') : ''}
-    ${layer.kind === 'frame' && layer.photoId ? button('remove-photo', 'Remove media') : ''}
-    ${floating ? button('deselect', 'Deselect') : ''}
+      ? editorAction('rotate-layer', 'Rotate 15°') : ''}
+    ${floating && layer.kind !== 'grid' ? editorAction('open-properties', 'Properties') : ''}
+    ${parent ? editorAction(`select-layer:${parent.id}`, 'Select frame') : ''}
+    ${standalone ? editorAction('duplicate-layer', 'Duplicate layer') + (!floating ? editorButton('remove-layer', 'Delete layer', 'trash') : '') : ''}
+    ${layer.kind === 'frame' && layer.photoId ? editorAction('remove-photo', 'Remove media', 'destructive') : ''}
+    ${floating ? editorAction('deselect', 'Deselect') : ''}
   `;
 }
 
@@ -1627,11 +1593,11 @@ function layerProperties(layer: Layer) {
       </select></label>` : ''}
       <label class="property-field">Border <input id="border-color" type="color" value="${escape(layer.border ?? '#f9f4e8')}"></label>
       <label class="property-field">Border width <input id="border-width" type="range" min="0" max="25" value="${layer.borderWidth ?? 0}"></label>
-      ${standalone ? button('rotate-layer', 'Rotate frame') : ''}
+      ${standalone ? editorAction('rotate-layer', 'Rotate frame') : ''}
     </div>` : layer.kind === 'text' ? `<div class="property-fields">
       <textarea id="caption" aria-label="Caption text" rows="2">${escape(layer.text)}</textarea>
       <div class="text-styles" role="group" aria-label="Text styles">
-        ${button('text-style:handwritten', 'Handwritten')}${button('text-style:sans', 'Label')}${button('text-style:serif', 'Title')}
+        ${editorAction('text-style:handwritten', 'Handwritten')}${editorAction('text-style:sans', 'Label')}${editorAction('text-style:serif', 'Title')}
       </div>
       ${textAppearance(layer)}
       <label class="property-field">Text size <input id="text-size" type="range" min="8" max="90" value="${layer.size}"></label>
@@ -1655,8 +1621,8 @@ function cropPresetControls(adjustment: MediaAdjustment) {
   return `<div class="crop-options">
     <span id="crop-aspect">Aspect ${active}</span>
     <div class="crop-presets" role="group" aria-label="Crop presets">
-      <button type="button" data-action="crop-ratio:original" aria-pressed="${active === 'Original'}">Original</button>
-      ${ratios.map(({ label, ratio }) => `<button type="button" data-action="crop-ratio:${ratio}"
+      <button type="button" class="photo-control" data-action="crop-ratio:original" aria-pressed="${active === 'Original'}">Original</button>
+      ${ratios.map(({ label, ratio }) => `<button type="button" class="photo-control" data-action="crop-ratio:${ratio}"
         aria-pressed="${active === label}"><span class="crop-preset-shape" aria-hidden="true" style="--crop-ratio:${ratio}"></span>${label}</button>`).join('')}
     </div>
   </div>`;
@@ -1670,14 +1636,14 @@ function adjustmentControls(adjustment: MediaAdjustment) {
   return `
     <div class="media-adjustment" role="group" aria-label="Adjust media">
       <div class="adjustment-modes" role="group" aria-label="Media adjustment mode">
-        <button type="button" data-action="adjust-mode:reframe" aria-pressed="${adjustment.mode === 'reframe'}">Reframe</button>
-        <button type="button" data-action="adjust-mode:crop" aria-pressed="${adjustment.mode === 'crop'}">Crop</button>
+        <button type="button" class="photo-control" data-action="adjust-mode:reframe" aria-pressed="${adjustment.mode === 'reframe'}">Reframe</button>
+        <button type="button" class="photo-control" data-action="adjust-mode:crop" aria-pressed="${adjustment.mode === 'crop'}">Crop</button>
       </div>
       ${adjustment.mode === 'reframe'
         ? `<label class="adjustment-field">Zoom <input id="crop-zoom" type="range" min="1" max="4" step="0.01" value="${adjustment.crop.zoom}"></label>`
         : cropPresetControls(adjustment)}
       <div class="adjustment-actions">
-        ${button('reset-adjustment', 'Reset')}${button('cancel-adjustment', 'Cancel')}${button('apply-adjustment', 'Done', 'primary')}
+        ${editorAction('reset-adjustment', 'Reset')}${editorAction('cancel-adjustment', 'Cancel')}${editorAction('apply-adjustment', 'Done', 'primary')}
       </div>
     </div>`;
 }
@@ -1749,7 +1715,7 @@ function updateInspector(rememberScroll = true) {
         option('slide', `Slide ${activeSlide + 1}`, fillScope) + (layer?.kind === 'frame' && !parent ? option('slot', 'Selected frame', fillScope) : ''))}
       <div id="fill-controls"></div>
     ` : propertiesContent(layer)}
-    ${missing.size && !mediaAdjustment ? button('relink', 'Relink missing photos', 'warning') : ''}
+    ${missing.size && !mediaAdjustment ? editorAction('relink', 'Relink missing photos', 'warning') : ''}
     </div>
   `;
   if (scroll) {
@@ -1773,7 +1739,7 @@ function gridSelectionControls(layer: Layer) {
   const choices = [{ layer: grid, label: 'Grid', name: 'Whole grid' }, ...gridCells(grid).map(({ frame, number }) =>
     ({ layer: frame, label: String(number), name: `Grid cell ${number}` }))];
   return `<div class="grid-selection" role="group" aria-label="Grid selection">
-    ${choices.map(choice => `<button type="button" data-action="select-layer:${escape(choice.layer.id)}"
+    ${choices.map(choice => `<button type="button" class="photo-control" data-action="select-layer:${escape(choice.layer.id)}"
       aria-label="${choice.name}" aria-pressed="${choice.layer === layer}">${choice.label}</button>`).join('')}
   </div>`;
 }
@@ -1881,10 +1847,10 @@ function paintFillControls() {
       ${fill?.imageId ? `<canvas class="texture-sample" data-fill-sample="image" width="320" height="88" aria-hidden="true"></canvas>
         <span class="fill-image-name">${escape(findAsset(fill.imageId)?.name ?? 'Image background')}</span>
         ${findAsset(fill.imageId)?.seamless ? `<label class="fill-repeat"><input id="background-repeat" type="checkbox" ${fill.repeat ? 'checked' : ''}> Repeat seamless image</label>` : ''}` : ''}
-      ${hasArtwork('background') ? button('background-picker', fill?.imageId ? 'Change background' : 'Choose background') : ''}
-      ${fill?.imageId ? button('clear-background-image', 'Remove image') : ''}
+      ${hasArtwork('background') ? editorAction('background-picker', fill?.imageId ? 'Change background' : 'Choose background') : ''}
+      ${fill?.imageId ? editorAction('clear-background-image', 'Remove image') : ''}
     </section>` : ''}
-    ${fill && fillScope !== 'carousel' ? button('clear-fill', 'Clear fill') : ''}
+    ${fill && fillScope !== 'carousel' ? editorAction('clear-fill', 'Clear fill') : ''}
   `;
   paintTextureSample();
   if (restoreFocus) {
@@ -1919,8 +1885,10 @@ function openModal(contents: string, name: string, className = '', descriptionId
 }
 
 function modalHeading(title: string, subtitle = '', closeButton = true, actions = '') {
+  const controls = !closeButton ? actions : view === 'editor'
+    ? editorButton('close', 'Close', 'close', { compact: true, soft: true }) : button('close', 'Close');
   return `<div class="modal-heading"><div><h2>${escape(title)}</h2>${subtitle ? `<p>${escape(subtitle)}</p>` : ''}</div>
-    ${closeButton ? button('close', 'Close') : actions}</div>`;
+    ${controls}</div>`;
 }
 
 const assetPickerTitles: Record<AssetType, string> = {
@@ -1980,7 +1948,7 @@ function showAssetPicker(type: AssetType) {
       <label class="asset-favorites"><input type="checkbox" id="asset-favorites"> Favorites</label>
     </div>
     <div id="asset-results" class="picker-grid" aria-label="${title}" data-asset-type="${type}"></div>
-    ${type === 'frame' ? `${cameraFrameChoices()}<div class="modal-actions">${button('add-frame', 'Add plain frame')}</div>` : ''}
+    ${type === 'frame' ? `${cameraFrameChoices()}<div class="modal-actions">${photoButton('add-frame', 'Add plain frame', 'frame', 'photo-control-soft')}</div>` : ''}
   `, title, 'picker-dialog asset-picker');
   if (paperStickers) paintPaperStickerChoices();
   drawAssetResults();
@@ -2083,12 +2051,14 @@ function openPhotoReview(
   completion?: { instructions: string; actions: string },
 ) {
   if (!options.photos.length) return;
-  const heading = modalHeading(title, completion?.instructions, !completion, completion?.actions);
+  const actions = completion?.actions ?? `<button type="button" class="photo-control photo-icon-button"
+    data-action="close" aria-label="Close">${icon('close')}</button>`;
+  const heading = modalHeading(title, completion?.instructions, false, actions);
   const className = completion ? 'photo-review-dialog import-photo-review' : 'photo-review-dialog';
   openModal(`${heading}<div class="photo-review"></div>`, title, className);
   const close = modal.querySelector<HTMLButtonElement>('[data-action="close"]')!;
   close.setAttribute('aria-keyshortcuts', 'Escape');
-  close.title = 'Escape';
+  close.title = `${completion ? 'Cancel' : 'Close'} (Esc)`;
   photoReview = { ...mountPhotoReview(modal, options), onClose };
   modal.scrollTop = 0;
 }
@@ -2140,12 +2110,17 @@ function drawPhotoPreview() {
   libraryVideo = undefined;
   const photo = photoIndex.get(previewIds[previewIndex]);
   if (!photo) return;
-  openModal(`${modalHeading(photo.name, `${previewIndex + 1} of ${previewIds.length}`)}
+  const favorite = library.favorites.includes(photo.id);
+  const close = `<button type="button" class="photo-control photo-icon-button photo-control-soft" data-action="close"
+    aria-label="Close" title="Close (Esc)">${icon('close')}</button>`;
+  openModal(`${modalHeading(photo.name, `${previewIndex + 1} of ${previewIds.length}`, false, close)}
     <div id="photo-large" class="photo-large">${missing.has(photo.id) ? 'Original unavailable' : 'Opening photo…'}</div>
-    <div class="modal-actions">
-      ${button('photo-prev', 'Previous', '', previewIndex === 0)}
-      ${button('photo-next', 'Next', '', previewIndex === previewIds.length - 1)}
-      ${button(`favorite:${photo.id}`, library.favorites.includes(photo.id) ? 'Remove favorite' : 'Favorite')}
+    <div class="modal-actions photo-preview-actions">
+      ${photoButton('photo-prev', 'Previous', 'back', '', previewIndex === 0)}
+      ${photoButton('photo-next', 'Next', 'forward', '', previewIndex === previewIds.length - 1)}
+      <button type="button" class="photo-control favorite" data-action="favorite:${escape(photo.id)}" aria-pressed="${favorite}">
+        ${icon('favorite')} ${favorite ? 'Remove favorite' : 'Favorite'}
+      </button>
     </div>`, 'Photo preview', 'photo-dialog');
   const container = modal.querySelector('#photo-large')!;
   if (isClip(photo) && !missing.has(photo.id)) {
@@ -2156,7 +2131,7 @@ function drawPhotoPreview() {
       video.setAttribute('aria-label', photo.name);
       container.replaceChildren(video);
     }).catch(report);
-  } else if (!missing.has(photo.id)) void photoImage(photo, 1600).then((image) => {
+  } else if (!missing.has(photo.id)) void mountablePhotoImage(photo, 1600).then((image) => {
     if (!container.isConnected) return;
     image.alt = photo.name;
     container.replaceChildren(image);
@@ -2204,7 +2179,7 @@ function openPicker(layerId?: string, importedIds: string[] = [], opener = picke
   const description = batch ? 'Choose photos and clips in the order you want to place them.' : layer ? editingTarget(layer) : '';
   openModal(`<header class="modal-heading picker-heading">
       <div><h2>${title}</h2>${description ? `<p id="picker-target">${escape(description)}</p>` : ''}</div>
-      ${batch ? '' : editorButton('close', 'Close', 'close', { compact: true })}
+      ${batch ? '' : editorButton('close', 'Close', 'close', { compact: true, soft: true })}
     </header>
     ${placementControls('picker')}
     <div class="picker-results-heading">
@@ -2218,12 +2193,12 @@ function openPicker(layerId?: string, importedIds: string[] = [], opener = picke
       <div class="batch-body">${batchDestinations(batch.plan)}${results}</div>` : results}
     <div class="modal-actions picker-actions">
       <div class="button-row picker-import-actions">
-        ${button('import-folder', 'Import folder')}${button('import-photos', 'Import')}
+        ${photoButton('import-folder', 'Import folder', 'folder')}${photoButton('import-photos', 'Import', 'add', 'photo-control-soft')}
       </div>
       ${batch ? `<p class="batch-count" role="status">0 of ${batch.plan.targets.length} selected</p>
-        <div class="button-row">${button('close', 'Cancel')}${button('confirm-batch', 'Fill cells', 'primary', true)}</div>`
+        <div class="button-row">${editorAction('close', 'Cancel')}${editorAction('confirm-batch', 'Fill cells', 'primary', true)}</div>`
         : layer?.kind === 'frame' && !layer.photoId && containingGrid(current.composition, layer)
-          ? button('batch-active', 'Batch Fill') : ''}
+          ? editorAction('batch-active', 'Batch Fill') : ''}
     </div>`,
   'Photo Library picker', `picker-dialog placement-picker${batch ? ' batch-picker' : ''}`, description ? 'picker-target' : undefined);
   placementPicker = { layerId, importedIds, opener, batch };
@@ -2289,10 +2264,28 @@ async function confirmBatch() {
   await refreshMissing();
   if (!modal.open || placementPicker !== picker || project() !== current || batch.selected !== selected) return;
   const active = findLayer(current.composition, picker.layerId);
-  const targets = active?.kind === 'frame' ? batchFillPlan(current.composition, active)?.targets : undefined;
-  if (!targets || targets.length !== batch.plan.targets.length ||
-      targets.some(({ frame }, index) => frame.id !== batch.plan.targets[index].frame.id)) return;
-  selected.forEach((id, index) => assignPhoto(targets[index].frame, id));
+  const next = active?.kind === 'frame' ? batchFillPlan(current.composition, active) : undefined;
+  if (!next) {
+    modal.querySelector('.batch-notice')!.textContent = 'The starting cell is no longer available. Close Batch Fill and choose an empty cell.';
+    modal.querySelector<HTMLButtonElement>('[data-action="confirm-batch"]')!.disabled = true;
+    modal.querySelector<HTMLButtonElement>('[data-action="close"]')?.focus();
+    return;
+  }
+  if (!sameBatchDestinations(batch.plan, next)) {
+    const available = reconcileBatchSelection(batch, photoIndex, missing, next.targets.length);
+    const reduced = available.length < batch.selected.length;
+    batch.plan = next;
+    batch.selected = available;
+    const destinations = modal.querySelector<HTMLElement>('.batch-destinations')!;
+    destinations.outerHTML = batchDestinations(next);
+    drawBatchSelection(batch);
+    modal.querySelector('.batch-notice')!.textContent = reduced
+      ? 'Destinations changed and some selections no longer fit. Review the updated selection.'
+      : 'Destinations changed. Review the updated cells before confirming.';
+    modal.querySelector<HTMLElement>('.batch-destinations')?.focus();
+    return;
+  }
+  selected.forEach((id, index) => assignPhoto(next.targets[index].frame, id));
   updateInspector();
   editor?.select(activeLayer);
   loadEditorImages();
@@ -2333,8 +2326,8 @@ function openFormat(composition: Composition) {
       <p class="warning" id="format-error" role="alert"></p>
     </div>
     <div class="format-actions">
-      ${button('cancel-format', 'Cancel')}
-      <button type="submit" class="primary" disabled>Apply format</button>
+      ${editorAction('cancel-format', 'Cancel')}
+      <button type="submit" class="photo-control primary" disabled>Apply format</button>
     </div>`;
   syncFormatMode();
   updateFormatPreview();
@@ -2419,7 +2412,7 @@ function showPreview(template?: Template, opener = 'preview') {
   const templateAction = view === 'change-template' ? 'confirm-template' : 'create-from';
   openModal(`${modalHeading(title, template ? templateMetadata(template) : '')}
     <div id="swipe" class="swipe" role="region" tabindex="0" aria-label="Swipe through slides" aria-keyshortcuts="ArrowLeft ArrowRight"></div>
-    <div class="modal-actions preview-actions">${button('preview-prev', 'Previous')}<span id="preview-counter" aria-live="polite"></span>${button('preview-next', 'Next')}
+    <div class="modal-actions preview-actions">${editorButton('preview-prev', 'Previous', 'back')}<span id="preview-counter" aria-live="polite"></span>${editorButton('preview-next', 'Next', 'forward')}
     ${template ? button(`${templateAction}:${template.id}`, 'Use this template', 'primary') : ''}</div>`,
   title, 'swipe-dialog');
   const host = modal.querySelector<HTMLElement>('#swipe')!;
@@ -2471,7 +2464,7 @@ function showStoriesPreview(composition: Composition) {
     </div>
     <div class="modal-actions stories-actions">
       ${hasClips ? '<p>Uses the first frame of placed videos.</p>' : ''}
-      ${button('story-export', 'Choose folder…', 'primary', true)}
+      ${photoButton('story-export', 'Choose folder…', 'folder', 'primary', true)}
     </div>`, title, 'stories-dialog');
   const canvas = modal.querySelector('canvas')!;
   const previous = modal.querySelector<HTMLButtonElement>('[data-action="story-previous"]')!;
@@ -2481,45 +2474,29 @@ function showStoriesPreview(composition: Composition) {
   const counter = modal.querySelector('.stories-counter')!;
   const status = modal.querySelector<HTMLElement>('.stories-status')!;
   modal.querySelector<HTMLButtonElement>('[data-action="close"]')?.focus({ preventScroll: true });
-  const assets = loadCompositionAssets(snapshot);
+  const production = slideProduction(snapshot, { photos: photoIndex, missing, refreshMissing });
   let readyToExport = false;
-  storiesPreview = storyPreview(canvas, count, async slide => {
-    const originals = new Map<string, Media>();
-    try {
-      await assets;
-      await loadSlideOriginals(snapshot, slide, originals);
-      return renderStillSlide(snapshot, slide, originals, canvas.width, canvas.height);
-    } finally {
-      for (const source of originals.values()) if (isVideo(source)) disposeVideo(source);
-    }
-  }, ({ index, playing, loading, error }) => {
-    const position = `${index + 1} / ${count}`;
-    if (counter.textContent !== position) counter.textContent = position;
-    previous.disabled = index === 0;
-    next.disabled = index === count - 1;
-    playbackButton.disabled = Boolean(error) || (!readyToExport && loading);
-    playbackButton.querySelector('span')!.textContent = playing ? 'Pause' : 'Play';
-    playbackButton.querySelector('svg')!.innerHTML = playing ? '<path d="M9 5v14m6-14v14"/>' : icons.play;
-    if (!loading && !error) readyToExport = true;
-    exportButton.disabled = exporting || loading || !readyToExport || Boolean(error);
-    status.hidden = !error && !(loading && !readyToExport);
-    if (!status.hidden) status.textContent = error ? `Could not load the story. ${errorText(error)}` : 'Loading preview…';
-    if ((previous.disabled && document.activeElement === previous) || (next.disabled && document.activeElement === next)) {
-      playbackButton.focus({ preventScroll: true });
-    }
-  });
+  storiesPreview = storyPreview(canvas, count, slide => production.previewStill(slide, canvas),
+    ({ index, playing, loading, error }) => {
+      const position = `${index + 1} / ${count}`;
+      if (counter.textContent !== position) counter.textContent = position;
+      previous.disabled = index === 0;
+      next.disabled = index === count - 1;
+      playbackButton.disabled = Boolean(error) || (!readyToExport && loading);
+      playbackButton.querySelector('span')!.textContent = playing ? 'Pause' : 'Play';
+      playbackButton.querySelector('svg')!.innerHTML = playing ? '<path d="M9 5v14m6-14v14"/>' : icons.play;
+      if (!loading && !error) readyToExport = true;
+      exportButton.disabled = exporting || loading || !readyToExport || Boolean(error);
+      status.hidden = !error && !(loading && !readyToExport);
+      if (!status.hidden) status.textContent = error ? `Could not load the story. ${errorText(error)}` : 'Loading preview…';
+      if ((previous.disabled && document.activeElement === previous) || (next.disabled && document.activeElement === next)) {
+        playbackButton.focus({ preventScroll: true });
+      }
+    });
   canvas.addEventListener('click', event => {
     const bounds = canvas.getBoundingClientRect();
     storiesPreview?.step(event.clientX < bounds.left + bounds.width / 2 ? -1 : 1);
   });
-}
-
-function renderStillSlide(composition: Composition, slide: number, originals: Map<string, Media>, width: number, height: number) {
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  renderSlide(canvas, composition, slide, id => originals.get(id));
-  return canvas;
 }
 
 function placePhoto(id: string, layer = selectedLayer()) {
@@ -2656,22 +2633,6 @@ async function importPaths(paths: string[]) {
   }
 }
 
-function registerImport(candidates: Photo[]) {
-  const known = new Map(library.photos.map((photo) => [photo.path, photo]));
-  let added = 0;
-  const entries = candidates.map((candidate) => {
-    const existing = known.get(candidate.path);
-    if (existing) return existing;
-    const entry = photoIndex.has(candidate.id) ? { ...candidate, id: crypto.randomUUID() } : candidate;
-    photoIndex.set(entry.id, entry);
-    library.photos.push(entry);
-    known.set(entry.path, entry);
-    added++;
-    return entry;
-  });
-  return { entries, added };
-}
-
 function reviewImportPhotos() {
   const review = importReview;
   if (!review) return;
@@ -2692,9 +2653,9 @@ function reviewImportPhotos() {
       ? 'The full batch goes to the Library. Your Shortlist choices and the videos join the album.'
       : 'The full batch goes to the Library. Your Shortlist choices join the album.',
     actions: `<div class="modal-actions import-photo-actions">
-      ${button('close', 'Cancel')}
-      <button type="button" class="primary" data-action="finish-photo-import"
-        aria-keyshortcuts="Meta+Enter Control+Enter" title="Command or Ctrl + Enter">Finish import</button>
+      ${button('close', 'Cancel', 'photo-control')}
+      <button type="button" class="photo-control primary" data-action="finish-photo-import"
+        aria-keyshortcuts="Meta+Enter Control+Enter" title="Command or Ctrl + Enter">${icon('check')} Finish import</button>
     </div>`,
   });
   review.finishPhotoSelection = () => finishImport(review, candidates, destination, new Set(shortlisted));
@@ -2714,32 +2675,10 @@ function finishImport(
   shortlisted?: ReadonlySet<string>,
 ) {
   if (!modal.open || importReview !== review || !candidates.length || newName === '') return;
-  const album = newName ? createAlbum(newName) : destination;
-  const { entries, added } = registerImport(candidates);
-  let placementEntries = entries;
-  let memberships = 0;
-  let albumEntries = 0;
-  let shortlistChanged = false;
-  if (album) {
-    const ids = new Set(album.photos);
-    const previousCount = ids.size;
-    const shortlist = new Set(album.shortlist);
-    const previousShortlistCount = shortlist.size;
-    const included = new Set<string>();
-    for (const [index, entry] of entries.entries()) {
-      const selected = shortlisted?.has(candidates[index].id);
-      if (!shortlisted || selected || isClip(entry)) included.add(entry.id);
-      if (selected) shortlist.add(entry.id);
-    }
-    albumEntries = included.size;
-    if (shortlisted) placementEntries = entries.filter(({ id }) => included.has(id));
-    for (const id of included) ids.add(id);
-    memberships = ids.size - previousCount;
-    album.photos = [...ids];
-    shortlistChanged = shortlist.size !== previousShortlistCount;
-    if (shortlistChanged) album.shortlist = [...shortlist];
-  }
-  if (added || memberships || shortlistChanged || newName) persist();
+  const { album, added, memberships, reused, albumEntries, placementEntries, changed } =
+    commitPhotoImport(library, candidates, { album: destination, newName }, shortlisted);
+  for (const photo of added) photoIndex.set(photo.id, photo);
+  if (changed) persist();
   review.placementEntries = placementEntries;
   modal.close();
   if (view === 'editor') {
@@ -2754,9 +2693,8 @@ function finishImport(
     if (view === 'library') drawLibrary();
     else show('library');
   }
-  const reused = entries.length - added;
-  const libraryResult = added
-    ? `Imported ${added} ${added === 1 ? 'photo' : 'photos'}.${reused ? ` ${reused} already in the Library.` : ''}`
+  const libraryResult = added.length
+    ? `Imported ${added.length} ${added.length === 1 ? 'photo' : 'photos'}.${reused ? ` ${reused} already in the Library.` : ''}`
     : `${reused === 1 ? 'This original is' : 'These originals are'} already in the Library.`;
   const albumResult = album && albumEntries ? memberships
     ? ` Added ${memberships} to ${album.name}.`
@@ -2780,25 +2718,6 @@ async function relink() {
   announce(`Relinked ${result.photos.length} ${result.photos.length === 1 ? 'photo' : 'photos'}.${result.ambiguous ? ` ${result.ambiguous} could not be matched uniquely.` : ''}`);
 }
 
-async function loadSlideOriginals(composition: Composition, slide: number, originals: Map<string, Media>) {
-  const used = new Set(mediaFrames(composition).flatMap(layer => layer.photoId &&
-    mediaIntersectsSlide(composition, layer, slide, compositionSlideWidth(composition)) ? [layer.photoId] : []));
-  for (const [id, source] of originals) {
-    if (used.has(id)) continue;
-    if (isVideo(source)) disposeVideo(source);
-    originals.delete(id);
-  }
-  for (const photo of photos(used)) {
-    if (missing.has(photo.id) || originals.has(photo.id)) continue;
-    try {
-      originals.set(photo.id, await (isClip(photo) ? openVideo(photo) : photoImage(photo)));
-    } catch (error) {
-      await refreshMissing();
-      if (!missing.has(photo.id)) throw new Error(`Could not read ${photo.name}. ${errorText(error)}`);
-    }
-  }
-}
-
 async function exportProject(stories?: Composition) {
   const current = project();
   if (!current || exporting) return;
@@ -2807,31 +2726,15 @@ async function exportProject(stories?: Composition) {
   exporting = true;
   drawHeader();
   storiesPreview?.pause();
-  const originals = new Map<string, Media>();
   try {
     const folder = await files.pickFolder();
     if (typeof folder !== 'string') return;
     if (stories && modal.classList.contains('stories-dialog')) modal.close();
-    await Promise.all([refreshMissing(), loadCompositionAssets(composition)]);
-
-    const slides: number[][] = [];
     const item = stories ? 'story' : 'slide';
-    const { width, height } = slideSize(composition);
-    let previous: HTMLCanvasElement | undefined;
-    for (let i = 0; i < composition.count; i++) {
-      announce(`Rendering ${item} ${i + 1} of ${composition.count}…`);
-      await loadSlideOriginals(composition, i, originals);
-      let media: Blob;
-      if (stories) {
-        const still = renderStillSlide(composition, i, originals, width, height);
-        media = await mp4Story(still, previous);
-        previous = still;
-      } else {
-        const motion = [...originals.values()].some(isVideo);
-        media = motion ? await mp4Slide(composition, i, originals) : await jpegSlide(composition, i, originals);
-      }
-      slides.push(Array.from(new Uint8Array(await media.arrayBuffer())));
-    }
+    const production = slideProduction(composition, { photos: photoIndex, missing, refreshMissing });
+    const slides = await production.encode(stories ? 'stories' : 'carousel', index => {
+      announce(`Rendering ${item} ${index + 1} of ${composition.count}…`);
+    });
     await files.export(folder, slides);
     const label = slides.length === 1 ? item : stories ? 'stories' : 'slides';
     announce(`Exported ${slides.length} ${label} to ${folder}`, { folder });
@@ -2839,7 +2742,6 @@ async function exportProject(stories?: Composition) {
     if (stories && modal.classList.contains('stories-dialog')) modal.close();
     announce(`Could not export. ${errorText(error)}`, { warning: true });
   } finally {
-    for (const source of originals.values()) if (isVideo(source)) disposeVideo(source);
     exporting = false;
     drawHeader();
     if (storiesPreview) storiesPreview.pause();
@@ -2884,12 +2786,6 @@ function activate(item: Project, destination: View, keepPanels = false) {
 
 function updateChoice(ids: string[], id: string) {
   return ids.includes(id) ? ids.filter((other) => other !== id) : [...ids, id];
-}
-
-function createAlbum(name: string) {
-  const album: Album = { id: crypto.randomUUID(), name, photos: [] };
-  library.albums.push(album);
-  return album;
 }
 
 function setCollectionSelection(enabled: boolean) {
@@ -3283,7 +3179,7 @@ async function act(action: string) {
       break;
     case 'frame-picker':
       if (hasArtwork('frame')) showAssetPicker('frame');
-      else openModal(`${modalHeading('Frames')}${button('add-frame', 'Add plain frame')}${cameraFrameChoices()}`, 'Frames', 'picker-dialog');
+      else openModal(`${modalHeading('Frames')}${photoButton('add-frame', 'Add plain frame', 'frame', 'photo-control-soft')}${cameraFrameChoices()}`, 'Frames', 'picker-dialog');
       break;
     case 'background-picker': showAssetPicker('background'); break;
     case 'place-asset': placeCatalogAsset(arg); break;
@@ -3365,9 +3261,9 @@ async function act(action: string) {
     }
     case 'toggle-batch-photo': {
       const batch = placementPicker?.batch;
-      if (batch && photoIndex.has(arg) && !missing.has(arg) &&
-          (batch.selected.includes(arg) || batch.selected.length < batch.plan.targets.length)) {
-        batch.selected = updateChoice(batch.selected, arg);
+      const selection = batch && toggleBatchPhoto(batch, arg, photoIndex, missing);
+      if (batch && selection) {
+        batch.selected = selection;
         modal.querySelector('.batch-notice')!.textContent = '';
         drawBatchSelection(batch);
       }
@@ -3603,7 +3499,7 @@ root.addEventListener('submit', (event) => {
     activate(item, 'editor');
 
   } else if (form.dataset.form === 'album' && name) {
-    filter = createAlbum(name).id;
+    filter = createAlbum(library, name).id;
     persist();
     modal.close();
     drawLibrary();

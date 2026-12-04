@@ -1,6 +1,7 @@
-import { photoImage } from './desktop';
+import { mountPhotoReviewStrip } from './photo-review-strip';
 import { loadPhotoReviewPreview } from './photo-review-preview';
 import type { Photo } from './project';
+import { icon } from './ui-icons';
 
 const zoomLevels = [1, 1.5, 2, 3, 4];
 
@@ -17,30 +18,43 @@ export function mountPhotoComparison(
 ) {
   host.innerHTML = `
     <div class="photo-compare-toolbar">
-      <button type="button" data-compare-back aria-keyshortcuts="Backspace">Back to review <kbd aria-hidden="true">⌫</kbd></button>
+      <button type="button" class="photo-control" data-compare-back aria-keyshortcuts="Backspace" title="Backspace">
+        ${icon('back')} Back to review
+      </button>
       <div class="photo-compare-zoom" role="group" aria-label="Synchronized zoom">
-        <span data-compare-scale aria-live="polite"></span>
-        <button type="button" data-compare-zoom="out" aria-label="Zoom out" aria-keyshortcuts="-">−</button>
-        <button type="button" data-compare-zoom="fit" aria-keyshortcuts="0">Fit <kbd aria-hidden="true">0</kbd></button>
-        <button type="button" data-compare-zoom="in" aria-label="Zoom in" aria-keyshortcuts="=" title="+ or =">+</button>
+        <span class="photo-compare-zoom-label">Linked zoom</span>
+        <div class="photo-compare-zoom-controls">
+          <button type="button" class="photo-control photo-icon-button" data-compare-zoom="out" aria-label="Zoom out" aria-keyshortcuts="-" title="Zoom out (−)">${icon('subtract')}</button>
+          <span data-compare-scale aria-live="polite"></span>
+          <button type="button" class="photo-control photo-icon-button" data-compare-zoom="in" aria-label="Zoom in" aria-keyshortcuts="=" title="Zoom in (+ or =)">${icon('add')}</button>
+        </div>
+        <button type="button" class="photo-control" data-compare-zoom="fit" aria-keyshortcuts="0" title="Fit (0)">${icon('fit')} Fit</button>
       </div>
     </div>
     <div class="photo-compare-panes">
       ${['Reference', 'Comparison'].map((label, side) => `
         <section role="group" aria-label="${label} frame" class="photo-compare-pane">
-          <div class="photo-compare-viewport" role="group" aria-label="${label} photo inspection"
-            aria-description="After zooming, drag the photo or use the arrow keys to pan." tabindex="0"></div>
           <div class="photo-compare-details">
-            <button type="button" aria-label="Replace ${label.toLowerCase()} frame" data-compare-side="${side}" aria-keyshortcuts="${side === 0 ? 'A' : 'B'}">
+            <button type="button" class="photo-control" aria-label="Replace ${label.toLowerCase()} frame" data-compare-side="${side}" aria-keyshortcuts="${side === 0 ? 'A' : 'B'}" title="Replace ${label.toLowerCase()} frame (${side === 0 ? 'A' : 'B'})">
               <span aria-hidden="true">${side === 0 ? 'A' : 'B'}</span> ${label}
             </button>
             <span class="photo-compare-filename"></span>
-            <button type="button" data-compare-shortlist="${side}" aria-keyshortcuts="${side + 1}">Shortlist <kbd aria-hidden="true">${side + 1}</kbd></button>
+            <button type="button" class="photo-control review-bookmark" data-compare-shortlist="${side}" aria-keyshortcuts="${side + 1}">
+              ${icon('bookmark')}<span></span>
+            </button>
           </div>
+          <div class="photo-compare-viewport" role="group" aria-label="${label} photo inspection"
+            aria-description="After zooming, drag the photo or use the arrow keys to pan." tabindex="0"></div>
         </section>`).join('')}
     </div>
-    <div class="photo-compare-strip" role="group" aria-label="Stack frames"
-      aria-description="Browse frames with the left and right arrows. Press Enter to use a frame."></div>`;
+    <div class="photo-review-filmstrip">
+      <div class="photo-review-filmstrip-heading">
+        <strong data-compare-target></strong>
+        <span>Choose a frame below</span>
+      </div>
+      <div class="photo-review-strip" role="group" aria-label="Stack frames"
+        aria-description="Browse frames with the left and right arrows. Press Enter to use a frame."></div>
+    </div>`;
 
   const dialog = host.closest('dialog')!;
   const back = host.querySelector<HTMLButtonElement>('[data-compare-back]')!;
@@ -49,6 +63,7 @@ export function mountPhotoComparison(
   const fit = host.querySelector<HTMLButtonElement>('[data-compare-zoom="fit"]')!;
   const scaleLabel = host.querySelector<HTMLElement>('[data-compare-scale]')!;
   const panes = Array.from(host.querySelectorAll('.photo-compare-pane'), (pane) => ({
+    pane,
     viewport: pane.querySelector<HTMLElement>('.photo-compare-viewport')!,
     filename: pane.querySelector<HTMLElement>('.photo-compare-filename')!,
     replace: pane.querySelector<HTMLButtonElement>('[data-compare-side]')!,
@@ -57,11 +72,11 @@ export function mountPhotoComparison(
     photo: undefined as Photo | undefined,
     unavailable: false,
   }));
-  const strip = host.querySelector<HTMLElement>('.photo-compare-strip')!;
-  const thumbnailRequests = new Map<Element, AbortController>();
+  const strip = host.querySelector<HTMLElement>('.photo-review-strip')!;
+  const targetLabel = host.querySelector<HTMLElement>('[data-compare-target]')!;
   const displayed = [initialFrame, initialFrame === 0 ? 1 : 0];
   let activeSide = 1;
-  let thumbnailIndex = displayed[activeSide];
+  const thumbnails = mountPhotoReviewStrip(strip, frames, options.isUnavailable, displayed[activeSide]);
   let zoomIndex = 0;
   let centerX = 0.5;
   let centerY = 0.5;
@@ -133,52 +148,8 @@ export function mountPhotoComparison(
     });
   }
 
-  const thumbnails = frames.map((photo, index) => {
-    const tile = document.createElement('button');
-    tile.type = 'button';
-    tile.dataset.compareFrame = String(index);
-    tile.tabIndex = index === thumbnailIndex ? 0 : -1;
-    tile.setAttribute('aria-label', photo.name);
-    tile.title = photo.name;
-    tile.innerHTML = '<span class="photo-compare-thumb-image"></span><span class="photo-compare-thumb-state" aria-hidden="true"></span>';
-    strip.append(tile);
-    return tile;
-  });
-
-  function moveThumbnailFocus(index: number, focus: boolean) {
-    thumbnails[thumbnailIndex].tabIndex = -1;
-    thumbnailIndex = index;
-    const tile = thumbnails[index];
-    tile.tabIndex = 0;
-    if (focus) tile.focus({ preventScroll: true });
-    tile.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }
-
-  const thumbnailVisibility = new IntersectionObserver((entries) => {
-    for (const { target, isIntersecting } of entries) {
-      if (!isIntersecting) {
-        thumbnailRequests.get(target)?.abort();
-        thumbnailRequests.delete(target);
-        continue;
-      }
-      if (thumbnailRequests.has(target)) continue;
-      const photo = frames[Number((target as HTMLButtonElement).dataset.compareFrame)];
-      if (options.isUnavailable(photo.id)) continue;
-      const request = new AbortController();
-      thumbnailRequests.set(target, request);
-      void photoImage(photo, 160, request.signal).then((image) => {
-        if (request.signal.aborted) return;
-        image.alt = '';
-        image.draggable = false;
-        target.querySelector('.photo-compare-thumb-image')!.replaceChildren(image);
-        thumbnailVisibility.unobserve(target);
-      }).catch(() => {}).finally(() => {
-        if (thumbnailRequests.get(target) === request) thumbnailRequests.delete(target);
-      });
-    }
-  }, { root: strip });
-
   function draw() {
+    targetLabel.textContent = activeSide === 0 ? 'Replace A · Reference' : 'Replace B · Comparison';
     panes.forEach((pane, side) => {
       const photo = frames[displayed[side]];
       const unavailable = options.isUnavailable(photo.id);
@@ -199,21 +170,20 @@ export function mountPhotoComparison(
       pane.filename.textContent = photo.name;
       pane.filename.title = photo.name;
       pane.replace.setAttribute('aria-pressed', String(side === activeSide));
+      pane.pane.classList.toggle('photo-compare-target', side === activeSide);
       const chosen = options.isShortlisted(photo.id);
+      pane.shortlist.querySelector('span')!.textContent = chosen ? 'Shortlisted' : 'Shortlist';
       pane.shortlist.setAttribute('aria-label', chosen ? `Remove ${photo.name} from Shortlist` : `Add ${photo.name} to Shortlist`);
+      pane.shortlist.title = chosen ? `Remove from Shortlist (${side + 1})` : `Add to Shortlist (${side + 1})`;
       pane.shortlist.setAttribute('aria-pressed', String(chosen));
     });
-    thumbnails.forEach((tile, index) => {
+    thumbnails.draw((index) => {
       const side = displayed.indexOf(index);
-      const selected = options.isShortlisted(frames[index].id);
-      tile.setAttribute('aria-pressed', String(side === activeSide));
-      tile.classList.toggle('photo-compare-other', side >= 0 && side !== activeSide);
-      const marker = side === 0 ? 'A' : side === 1 ? 'B' : '';
-      tile.querySelector('.photo-compare-thumb-state')!.textContent = selected ? `${marker} ✓`.trim() : marker;
-      const placement = side === 0 ? 'Reference frame' : side === 1 ? 'Comparison frame' : '';
-      const description = [placement, selected ? 'In Shortlist' : ''].filter(Boolean).join('. ');
-      if (description) tile.setAttribute('aria-description', description);
-      else tile.removeAttribute('aria-description');
+      return {
+        active: side === activeSide,
+        shortlisted: options.isShortlisted(frames[index].id),
+        side: side === 0 ? 'A' : side === 1 ? 'B' : undefined,
+      };
     });
   }
 
@@ -231,12 +201,12 @@ export function mountPhotoComparison(
     }
     if (button.dataset.compareSide !== undefined) {
       activeSide = Number(button.dataset.compareSide);
-      moveThumbnailFocus(displayed[activeSide], false);
+      thumbnails.moveFocus(displayed[activeSide]);
     } else if (button.dataset.compareShortlist !== undefined) {
       options.onChoose(displayed[Number(button.dataset.compareShortlist)]);
-    } else if (button.dataset.compareFrame !== undefined) {
-      const next = Number(button.dataset.compareFrame);
-      moveThumbnailFocus(next, false);
+    } else if (button.dataset.reviewFrame !== undefined) {
+      const next = Number(button.dataset.reviewFrame);
+      thumbnails.moveFocus(next);
       if (displayed.includes(next)) return;
       displayed[activeSide] = next;
       options.onInspect(next);
@@ -252,8 +222,7 @@ export function mountPhotoComparison(
     if (event.shiftKey && key !== '+') return;
     if (key === 'arrowleft' || key === 'arrowright') {
       event.preventDefault();
-      const next = thumbnailIndex + (key === 'arrowleft' ? -1 : 1);
-      moveThumbnailFocus(Math.max(0, Math.min(thumbnails.length - 1, next)), true);
+      thumbnails.stepFocus(key === 'arrowleft' ? -1 : 1);
       return;
     }
     const control = ({
@@ -269,13 +238,11 @@ export function mountPhotoComparison(
   dialog.addEventListener('keydown', keydown);
   changeZoom(0);
   draw();
-  thumbnails.forEach((tile) => thumbnailVisibility.observe(tile));
   back.focus({ preventScroll: true });
   return {
     draw,
     dispose() {
-      thumbnailVisibility.disconnect();
-      for (const request of thumbnailRequests.values()) request.abort();
+      thumbnails.dispose();
       paneSizes.disconnect();
       host.classList.remove('photo-compare-zoomed');
       panes.forEach(({ request }) => request.abort());
